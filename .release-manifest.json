@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "repository": "M3UCurator/StreamLine-Cinema",
+  "package": "com.streamline.cinema",
+  "version": "12.130",
+  "build": 120130,
+  "tag": "v12.130",
+  "releaseName": "12.130 (build 120130)",
+  "publishedAt": null,
+  "signingCertificateSha256": [],
+  "assets": [
+    {
+      "name": "Cinema241126v12.130.apk",
+      "flavor": "arm",
+      "size": 77315399,
+      "sha256": "027a01ceb5cdeabafe042f429a9364e4b0622ea1f5373410d7a94dfb6905b715"
+    },
+    {
+      "name": "Cinema241126v12.130-allabis.apk",
+      "flavor": "allabis",
+      "size": 330514056,
+      "sha256": "a21e01ee18b8f0c007ff99348045c5718a2da84947336b7bb124d0590583a427"
+    }
+  ],
+  "note": "Seed record, transcribed from RELEASE_NOTES.md v12.130. The copy attached to a GitHub release is authoritative: release.yml downloads it as the previous release and compares signing certificates against it. This file is only the fallback until that copy exists, and its empty certificate list makes the first automated release adopt the certificate it was signed with."
+}

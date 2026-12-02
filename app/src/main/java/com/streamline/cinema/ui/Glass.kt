@@ -55,14 +55,16 @@ fun Modifier.glassSurface(
     val amount = rememberFocusAmount(focused = focused && indicator)
     Modifier
         // The scale layer wraps the clip: growth has to happen outside the
-        // rounded bounds or the clip would eat every visible millimetre.
-        .graphicsLayer {
-            if (scale != FocusScale.NONE) {
+        // rounded bounds or the clip would eat every visible millimetre. A
+        // surface that never scales gets no layer at all — each one is an
+        // offscreen buffer, and a rail can show twenty of them at once.
+        .then(
+            if (scale == FocusScale.NONE) Modifier else Modifier.graphicsLayer {
                 val growth = 1f + (scale.factor - 1f) * amount.value
                 scaleX = growth
                 scaleY = growth
             }
-        }
+        )
         .clip(shape)
         .drawBehind {
             drawRect(base)
@@ -98,13 +100,13 @@ fun Modifier.glassFrame(
 ): Modifier = composed {
     val amount = rememberFocusAmount(focused = focused && indicator)
     Modifier
-        .graphicsLayer {
-            if (scale != FocusScale.NONE) {
+        .then(
+            if (scale == FocusScale.NONE) Modifier else Modifier.graphicsLayer {
                 val growth = 1f + (scale.factor - 1f) * amount.value
                 scaleX = growth
                 scaleY = growth
             }
-        }
+        )
         .clip(shape)
         .drawWithContent {
             drawContent()

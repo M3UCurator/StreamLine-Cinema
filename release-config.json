@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "repository": "M3UCurator/StreamLine-Cinema",
+  "package": "com.streamline.cinema",
+  "tagFormat": "v{version}",
+  "releaseNameFormat": "{version} (build {build})",
+  "releaseNotes": "RELEASE_NOTES.md",
+  "android": {
+    "compileSdk": 37,
+    "buildTools": "36.0.0"
+  },
+  "signing": {
+    "certificateSha256": []
+  }
+}

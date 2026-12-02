@@ -507,13 +507,18 @@ fun PosterImage(
     // not announced twice through the merged semantics node.
     description: String? = title
 ) {
+    val context = LocalContext.current
+    // Coil restarts a request whenever it is handed a new instance, and every
+    // focus change recomposes the card: one remembered request per URL keeps a
+    // D-pad run through a rail from re-dispatching artwork already on screen.
+    val request = remember(url, context) {
+        url?.takeIf { it.isNotBlank() }
+            ?.let { data -> ImageRequest.Builder(context).data(data).build() }
+    }
     Box(modifier = modifier.background(Cinema.Panel)) {
-        if (!url.isNullOrBlank()) {
+        if (request != null) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(url)
-                    .crossfade(true)
-                    .build(),
+                model = request,
                 contentDescription = description,
                 contentScale = contentScale,
                 modifier = Modifier.fillMaxSize()

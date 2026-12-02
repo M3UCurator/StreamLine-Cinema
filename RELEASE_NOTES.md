@@ -1,4 +1,39 @@
-# StreamLine Cinema v12.130
+# StreamLine Cinema v12.135
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.
+
+## New in 12.135 — CANCEL before playback, and a rail that keeps up with the remote
+
+Pressing PLAY is not a commitment: both surfaces shown before a source starts can now be cancelled back to the title, and the scrolling path spends its frames on artwork instead of fades and off-screen work.
+
+- **CANCEL on both pre-play surfaces.** The source-search overlay ends in a CANCEL button that takes focus as soon as the overlay appears, so a stray OK cannot reach the OSD dock behind it. The manual source picker shows CANCEL beside CLOSE only while the picker is the play trigger. Either one latches the cancellation, closes the picker and leaves the player, so nothing is started on the way out.
+- **BACK returns to the title before a source plays.** With nothing playing, BACK cancels exactly like the CANCEL button, and the picker's own back dismissal is routed to the same path instead of releasing the held source and playing the best result. Once a source is playing the picker is a source switch again: BACK closes the list and the film keeps playing.
+- **Artwork appears on the frame it is ready.** The shared Coil loader no longer cross-fades, and `PosterImage` remembers one request per URL, so a D-pad walk through a rail does not re-dispatch artwork that is already on screen.
+- **The hero stops decoding while you scroll.** The Home carousel advances only while the first row is on screen, so a full-screen backdrop swap no longer competes with the rails below it.
+- **Surfaces that never scale stop paying for a GPU layer.** `glassSurface` and `glassFrame` skip the `graphicsLayer` entirely when a surface has no scale animation, instead of promoting every chip, button and row to its own layer.
+- **Library, favorites and home filters run on `Dispatchers.Default`**, so a catalog change or a progress save cannot cost a scrolled rail a frame.
+
+## Verification
+
+These source changes have not been compiled or run in the environment where they were prepared: it has a 4 GiB container with no Android SDK, and `:app:compileReleaseKotlin` runs out of Java heap there. The build and the signing-certificate gate in `.github/workflows/release.yml` are the first thing that exercises them. Worth checking on a device: PLAY → CANCEL on both surfaces returns to the detail screen; BACK on the picker before a pick also returns; BACK mid-playback only closes the picker; rails and the Home hero scroll without artwork trailing the focus ring.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.135.apk` (armeabi-v7a, for TV boxes) and `Cinema<ddMMyy>v12.135-allabis.apk` (all ABIs). Both are signed with the same Android debug certificate as every earlier release; their sizes and SHA-256 digests are recorded in the attached `.release-manifest.json`.
+
+Install the 32-bit build on Android TV boxes. Install the all-ABI build on emulators and 64-bit devices that cannot take the 32-bit package; the in-app updater picks the matching file automatically.
+
+To update, install the newer APK from Releases over the existing app, or use **Settings → About → DOWNLOAD & INSTALL**. Settings, library, profiles, playlists and watch progress are kept.
+
+## Requirements
+
+- Android 6.0 (API 23) or newer, landscape TV or touchscreen device
+- D-pad remote supported everywhere; no touchscreen required
+- A TMDB key/bearer token or proxy, or your own catalogs/addons/playlists — the app ships no content sources
+
+---
+
+# StreamLine Cinema v12.130 (previous)
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.
 

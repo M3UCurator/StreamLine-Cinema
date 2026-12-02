@@ -115,6 +115,7 @@ fun HomeScreen(
     val profile by vm.activeProfile.collectAsState()
     val enriching by vm.enrichingTitle.collectAsState()
 
+    val gridState = rememberScreenGridState("home.grid")
     val favoriteItems = favorites.map { favorite ->
         library.firstOrNull { it.key == favorite.key } ?: favorite
     }
@@ -130,7 +131,12 @@ fun HomeScreen(
         if (heroPicks.size <= 1) return@LaunchedEffect
         while (true) {
             delay(9_000)
-            heroIndex = (heroIndex + 1) % heroPicks.size
+            // Rotate only while the hero is on screen. A swap decodes a new
+            // full-screen backdrop, and doing that while the viewer scrolls the
+            // rails below spends frame time on an image nobody is looking at.
+            if (gridState.firstVisibleItemIndex == 0) {
+                heroIndex = (heroIndex + 1) % heroPicks.size
+            }
         }
     }
     val heroFeatured = heroPicks.getOrNull(heroIndex)
@@ -191,7 +197,6 @@ fun HomeScreen(
     // Only a forced signal (profile gate close, Kids Mode) resets to PLAY.
     val playFocus = entryFocus
     val hostView = LocalView.current
-    val gridState = rememberScreenGridState("home.grid")
     val scope = rememberCoroutineScope()
     var handledSignal by remember { mutableIntStateOf(focusSignal) }
     LaunchedEffect(heroPicks.firstOrNull()?.key, focusSignal, focusReady) {
@@ -637,7 +642,6 @@ private fun HeroCarousel(
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current)
                         .data(logoUrl)
-                        .crossfade(true)
                         .build(),
                     contentDescription = featured.title,
                     contentScale = ContentScale.Fit,

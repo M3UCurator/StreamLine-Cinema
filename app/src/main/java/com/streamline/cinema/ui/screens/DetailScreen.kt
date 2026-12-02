@@ -445,7 +445,6 @@ fun DetailScreen(
                             AsyncImage(
                                 model = ImageRequest.Builder(LocalContext.current)
                                     .data(item.logoUrl)
-                                    .crossfade(true)
                                     .build(),
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Fit,

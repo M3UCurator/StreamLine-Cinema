@@ -57,6 +57,8 @@ class StreamLineApp : Application(), ImageLoaderFactory {
                 .maxSizePercent(ARTWORK_MEMORY_CACHE_FRACTION)
                 .build()
         }
-        .crossfade(true)
+        // No crossfade: a rail is walked at key-repeat speed, and a 300 ms fade
+        // per newly visible card reads as the row trailing the focus ring. The
+        // artwork appears on the frame its bitmap is ready.
         .build()
 }

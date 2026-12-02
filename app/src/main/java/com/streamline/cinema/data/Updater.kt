@@ -3,7 +3,10 @@ package com.streamline.cinema.data
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.os.Build
 import android.util.Log
 import com.streamline.cinema.BuildConfig
@@ -15,6 +18,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 
 /** One downloadable APK attached to a GitHub release. */
@@ -189,6 +193,7 @@ class UpdateChecker(private val context: Context) {
      * reports the result. Requires REQUEST_INSTALL_PACKAGES in the manifest.
      */
     fun install(apk: File): Boolean {
+        requireSameSigner(apk)
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
@@ -209,5 +214,45 @@ class UpdateChecker(private val context: Context) {
         }
         Log.d(TAG, "installer session committed for ${apk.name}")
         return true
+    }
+
+    /**
+     * Refuses a download not signed by the installed app's certificate. The
+     * installer enforces this too, but only after the system prompt; failing here
+     * means a swapped or repackaged APK never reaches a session at all.
+     */
+    private fun requireSameSigner(apk: File) {
+        val manager = context.packageManager
+        val expected = signerDigests(
+            runCatching {
+                manager.getPackageInfo(context.packageName, signerFlag())
+            }.getOrNull()
+        )
+        val actual = signerDigests(manager.getPackageArchiveInfo(apk.absolutePath, signerFlag()))
+        if (expected.isEmpty() || expected != actual) {
+            throw IOException("Update rejected: APK is not signed by this app's certificate")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signerFlag(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES
+        else PackageManager.GET_SIGNATURES
+
+    /** SHA-256 of every signing certificate, so a re-signed or repackaged APK differs. */
+    @Suppress("DEPRECATION")
+    private fun signerDigests(info: PackageInfo?): Set<String> {
+        if (info == null) return emptySet()
+        val signatures: Array<Signature>? =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.apkContentsSigners
+            } else {
+                info.signatures
+            }
+        return signatures.orEmpty().mapTo(mutableSetOf()) { signature ->
+            MessageDigest.getInstance("SHA-256")
+                .digest(signature.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }
     }
 }

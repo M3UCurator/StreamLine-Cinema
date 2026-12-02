@@ -78,7 +78,11 @@ internal fun SourcePicker(
     hiddenByLimits: Int,
     selectedIndex: Int,
     badges: StreamBadgeCatalog,
+    // True while the picker is the play trigger rather than a source switch.
+    // Only then does CANCEL mean "go back to the title".
+    prePlay: Boolean,
     onDismiss: () -> Unit,
+    onCancel: () -> Unit,
     onSelect: (Int) -> Unit
 ) {
     val providers = remember(options) { options.map(::providerOf).distinct() }
@@ -90,6 +94,7 @@ internal fun SourcePicker(
     }
     val firstCardFocus = remember { FocusRequester() }
     val closeFocus = remember { FocusRequester() }
+    val cancelFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
 
     // Re-anchor a filtered list at the top so the first card is composed and
@@ -97,14 +102,18 @@ internal fun SourcePicker(
     LaunchedEffect(providerFilter) {
         if (visible.isNotEmpty()) listState.scrollToItem(0)
     }
-    LaunchedEffect(providerFilter, visible.size) {
+    LaunchedEffect(providerFilter, visible.size, prePlay) {
         delay(140)
-        if (visible.isEmpty()) runCatching { closeFocus.requestFocus() }
+        // With nothing to pick, the only action that leads anywhere is leaving.
+        val empty = if (prePlay) cancelFocus else closeFocus
+        if (visible.isEmpty()) runCatching { empty.requestFocus() }
         else runCatching { firstCardFocus.requestFocus() }
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        // The dialog window consumes BACK itself, so the key never reaches the
+        // player's BackHandler: route it here, where pre-play means "cancel".
+        onDismissRequest = { if (prePlay) onCancel() else onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Box(
@@ -260,6 +269,18 @@ internal fun SourcePicker(
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(12.dp))
+                    // CLOSE keeps the old behaviour (dismiss and start the best
+                    // source); CANCEL leaves the play trigger behind.
+                    if (prePlay) {
+                        TvButton(
+                            label = "CANCEL",
+                            style = TvButtonStyle.GHOST,
+                            compact = true,
+                            onClick = onCancel,
+                            focusRequester = cancelFocus
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
                     TvButton(
                         label = "CLOSE",
                         style = TvButtonStyle.GHOST,

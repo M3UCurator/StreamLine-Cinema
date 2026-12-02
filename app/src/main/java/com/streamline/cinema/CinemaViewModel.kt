@@ -64,6 +64,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -202,14 +203,16 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
 
     // Visibility is resolved once here so every screen sees the same catalog.
     // Kids profiles see the parent-approved keys; adult profiles see the rest
-    // of the catalog. The store itself always keeps both libraries.
+    // of the catalog. The store itself always keeps both libraries. Filtering
+    // runs on Dispatchers.Default, so a catalog change or a progress save can
+    // never cost a scrolled rail a frame.
     val library: StateFlow<List<CatalogItem>> = combine(
         container.libraryStore.items,
         container.profileStore.active,
         container.kidsMode.approved
     ) { items, profile, approved ->
         items.filter { it.visibleTo(profile, approved) }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
         container.libraryStore.items.value.filter {
@@ -226,7 +229,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         container.kidsMode.approved
     ) { favorites, profile, approved ->
         favorites.filter { it.visibleTo(profile, approved) }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
         container.libraryStore.favorites.value.filter {
@@ -256,7 +259,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         container.kidsMode.approved
     ) { feed, profile, approved ->
         if (profile.isKids) feed.kidsFiltered(approved) else feed
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, _home.value)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, _home.value)
 
     private val _search = MutableStateFlow(SearchUiState())
     val search: StateFlow<SearchUiState> = _search.asStateFlow()

@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Release gate for StreamLine Cinema.
+
+`plan`  prints the version, build number, tag, release name and Android SDK
+        packages the workflow installs, read from app/build.gradle.kts and
+        release-config.json.
+`check` refuses a release unless every APK is signed by the same certificate as
+        the previously published release (and by the pinned digest in
+        release-config.json when one is set), then writes the
+        .release-manifest.json attached to the new release.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+GRADLE_FILE = ROOT / "app" / "build.gradle.kts"
+CONFIG_FILE = ROOT / "release-config.json"
+MANIFEST_SEED = ROOT / ".release-manifest.json"
+
+
+def fail(message):
+    print(f"::error::{message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def load_json(path, default=None):
+    path = Path(path)
+    if not path.is_file() or not path.read_text().strip():
+        return default
+    try:
+        return json.loads(path.read_text())
+    except json.JSONDecodeError as error:
+        fail(f"{path} is not valid JSON: {error}")
+
+
+def read_version():
+    """The cinemaIteration default and the versionCode app/build.gradle.kts derives from it."""
+    match = re.search(
+        r'gradleProperty\("cinemaIteration"\)\s*\.orElse\("([\d.]+)"\)',
+        GRADLE_FILE.read_text(),
+    )
+    if not match:
+        fail("app/build.gradle.kts no longer declares a cinemaIteration default")
+    version = match.group(1)
+    parts = [int(part) for part in version.split(".")]
+    if len(parts) != 2:
+        fail(f"cinemaIteration {version!r} is not major.minor")
+    return version, parts[0] * 10_000 + parts[1]
+
+
+def sdk_tool(name, build_tools):
+    for home in (os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT")):
+        if home:
+            candidate = Path(home) / "build-tools" / build_tools / name
+            if candidate.is_file():
+                return str(candidate)
+    found = shutil.which(name)
+    if not found:
+        fail(f"{name} not found: set ANDROID_HOME or install build-tools {build_tools}")
+    return found
+
+
+def run(command):
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        fail(f"{' '.join(str(part) for part in command)} failed:\n{result.stdout}{result.stderr}".strip())
+    return result.stdout
+
+
+def signing_digests(apk, build_tools):
+    """SHA-256 of every signing certificate in the APK, lowercase hex without colons."""
+    output = run([sdk_tool("apksigner", build_tools), "verify", "--print-certs", str(apk)])
+    digests = {
+        match.group(1).replace(":", "").lower()
+        for match in re.finditer(r"certificate SHA-256 digest:\s*([0-9a-fA-F:]+)", output)
+    }
+    if not digests:
+        fail(f"{apk.name} reports no signing certificate")
+    return digests
+
+
+def apk_identity(apk, build_tools):
+    """(package, versionCode, versionName) as the APK itself declares them."""
+    output = run([sdk_tool("aapt2", build_tools), "dump", "badging", str(apk)])
+    line = next((raw for raw in output.splitlines() if raw.startswith("package: ")), "")
+    fields = {}
+    for key in ("name", "versionCode", "versionName"):
+        match = re.search(rf"{key}='([^']*)'", line)
+        if not match:
+            fail(f"{apk.name} declares no {key}")
+        fields[key] = match.group(1)
+    return fields["name"], fields["versionCode"], fields["versionName"]
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def release_body(config, version, name):
+    """The notes section for this version, so the release carries the same text as the repository."""
+    notes = ROOT / config.get("releaseNotes", "RELEASE_NOTES.md")
+    if notes.is_file():
+        for block in re.split(r"(?m)^(?=# )", notes.read_text())[1:]:
+            if re.search(rf"v{re.escape(version)}\b", block.splitlines()[0]):
+                return block.rstrip() + "\n"
+        print(
+            f"::warning::{notes.name} has no section for v{version}; "
+            "the release body will not carry release notes",
+            file=sys.stderr,
+        )
+    return f"{name}\n\nSee RELEASE_NOTES.md in the repository.\n"
+
+
+def plan():
+    config = load_json(CONFIG_FILE, {})
+    version, build = read_version()
+    android = config.get("android", {})
+    print(f"version={version}")
+    print(f"build={build}")
+    print(f"tag={config.get('tagFormat', 'v{version}').format(version=version)}")
+    print(
+        "name="
+        + config.get("releaseNameFormat", "{version} (build {build})").format(
+            version=version, build=build
+        )
+    )
+    print(f"platform=android-{android.get('compileSdk', 37)}")
+    print(f"buildTools={android.get('buildTools', '36.0.0')}")
+
+
+def check(args):
+    config = load_json(CONFIG_FILE, {})
+    package = config.get("package", "")
+    build_tools = config.get("android", {}).get("buildTools", "36.0.0")
+    pinned = {
+        digest.replace(":", "").lower()
+        for digest in config.get("signing", {}).get("certificateSha256", [])
+    }
+
+    previous_path = Path(args.previous) if args.previous else MANIFEST_SEED
+    seed = not previous_path.is_file()
+    previous = load_json(previous_path if not seed else MANIFEST_SEED)
+    published = {
+        digest.lower() for digest in (previous or {}).get("signingCertificateSha256", [])
+    }
+    if previous:
+        origin = "repository seed" if seed else previous_path.name
+        print(
+            f"Previous release ({origin}): {previous.get('tag')} "
+            f"({previous.get('version')}, build {previous.get('build')})"
+        )
+    if published and pinned and published != pinned:
+        fail("release-config.json pins a different certificate than the published .release-manifest.json")
+
+    signatures = None
+    reference = None
+    assets = []
+    for spec in args.apk:
+        flavor, _, path = spec.partition("=")
+        apk = Path(path)
+        if not apk.is_file():
+            fail(f"{flavor}: {path or '(no path)'} does not exist")
+        suffix = "-allabis" if flavor == "allabis" else ""
+        if not re.fullmatch(rf"Cinema\d{{6}}v{re.escape(args.version)}{suffix}\.apk", apk.name):
+            fail(f"{apk.name} is not the expected {flavor} name for {args.version}")
+
+        digests = signing_digests(apk, build_tools)
+        if len(digests) != 1:
+            fail(f"{apk.name} carries {len(digests)} signing certificates; exactly one is expected")
+        if signatures is None:
+            signatures, reference = digests, apk
+        elif digests != signatures:
+            fail(f"{apk.name} is signed by a different certificate than {reference.name}")
+
+        name, version_code, version_name = apk_identity(apk, build_tools)
+        if name != package:
+            fail(f"{apk.name} installs {name}, expected {package}")
+        if version_code != args.build or version_name != args.version:
+            fail(
+                f"{apk.name} reports versionCode {version_code} / versionName {version_name}, "
+                f"expected {args.build} / {args.version}"
+            )
+
+        assets.append(
+            {
+                "name": apk.name,
+                "flavor": flavor,
+                "size": apk.stat().st_size,
+                "sha256": file_sha256(apk),
+            }
+        )
+
+    expected = published or pinned
+    if expected:
+        if signatures != expected:
+            fail(
+                f"signing certificate is {', '.join(sorted(signatures))} but "
+                f"{'the published release' if published else 'release-config.json'} expects "
+                f"{', '.join(sorted(expected))}. An APK signed by a different key cannot update "
+                "an installed app: restore the original keystore instead of publishing this build."
+            )
+        print(f"Signature gate passed: {', '.join(sorted(signatures))}")
+    else:
+        print(
+            "::warning::No published or pinned certificate yet, so this release adopts the "
+            f"certificate it was signed with ({', '.join(sorted(signatures))}). Pin it in "
+            "release-config.json to anchor later releases independently of this manifest.",
+            file=sys.stderr,
+        )
+
+    manifest = {
+        "schema": 1,
+        "repository": config.get("repository"),
+        "package": package,
+        "version": args.version,
+        "build": int(args.build),
+        "tag": args.tag,
+        "releaseName": args.name,
+        "publishedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "signingCertificateSha256": sorted(signatures),
+        "assets": assets,
+    }
+    out = Path(args.manifest_out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Wrote {out}")
+
+    if args.body_out:
+        body = Path(args.body_out)
+        body.parent.mkdir(parents=True, exist_ok=True)
+        body.write_text(release_body(config, args.version, args.name))
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("plan", help="print version, build number, tag and SDK packages")
+
+    verify = commands.add_parser("check", help="verify APK signatures and write the release manifest")
+    verify.add_argument("--previous", help=".release-manifest.json of the previously published release")
+    verify.add_argument("--version", required=True)
+    verify.add_argument("--build", required=True)
+    verify.add_argument("--tag", required=True)
+    verify.add_argument("--name", required=True)
+    verify.add_argument("--apk", action="append", required=True, metavar="FLAVOR=PATH")
+    verify.add_argument("--manifest-out", required=True)
+    verify.add_argument("--body-out")
+    args = parser.parse_args(argv)
+
+    if args.command == "plan":
+        plan()
+    else:
+        check(args)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

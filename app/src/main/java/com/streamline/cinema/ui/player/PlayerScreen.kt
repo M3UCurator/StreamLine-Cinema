@@ -477,8 +477,14 @@ fun PlayerScreen(
     var awaitingPick by remember(item?.key, directUrl, activeSeason, activeEpisode) {
         mutableStateOf(manualSourcePick)
     }
-    LaunchedEffect(manualSourcePick, awaitingPick, searchInProgress, searchCompleted, options) {
-        if (!manualSourcePick || !awaitingPick) return@LaunchedEffect
+    // Dismissing the picker releases the source it was holding back, so a
+    // cancellation cannot just clear [awaitingPick]: it latches here and the
+    // screen leaves instead of starting the best source.
+    var cancelled by remember(item?.key, directUrl, activeSeason, activeEpisode) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(manualSourcePick, awaitingPick, searchInProgress, searchCompleted, options, cancelled) {
+        if (!manualSourcePick || !awaitingPick || cancelled) return@LaunchedEffect
         if (searchInProgress || !searchCompleted || options.isEmpty()) return@LaunchedEffect
         showPicker = true
     }
@@ -585,7 +591,7 @@ fun PlayerScreen(
 
     // Holding the source back keeps the engine from starting the first result
     // while the manual picker is open; a dismiss lifts the hold below.
-    val current = if (awaitingPick) null else options.getOrNull(optionIndex)
+    val current = if (awaitingPick || cancelled) null else options.getOrNull(optionIndex)
     var tracks by remember { mutableStateOf<Tracks?>(null) }
     val currentQuality = remember(current) { current?.let(::qualityOf) }
     // Only source sets with two or more distinct resolutions get a quality switcher.
@@ -713,6 +719,18 @@ fun PlayerScreen(
         interaction++
     }
 
+    /**
+     * Leaves the player before a source ever starts. Both pre-play surfaces —
+     * the search overlay and the manual picker — and BACK land here, so a
+     * refused play returns to the title instead of picking a source for the
+     * viewer.
+     */
+    fun cancelPrePlay() {
+        cancelled = true
+        showPicker = false
+        onExit()
+    }
+
     BackHandler {
         when {
             locked -> osdVisible = true
@@ -721,11 +739,17 @@ fun PlayerScreen(
                 if (!osdVisible) wake(OsdFocus.PLAY)
             }
             showPicker -> {
-                showPicker = false
-                // Dismissing the manual picker starts the best source instead
-                // of leaving the screen without a player.
-                awaitingPick = false
+                // Before a source plays the picker is the play trigger, so BACK
+                // cancels back to the title. Mid-playback it is a source switch:
+                // close it and keep the player.
+                if (current == null) {
+                    cancelPrePlay()
+                } else {
+                    showPicker = false
+                    if (!osdVisible) wake(OsdFocus.PLAY)
+                }
             }
+            current == null -> cancelPrePlay()
             osdVisible -> hideOsd()
             // The pill is hidden while the OSD is up, so BACK only reaches it
             // from the clean video surface.
@@ -2370,6 +2394,9 @@ fun PlayerScreen(
             runCatching { rootFocus.requestFocus() }
             return@LaunchedEffect
         }
+        // Nothing is playing: the search overlay owns the remote, and a dock
+        // button behind it must not take focus back from its CANCEL.
+        if (current == null) return@LaunchedEffect
         val requester = when {
             osdFocusTarget == OsdFocus.TIMELINE && seekEnabled -> seekFocus
             osdFocusTarget == OsdFocus.SKIP -> skipFocus
@@ -2936,6 +2963,9 @@ fun PlayerScreen(
                     runCatching { unlockFocus.requestFocus() }
                     return@onPreviewKeyEvent false
                 }
+                // Nothing is playing yet: the search overlay owns the remote so
+                // its CANCEL is reachable, instead of the OSD dock behind it.
+                if (current == null) return@onPreviewKeyEvent false
                 if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
                     // Remote CH+/CH- surf live channels like LEFT/RIGHT; outside
                     // live, consume them so they cannot wake the OSD instead.
@@ -3071,6 +3101,7 @@ fun PlayerScreen(
                 StreamSearchOverlay(
                     steps = searchSteps,
                     inProgress = searchInProgress || !searchCompleted,
+                    onCancel = { cancelPrePlay() },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -4239,6 +4270,10 @@ fun PlayerScreen(
                 awaitingPick = false
                 if (!osdVisible) wake(OsdFocus.PLAY)
             },
+            // Nothing playing means this picker is the play trigger, so it can
+            // offer CANCEL; mid-playback it is only a source switch.
+            prePlay = current == null,
+            onCancel = { cancelPrePlay() },
             onSelect = { index ->
                 // Re-picking the source already playing must not restart it;
                 // the first pick after the hold always has to start playback.
@@ -5203,9 +5238,17 @@ private fun queryDisplayName(context: Context, uri: Uri): String? =
 private fun StreamSearchOverlay(
     steps: List<StreamSearchStep>,
     inProgress: Boolean,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val playableCount = steps.sumOf { it.found }
+    val cancelFocus = remember { FocusRequester() }
+    // This overlay is the first thing on screen after PLAY, so it claims the
+    // remote: a stray OK must hit CANCEL, not a dock control behind it.
+    LaunchedEffect(Unit) {
+        delay(90)
+        runCatching { cancelFocus.requestFocus() }
+    }
     Box(
         modifier.background(Color.Black.copy(alpha = 0.92f)),
         contentAlignment = Alignment.Center
@@ -5259,6 +5302,24 @@ private fun StreamSearchOverlay(
                     else "Import a catalog with direct links or register a Stremio addon in Settings.",
                     color = Cinema.TextMuted,
                     fontSize = 12.sp
+                )
+            }
+            Spacer(Modifier.height(22.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (inProgress) "CANCEL stops the search and returns to the title."
+                    else "CANCEL returns to the title without starting playback.",
+                    color = Cinema.TextMuted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(12.dp))
+                TvButton(
+                    label = "CANCEL",
+                    style = TvButtonStyle.GHOST,
+                    compact = true,
+                    onClick = onCancel,
+                    focusRequester = cancelFocus
                 )
             }
         }

@@ -28,6 +28,7 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       name: ${{ steps.plan.outputs.name }}
       platform: ${{ steps.plan.outputs.platform }}
+      platform_package: ${{ steps.plan.outputs.platformPackage }}
       build_tools: ${{ steps.plan.outputs.buildTools }}
       published: ${{ steps.exists.outputs.published }}
     steps:
@@ -54,7 +55,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.published == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -63,10 +64,58 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      # The runner image no longer carries a usable SDK, and
+      # android-actions/setup-android@v3 failed here, which is why the SDK is
+      # installed explicitly into a writable directory.
+      - name: Install the Android SDK
+        env:
+          PLATFORM_PACKAGE: ${{ needs.plan.outputs.platform_package }}
+          BUILD_TOOLS: ${{ needs.plan.outputs.build_tools }}
+        run: |
+          set -euo pipefail
+          SDK="$RUNNER_TEMP/android-sdk"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -fsSL -o "$RUNNER_TEMP/cmdline-tools.zip" \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK" --install \
+            "$PLATFORM_PACKAGE" "build-tools;$BUILD_TOOLS" platform-tools
+          # SDK 37 ships as platforms/android-37.0; Gradle asks for android-37.
+          if [ -d "$SDK/platforms/android-37.0" ] && [ ! -d "$SDK/platforms/android-37" ]; then
+            ln -s "$SDK/platforms/android-37.0" "$SDK/platforms/android-37"
+          fi
+          ls "$SDK/platforms" "$SDK/build-tools"
 
-      - name: Install the SDK packages the build needs
-        run: sdkmanager --install "${{ needs.plan.outputs.platform }}" "build-tools;${{ needs.plan.outputs.build_tools }}" "platform-tools"
+      # Optional. Without the secret the build falls back to the debug keystore
+      # and the gate warns: the debug key is public, so it proves continuity
+      # with earlier releases, not ownership of the app.
+      - name: Restore the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CINEMA_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.CINEMA_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CINEMA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CINEMA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::No CINEMA_KEYSTORE_BASE64 secret, so this release is signed with the public Android debug key."
+            exit 0
+          fi
+          KEYSTORE="$RUNNER_TEMP/cinema-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          {
+            echo "CINEMA_KEYSTORE_FILE=$KEYSTORE"
+            echo "CINEMA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "CINEMA_KEY_ALIAS=$KEY_ALIAS"
+            echo "CINEMA_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
 

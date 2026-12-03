@@ -15,7 +15,9 @@ Pressing PLAY is not a commitment: both surfaces shown before a source starts ca
 
 ## Verification
 
-These source changes have not been compiled or run in the environment where they were prepared: it has a 4 GiB container with no Android SDK, and `:app:compileReleaseKotlin` runs out of Java heap there. The build and the signing-certificate gate in `.github/workflows/release.yml` are the first thing that exercises them. Worth checking on a device: PLAY → CANCEL on both surfaces returns to the detail screen; BACK on the picker before a pick also returns; BACK mid-playback only closes the picker; rails and the Home hero scroll without artwork trailing the focus ring.
+Both flavors were built for this release on Linux with JDK 17 and build-tools 36.0.0: `Cinema031226v12.135.apk` (77,348,590 bytes, `armeabi-v7a` only) and `Cinema031226v12.135-allabis.apk` (330,547,245 bytes, `arm64-v8a`/`armeabi-v7a`/`x86`/`x86_64`). `aapt2 dump badging` reports `com.streamline.cinema`, `versionCode 120135` and `versionName 12.135` for both, and `apksigner verify --print-certs` reports a single signer, `CN=Android Debug`, SHA-256 `e2a9da912b4a0fb757c256ced0b75d2f32f8dcce7fb90553ca48f079c6fb0585` — the digest now pinned in `release-config.json`, so this is the first release the gate checks against a fixed certificate instead of only against the previous release's manifest. The gate's `check` passed on both files and wrote this release's manifest; its own 21-case test suite runs in CI from now on.
+
+None of this has been run on a TV: no device or emulator is available here. Worth checking on one: PLAY → CANCEL on both surfaces returns to the detail screen; BACK on the picker before a pick also returns; BACK mid-playback only closes the picker; rails and the Home hero scroll without artwork trailing the focus ring.
 
 ## Assets
 

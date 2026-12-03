@@ -128,6 +128,7 @@ def plan():
     config = load_json(CONFIG_FILE, {})
     version, build = read_version()
     android = config.get("android", {})
+    compile_sdk = android.get("compileSdk", 37)
     print(f"version={version}")
     print(f"build={build}")
     print(f"tag={config.get('tagFormat', 'v{version}').format(version=version)}")
@@ -137,7 +138,10 @@ def plan():
             version=version, build=build
         )
     )
-    print(f"platform=android-{android.get('compileSdk', 37)}")
+    print(f"platform=android-{compile_sdk}")
+    # SDK 37 ships as platforms/android-37.0, and Gradle asks for android-37;
+    # the workflow installs this package and adds the symlink.
+    print(f"platformPackage={android.get('platformPackage', f'platforms;android-{compile_sdk}')}")
     print(f"buildTools={android.get('buildTools', '36.0.0')}")
 
 
@@ -202,6 +206,24 @@ def check(args):
                 "sha256": file_sha256(apk),
             }
         )
+
+    debug_digests = {
+        digest.replace(":", "").lower()
+        for digest in config.get("signing", {}).get("debugCertificateSha256", [])
+    }
+    if signatures and debug_digests and signatures <= debug_digests:
+        message = (
+            "This release is signed with the public Android debug key, which anyone "
+            "can reproduce: it proves continuity with earlier releases, not ownership. "
+            "Add the CINEMA_KEYSTORE_BASE64 secret to sign with a private key."
+        )
+        if config.get("signing", {}).get("requirePrivateKey"):
+            fail(
+                "signing.requirePrivateKey is set but this release is signed with the "
+                "public Android debug key. Restore the private keystore, or clear the "
+                "flag deliberately if the debug key is intended."
+            )
+        print(f"::warning::{message}", file=sys.stderr)
 
     expected = published or pinned
     if expected:

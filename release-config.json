@@ -7,9 +7,16 @@
   "releaseNotes": "RELEASE_NOTES.md",
   "android": {
     "compileSdk": 37,
+    "platformPackage": "platforms;android-37.0",
     "buildTools": "36.0.0"
   },
   "signing": {
-    "certificateSha256": []
+    "certificateSha256": [
+      "e2a9da912b4a0fb757c256ced0b75d2f32f8dcce7fb90553ca48f079c6fb0585"
+    ],
+    "debugCertificateSha256": [
+      "e2a9da912b4a0fb757c256ced0b75d2f32f8dcce7fb90553ca48f079c6fb0585"
+    ],
+    "requirePrivateKey": false
   }
 }

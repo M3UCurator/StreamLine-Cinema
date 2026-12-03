@@ -47,12 +47,27 @@ android {
 
     signingConfigs {
         create("release") {
-            // Debug keystore keeps release sideload builds installable and
-            // update-compatible with existing debug installs.
-            storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            // A private keystore when one is provided (release.yml restores
+            // CINEMA_KEYSTORE_BASE64 into CINEMA_KEYSTORE_FILE), otherwise the
+            // public Android debug key, which keeps sideload builds installable
+            // and update-compatible with existing installs.
+            val privateKeyPath = System.getenv("CINEMA_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+            if (privateKeyPath != null && file(privateKeyPath).isFile) {
+                storeFile = file(privateKeyPath)
+                storePassword = System.getenv("CINEMA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CINEMA_KEY_ALIAS") ?: "cinema"
+                keyPassword = System.getenv("CINEMA_KEY_PASSWORD")
+                    ?: System.getenv("CINEMA_KEYSTORE_PASSWORD")
+            } else {
+                if (privateKeyPath != null) {
+                    logger.warn("CINEMA_KEYSTORE_FILE is set but ${privateKeyPath} is missing; " +
+                        "signing with the public Android debug key instead.")
+                }
+                storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 

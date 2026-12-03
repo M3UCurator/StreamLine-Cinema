@@ -17,7 +17,7 @@ Every release is built, gated and published by `.github/workflows/release.yml` o
 
 1. Bump `cinemaIteration` in [app/build.gradle.kts](app/build.gradle.kts) (`orElse("12.134")` → the next version). This sets `versionName`, derives `versionCode`, names both APKs and forms the tag.
 2. Add the new section to the **top** of [RELEASE_NOTES.md](RELEASE_NOTES.md), headed `# StreamLine Cinema v<version>`. The workflow copies that section into the release body; a missing section publishes with a placeholder and logs a warning.
-3. Push to `main`. The job plans the release, stops if `v<version>` is already published, builds both flavors, runs the signature gate and creates the release marked **Latest**.
+3. Push to `main`. The job plans the release, stops if `v<version>` is already published, installs the SDK, builds both flavors, runs the signature gate and creates the release marked **Latest**.
 4. Check **Settings → About** in the installed app: the updater reads `/releases/latest`, so a release that is not Latest is invisible to it.
 
 Push permission for workflows is required: **Settings → Actions → General → Workflow permissions → Read and write permissions**.
@@ -35,26 +35,54 @@ Push permission for workflows is required: **Settings → Actions → General �
 The expected certificate comes from, in order:
 
 1. `.release-manifest.json` downloaded from the previous release (`signingCertificateSha256`), and
-2. `signing.certificateSha256` in [release-config.json](release-config.json), when it is non-empty — this is the independent anchor and always wins a mismatch against the manifest.
+2. `signing.certificateSha256` in [release-config.json](release-config.json) — this is the independent anchor and always wins a mismatch against the manifest.
 
-When neither records a certificate (the first automated release), the gate logs a warning and adopts the certificate the build was signed with, recording it in the new manifest. Pin it right after that release so later runs do not depend on the manifest alone:
+The certificate is pinned, so every release is now checked against it even when the previous release's manifest is missing or was itself attached to a release nobody inspected:
 
-```bash
-apksigner verify --print-certs Cinema<ddMMyy>v<version>.apk | grep 'SHA-256 digest'
+```
+e2a9da912b4a0fb757c256ced0b75d2f32f8dcce7fb90553ca48f079c6fb0585
 ```
 
-Put the lowercase digest, colons removed, into `signing.certificateSha256` in `release-config.json`. A mismatch is never resolved by deleting the list or republishing: it means the build used a different keystore, and the fix is to sign with the original key.
+A mismatch is never resolved by deleting the pin or republishing: it means the build used a different keystore, and the fix is to sign with the original key.
 
-The releases are currently signed with the public Android debug key (`~/.android/debug.keystore`, `CN=Android Debug`). The gate guarantees continuity — the same key as every earlier release — not secrecy: anyone holding that keystore can sign a build the gate would accept. Move `signingConfigs.release` in [app/build.gradle.kts](app/build.gradle.kts) to a private keystore to close that, and expect the gate to reject the first release after the switch until `signing.certificateSha256` is updated deliberately.
+## Signing
+
+The current pin is the **public Android debug key** (`CN=Android Debug`, `~/.android/debug.keystore`). Every release so far is signed with it, so it is what keeps updates installing over existing installs — but it is public: anyone can reproduce it, so it proves continuity, not ownership. The gate therefore warns on every debug-signed release and fails outright when `signing.requirePrivateKey` is `true`.
+
+To sign with a private key:
+
+1. Generate and keep a keystore (never commit it):
+
+   ```bash
+   keytool -genkeypair -v -keystore cinema-release.jks -alias cinema \
+     -keyalg RSA -keysize 4096 -validity 10000
+   base64 -w0 cinema-release.jks > cinema-release.jks.b64
+   ```
+
+2. Add these repository secrets: `CINEMA_KEYSTORE_BASE64` (the `.b64` file's contents), `CINEMA_KEYSTORE_PASSWORD`, `CINEMA_KEY_ALIAS` (`cinema`) and `CINEMA_KEY_PASSWORD`. `release.yml` decodes them into a temporary file and exports `CINEMA_KEYSTORE_FILE` and friends; `signingConfigs.release` in [app/build.gradle.kts](app/build.gradle.kts) uses them when present and falls back to the debug key otherwise.
+
+3. Pin the new certificate and flip the flag in the same commit: replace `certificateSha256` with the new digest (`apksigner verify --print-certs` on a build signed by it), and set `requirePrivateKey` to `true` so a missing or broken secret fails the release instead of quietly reverting to the debug key.
+
+A new key cannot install over a debug-signed install: existing users must uninstall and reinstall once, and the release notes must say so. The in-app updater refuses the download for the same reason (its signature check fails), which is the intended behaviour — it cannot distinguish a legitimate key change from an attack.
+
+## Continuous integration
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push and pull request: the JVM unit suite (`:app:testDebugUnitTest`) and the release gate's own tests (`.github/scripts/tests`, 21 cases covering version parsing, notes extraction, asset naming, version/package checks, certificate pinning, the debug-key warning and flavor mismatch). The gate tests need no Android SDK — they stand in stub `apksigner` and `aapt2` binaries — so they run in seconds and can be run locally:
+
+```bash
+python3 -m unittest discover -s .github/scripts/tests -v
+```
 
 ## Files
 
 | File | Role |
 | --- | --- |
-| [release-config.json](release-config.json) | Tag and title formats, package, SDK packages the workflow installs, pinned certificate |
+| [release-config.json](release-config.json) | Tag and title formats, package, SDK packages the workflow installs, pinned certificate, private-key requirement |
 | [.release-manifest.json](.release-manifest.json) | Seed record of the last published release; each release attaches its own copy, which the next run downloads and trusts |
-| [.github/workflows/release.yml](.github/workflows/release.yml) | Plan → build both flavors → gate → publish |
+| [.github/workflows/release.yml](.github/workflows/release.yml) | Plan → install SDK → build both flavors → gate → publish |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml) | Unit suite and gate self-test on every push and pull request |
 | [.github/scripts/release_gate.py](.github/scripts/release_gate.py) | `plan` and `check` |
+| [.github/scripts/tests](.github/scripts/tests) | The gate's own tests (no SDK needed) |
 
 ## Release log
 

@@ -65,6 +65,8 @@ To sign with a private key:
 
 2. Add these repository secrets: `CINEMA_KEYSTORE_BASE64` (the `.b64` file's contents), `CINEMA_KEYSTORE_PASSWORD`, `CINEMA_KEY_ALIAS` (`cinema`) and `CINEMA_KEY_PASSWORD`. `release.yml` decodes them into a temporary file and exports `CINEMA_KEYSTORE_FILE` and friends; `signingConfigs.release` in [app/build.gradle.kts](app/build.gradle.kts) uses them when present and falls back to the debug key otherwise.
 
+   The release job fails before building when `CINEMA_KEYSTORE_BASE64` is missing, and the message names the certificate it expects. That is deliberate: a runner has no debug keystore to fall back on, so an unconfigured job could only produce an APK nobody can install over the current one. For the existing installs the secret must hold **the original debug keystore** — base64 of that machine's `~/.android/debug.keystore`, password `android`, alias `androiddebugkey` — whose certificate is `1b5d741a…7da54c`, not a newly generated key.
+
 3. Pin the new certificate and flip the flag in the same commit: replace `certificateSha256` with the new digest (`apksigner verify --print-certs` on a build signed by it), and set `requirePrivateKey` to `true` so a missing or broken secret fails the release instead of quietly reverting to the debug key.
 
 A new key cannot install over a debug-signed install: existing users must uninstall and reinstall once, and the release notes must say so. The in-app updater refuses the download for the same reason (its signature check fails), which is the intended behaviour — it cannot distinguish a legitimate key change from an attack.

@@ -32,6 +32,9 @@ STUB_ENV = (
     "STUB_PACKAGE",
     "STUB_CODE",
     "STUB_NAME",
+    "STUB_KEYSTORE_DIGEST",
+    "STUB_KEYSTORE_FAIL",
+    "STUB_KEYTOOL_ARGS",
 )
 
 # Prints one signing certificate. When STUB_DIGEST_2 and STUB_COUNTER are set,
@@ -55,6 +58,22 @@ echo "package: name='$STUB_PACKAGE' versionCode='$STUB_CODE' versionName='$STUB_
 echo "native-code: 'arm64-v8a' 'armeabi-v7a'"
 """
 
+# Prints one certificate the way `keytool -list -v` does. STUB_KEYSTORE_FAIL
+# simulates a wrong password or a missing alias.
+KEYTOOL_STUB = """#!/bin/sh
+[ -n "${STUB_KEYTOOL_ARGS:-}" ] && echo "$@" >> "$STUB_KEYTOOL_ARGS"
+if [ -n "${STUB_KEYSTORE_FAIL:-}" ]; then
+  echo "keytool error: java.io.IOException: keystore password was incorrect" >&2
+  exit 1
+fi
+echo "Keystore type: PKCS12"
+echo "Your keystore contains 1 entry"
+echo "Alias name: androiddebugkey"
+echo "Certificate fingerprints:"
+echo "\t SHA1: AA:BB"
+echo "\t SHA256: $STUB_KEYSTORE_DIGEST"
+"""
+
 
 def write_stub(directory, name, body):
     path = Path(directory) / name
@@ -73,12 +92,14 @@ class GateTestCase(unittest.TestCase):
         self.bin.mkdir()
         write_stub(self.bin, "apksigner", APKSIGNER_STUB)
         write_stub(self.bin, "aapt2", AAPT2_STUB)
+        write_stub(self.bin, "keytool", KEYTOOL_STUB)
 
         os.environ.update(
             STUB_DIGEST=GOOD_DIGEST,
             STUB_PACKAGE="com.streamline.cinema",
             STUB_CODE="120135",
             STUB_NAME="12.135",
+            STUB_KEYSTORE_DIGEST=GOOD_DIGEST,
         )
 
         self.config = {
@@ -104,11 +125,15 @@ class GateTestCase(unittest.TestCase):
             "MANIFEST_SEED": gate.MANIFEST_SEED,
             "GRADLE_FILE": gate.GRADLE_FILE,
             "sdk_tool": gate.sdk_tool,
+            "keytool_binary": gate.keytool_binary,
         }
         gate.ROOT = self.root
         gate.CONFIG_FILE = self.config_path
         gate.MANIFEST_SEED = self.root / "seed.json"
         gate.sdk_tool = lambda name, build_tools: str(self.bin / name)
+        gate.keytool_binary = lambda: str(self.bin / "keytool")
+        self.keystore = self.root / "cinema-release.jks"
+        self.keystore.write_bytes(b"keystore")
 
         self.apk = self.root / "Cinema021226v12.135.apk"
         self.allabis = self.root / "Cinema021226v12.135-allabis.apk"
@@ -325,6 +350,68 @@ class GateTestCase(unittest.TestCase):
         code, _, stderr, _ = self.run_check()
         self.assertEqual(code, 1)
         self.assertIn("does not exist", stderr)
+
+    # ---- keystore -------------------------------------------------------
+
+    def run_keystore(self, file=None, storepass="storepass", alias="androiddebugkey"):
+        """Run the keystore check; return (exit code, stdout, stderr)."""
+        args = argparse.Namespace(
+            file=str(self.keystore if file is None else file),
+            storepass=storepass,
+            alias=alias,
+        )
+        stdout, stderr = io.StringIO(), io.StringIO()
+        code = 0
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            try:
+                gate.check_keystore(args)
+            except SystemExit as exit_code:
+                code = exit_code.code
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_keystore_accepts_the_pinned_certificate(self):
+        self.config["signing"]["certificateSha256"] = [GOOD_DIGEST]
+        self.write_config()
+        code, stdout, _ = self.run_keystore()
+        self.assertEqual(code, 0)
+        self.assertIn("matches the pin", stdout)
+
+    def test_keystore_rejects_a_different_certificate(self):
+        self.config["signing"]["certificateSha256"] = [GOOD_DIGEST]
+        self.write_config()
+        os.environ["STUB_KEYSTORE_DIGEST"] = OTHER_DIGEST
+        code, _, stderr = self.run_keystore()
+        self.assertEqual(code, 1)
+        self.assertIn(OTHER_DIGEST, stderr)
+        self.assertIn(GOOD_DIGEST, stderr)
+        self.assertIn("cannot install over", stderr)
+
+    def test_keystore_rejects_a_keystore_keytool_cannot_read(self):
+        self.config["signing"]["certificateSha256"] = [GOOD_DIGEST]
+        self.write_config()
+        os.environ["STUB_KEYSTORE_FAIL"] = "1"
+        code, _, stderr = self.run_keystore(storepass="wrong")
+        self.assertEqual(code, 1)
+        self.assertIn("could not read", stderr)
+
+    def test_keystore_reports_a_missing_file(self):
+        code, _, stderr = self.run_keystore(file=self.root / "absent.jks")
+        self.assertEqual(code, 1)
+        self.assertIn("does not exist", stderr)
+
+    def test_keystore_warns_when_no_certificate_is_pinned(self):
+        code, _, stderr = self.run_keystore()
+        self.assertEqual(code, 0)
+        self.assertIn("pins no certificate", stderr)
+
+    def test_keystore_passes_the_alias_to_keytool(self):
+        self.config["signing"]["certificateSha256"] = [GOOD_DIGEST]
+        self.write_config()
+        log = self.root / "keytool-args"
+        os.environ["STUB_KEYTOOL_ARGS"] = str(log)
+        code, _, _ = self.run_keystore(alias="androiddebugkey")
+        self.assertEqual(code, 0)
+        self.assertIn("androiddebugkey", log.read_text())
 
 
 class FileDigestTest(unittest.TestCase):

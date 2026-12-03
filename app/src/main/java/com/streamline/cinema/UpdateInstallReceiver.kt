@@ -7,6 +7,7 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
 import android.widget.Toast
+import com.streamline.cinema.data.InstallFailure
 
 /**
  * Receives PackageInstaller session status. The system asks for the install
@@ -40,9 +41,10 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_SUCCESS -> Log.d(TAG, "installer reported success")
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                    ?: "status $status"
-                Log.w(TAG, "installer failed: $message")
-                Toast.makeText(context, "Update install failed: $message", Toast.LENGTH_LONG).show()
+                Log.w(TAG, "installer failed (status $status): ${message ?: "no message"}")
+                // Android's own text says nothing a viewer can act on, and a build
+                // signed by another key is the commonest cause of a refused update.
+                Toast.makeText(context, InstallFailure.explain(message), Toast.LENGTH_LONG).show()
             }
         }
     }

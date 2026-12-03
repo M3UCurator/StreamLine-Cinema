@@ -127,6 +127,12 @@ jobs:
             echo "CINEMA_KEY_PASSWORD=$KEY_PASSWORD"
           } >> "$GITHUB_ENV"
 
+      # The keystore is only useful if it is the key the published releases
+      # were signed with: read its certificate now, before the two builds, so a
+      # regenerated or wrong keystore fails in seconds instead of after an hour.
+      - name: Check the restored keystore's certificate
+        run: python3 .github/scripts/release_gate.py keystore
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build the 32-bit APK

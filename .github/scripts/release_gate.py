@@ -4,6 +4,10 @@
 `plan`  prints the version, build number, tag, release name and Android SDK
         packages the workflow installs, read from app/build.gradle.kts and
         release-config.json.
+`keystore` reads the restored signing keystore with keytool and refuses it
+        unless its certificate is the pinned one. It runs before the build so a
+        wrong key fails in seconds rather than after two builds and a refused
+        release.
 `check` refuses a release unless every APK is signed by the same certificate as
         the previously published release (and by the pinned digest in
         release-config.json when one is set), then writes the
@@ -67,6 +71,45 @@ def sdk_tool(name, build_tools):
     if not found:
         fail(f"{name} not found: set ANDROID_HOME or install build-tools {build_tools}")
     return found
+
+
+def keytool_binary():
+    found = shutil.which("keytool")
+    if found:
+        return found
+    java_home = os.environ.get("JAVA_HOME")
+    if java_home:
+        candidate = Path(java_home) / "bin" / "keytool"
+        if candidate.is_file():
+            return str(candidate)
+    fail("keytool not found: run with a JDK on PATH or set JAVA_HOME")
+
+
+def keystore_certificates(path, storepass, alias=None):
+    """SHA-256 of every certificate in a keystore, as keytool reports them."""
+    command = [
+        keytool_binary(),
+        "-list",
+        "-v",
+        "-keystore",
+        str(path),
+        "-storepass",
+        storepass,
+    ]
+    if alias:
+        command += ["-alias", alias]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        reason = detail[0] if detail else f"keytool exited {result.returncode}"
+        fail(f"keytool could not read {path.name} (alias {alias or 'any'}): {reason}")
+    digests = {
+        match.group(1).replace(":", "").lower()
+        for match in re.finditer(r"SHA256:\s*([0-9A-Fa-f:]+)", result.stdout)
+    }
+    if not digests:
+        fail(f"keytool reports no certificate in {path.name}")
+    return digests
 
 
 def run(command):
@@ -143,6 +186,42 @@ def plan():
     # the workflow installs this package and adds the symlink.
     print(f"platformPackage={android.get('platformPackage', f'platforms;android-{compile_sdk}')}")
     print(f"buildTools={android.get('buildTools', '36.0.0')}")
+
+
+def check_keystore(args):
+    config = load_json(CONFIG_FILE, {})
+    pinned = {
+        digest.replace(":", "").lower()
+        for digest in config.get("signing", {}).get("certificateSha256", [])
+    }
+    raw = args.file or os.environ.get("CINEMA_KEYSTORE_FILE", "")
+    if not raw:
+        fail("No keystore file: pass --file or set CINEMA_KEYSTORE_FILE")
+    keystore = Path(raw)
+    if not keystore.is_file():
+        fail(f"{keystore} does not exist")
+    storepass = args.storepass or os.environ.get("CINEMA_KEYSTORE_PASSWORD", "")
+    if not storepass:
+        fail("No keystore password: pass --storepass or set CINEMA_KEYSTORE_PASSWORD")
+    alias = args.alias or os.environ.get("CINEMA_KEY_ALIAS") or None
+
+    digests = keystore_certificates(keystore, storepass, alias)
+    if not pinned:
+        print(
+            "::warning::release-config.json pins no certificate, so the restored "
+            f"keystore is only reported: {', '.join(sorted(digests))}",
+            file=sys.stderr,
+        )
+        return
+    if digests != pinned:
+        fail(
+            f"The restored keystore (alias {alias or 'first key'}) holds "
+            f"{', '.join(sorted(digests))} but release-config.json pins "
+            f"{', '.join(sorted(pinned))}. An APK signed by it cannot install over "
+            "an existing app, so this job stops now instead of after building: "
+            "restore the keystore that signed the published releases."
+        )
+    print(f"Keystore certificate matches the pin: {', '.join(sorted(digests))}")
 
 
 def check(args):
@@ -271,6 +350,11 @@ def main(argv):
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("plan", help="print version, build number, tag and SDK packages")
 
+    keystore = commands.add_parser("keystore", help="verify a restored keystore against the pin")
+    keystore.add_argument("--file", help="keystore path (default: $CINEMA_KEYSTORE_FILE)")
+    keystore.add_argument("--storepass", help="store password (default: $CINEMA_KEYSTORE_PASSWORD)")
+    keystore.add_argument("--alias", help="key alias (default: $CINEMA_KEY_ALIAS)")
+
     verify = commands.add_parser("check", help="verify APK signatures and write the release manifest")
     verify.add_argument("--previous", help=".release-manifest.json of the previously published release")
     verify.add_argument("--version", required=True)
@@ -284,6 +368,8 @@ def main(argv):
 
     if args.command == "plan":
         plan()
+    elif args.command == "keystore":
+        check_keystore(args)
     else:
         check(args)
 

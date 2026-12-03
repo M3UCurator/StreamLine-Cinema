@@ -230,7 +230,9 @@ class UpdateChecker(private val context: Context) {
         )
         val actual = signerDigests(manager.getPackageArchiveInfo(apk.absolutePath, signerFlag()))
         if (expected.isEmpty() || expected != actual) {
-            throw IOException("Update rejected: APK is not signed by this app's certificate")
+            // The installer would reject this too, but only after the system
+            // prompt: say up front why the update cannot install.
+            throw IOException(InstallFailure.SIGNATURE_MISMATCH)
         }
     }
 

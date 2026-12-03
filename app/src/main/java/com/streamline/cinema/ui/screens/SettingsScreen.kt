@@ -77,6 +77,7 @@ import com.streamline.cinema.data.ContentLanguage
 import com.streamline.cinema.data.DecoderType
 import com.streamline.cinema.data.DeviceProfile
 import com.streamline.cinema.data.DnsMode
+import com.streamline.cinema.data.InstallFailure
 import com.streamline.cinema.data.IptvSource
 import com.streamline.cinema.data.JsonBackup
 import com.streamline.cinema.data.LanguageRule
@@ -2335,7 +2336,12 @@ fun SettingsScreen(
                                 update.checking -> "CHECKING"
                                 update.upToDate -> "UP TO DATE"
                                 update.noRelease -> "NO RELEASE"
-                                update.error != null -> "OFFLINE"
+                                update.error != null ->
+                                    if (InstallFailure.isSignatureMismatch(update.error)) {
+                                        "SIGNATURE MISMATCH"
+                                    } else {
+                                        "OFFLINE"
+                                    }
                                 else -> "GITHUB"
                             }
                         ) {

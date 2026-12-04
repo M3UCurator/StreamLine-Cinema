@@ -15,7 +15,7 @@ Pressing PLAY is not a commitment: both surfaces shown before a source starts ca
 
 ## Verification
 
-Both flavors were built for this release on Linux with JDK 17 and build-tools 36.0.0: `Cinema031226v12.135.apk` (77,348,590 bytes, `armeabi-v7a` only) and `Cinema031226v12.135-allabis.apk` (330,547,245 bytes, `arm64-v8a`/`armeabi-v7a`/`x86`/`x86_64`). `aapt2 dump badging` reports `com.streamline.cinema`, `versionCode 120135` and `versionName 12.135` for both. This is the first release the gate checks against a certificate pinned in `release-config.json` rather than only against the previous release's manifest; its own 21-case test suite runs in CI from now on.
+Both flavors are built and signed by the release job on a Linux runner with JDK 17 and build-tools 36.0.0. Before publishing, the gate reads `com.streamline.cinema`, `versionCode 120135` and `versionName 12.135` from each APK and compares its certificate with the pin; the sizes and SHA-256 digests of the attached files are recorded in `.release-manifest.json`. This is the first release the gate checks against a certificate pinned in `release-config.json` rather than only against the previous release's manifest, and the gate's 27-case test suite runs in CI from now on.
 
 The APKs attached to this release are built and signed by the release job with the same certificate as every earlier release, so they install over an existing 12.x install.
 

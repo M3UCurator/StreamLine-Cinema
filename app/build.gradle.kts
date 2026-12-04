@@ -130,6 +130,14 @@ val copyReleaseArtifact by tasks.registering {
     }
 }
 
+// The pin is read from release-config.json, the file the release gate checks, so
+// this refusal cannot name a digest the gate would not enforce.
+val pinnedCertificates: List<String> = run {
+    val config = groovy.json.JsonSlurper().parse(rootProject.file("release-config.json")) as? Map<*, *>
+    val signing = config?.get("signing") as? Map<*, *>
+    (signing?.get("certificateSha256") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+}
+
 // Refuse a release build that has no original keystore. Signing with anything
 // generated on this machine would produce an APK the installer rejects with a
 // package-conflict error, so the build stops with what to supply instead.
@@ -140,9 +148,9 @@ val verifyReleaseKeystore by tasks.registering {
         val path = System.getenv("CINEMA_KEYSTORE_FILE")?.trim().orEmpty()
         check(path.isNotEmpty()) {
             "No release keystore: set CINEMA_KEYSTORE_FILE to the keystore that signed the " +
-                "published releases (certificate 1b5d741a3b11236b43c78f4c5a91135d37ceddd305b5eb9c15aca1c0807da54c), " +
-                "plus CINEMA_KEYSTORE_PASSWORD, CINEMA_KEY_ALIAS and CINEMA_KEY_PASSWORD. " +
-                "A key generated on this machine cannot install over an existing app."
+                "published releases (certificate ${pinnedCertificates.joinToString(", ")}, pinned in " +
+                "release-config.json), plus CINEMA_KEYSTORE_PASSWORD, CINEMA_KEY_ALIAS and " +
+                "CINEMA_KEY_PASSWORD. A key generated on this machine cannot install over an existing app."
         }
         check(File(path).isFile) {
             "CINEMA_KEYSTORE_FILE points at $path, which does not exist."

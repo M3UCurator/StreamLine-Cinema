@@ -59,10 +59,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Fail in seconds rather than after an hour of building: a runner has no
-      # ~/.android/debug.keystore, so an unconfigured job can only produce an
-      # APK signed by a freshly generated key, which cannot install over an
-      # existing app and which the gate refuses.
+      # Fail in seconds rather than after an hour of building: the release build
+      # only signs with the keystore restored from these secrets and refuses to
+      # run without one, because an APK signed by a freshly generated key cannot
+      # install over an existing app.
       - name: Require a signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.CINEMA_KEYSTORE_BASE64 }}
@@ -107,9 +107,8 @@ jobs:
           ls "$SDK/platforms" "$SDK/build-tools"
 
       # The keystore that signed the published releases, restored from the
-      # secrets added to this repository. build.gradle.kts falls back to the
-      # machine's debug keystore when these are absent, which is only correct
-      # for local builds on the machine that owns the original key.
+      # secrets added to this repository. build.gradle.kts signs only with these
+      # variables and fails a release build when they are absent.
       - name: Restore the release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.CINEMA_KEYSTORE_BASE64 }}

@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -143,7 +144,7 @@ val verifyReleaseKeystore by tasks.registering {
                 "plus CINEMA_KEYSTORE_PASSWORD, CINEMA_KEY_ALIAS and CINEMA_KEY_PASSWORD. " +
                 "A key generated on this machine cannot install over an existing app."
         }
-        check(java.io.File(path).isFile) {
+        check(File(path).isFile) {
             "CINEMA_KEYSTORE_FILE points at $path, which does not exist."
         }
         check(!System.getenv("CINEMA_KEYSTORE_PASSWORD").isNullOrBlank()) {

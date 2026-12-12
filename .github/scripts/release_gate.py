@@ -4,7 +4,7 @@
 `plan`  prints the version, build number, tag, release name and Android SDK
         packages the workflow installs, read from app/build.gradle.kts and
         release-config.json.
-`keystore` reads the restored signing keystore with keytool and refuses it
+`keystore` reads the repository signing keystore with keytool and refuses it
         unless its certificate is the pinned one. It runs before the build so a
         wrong key fails in seconds rather than after two builds and a refused
         release.
@@ -208,18 +208,18 @@ def check_keystore(args):
     digests = keystore_certificates(keystore, storepass, alias)
     if not pinned:
         print(
-            "::warning::release-config.json pins no certificate, so the restored "
+            "::warning::release-config.json pins no certificate, so the "
             f"keystore is only reported: {', '.join(sorted(digests))}",
             file=sys.stderr,
         )
         return
     if digests != pinned:
         fail(
-            f"The restored keystore (alias {alias or 'first key'}) holds "
+            f"The keystore (alias {alias or 'first key'}) holds "
             f"{', '.join(sorted(digests))} but release-config.json pins "
             f"{', '.join(sorted(pinned))}. An APK signed by it cannot install over "
             "an existing app, so this job stops now instead of after building: "
-            "restore the keystore that signed the published releases."
+            "use the original keystore, signing/debug.keystore."
         )
     print(f"Keystore certificate matches the pin: {', '.join(sorted(digests))}")
 
@@ -294,7 +294,7 @@ def check(args):
         message = (
             "This release is signed with the public Android debug key, which anyone "
             "can reproduce: it proves continuity with earlier releases, not ownership. "
-            "Add the CINEMA_KEYSTORE_BASE64 secret to sign with a private key."
+            "Switch to a private key (see RELEASE.md) to prove ownership."
         )
         if config.get("signing", {}).get("requirePrivateKey"):
             fail(

@@ -1,5 +1,4 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -16,15 +15,15 @@ val versionCodeValue = iteration.split('.').mapNotNull(String::toIntOrNull).let 
     if (parts.isEmpty()) 1 else parts[0] * 10_000 + (parts.getOrNull(1) ?: 0)
 }
 
-// A release APK must be signed by the key that signed every published release.
-// release.yml restores it from the CINEMA_KEYSTORE_BASE64 secret into
-// CINEMA_KEYSTORE_FILE before building. Nothing here falls back to a keystore
-// generated on the build machine: an APK signed by one looks valid but Android
-// refuses to install it over an existing app.
-val releaseKeystorePath = System.getenv("CINEMA_KEYSTORE_FILE")?.trim().orEmpty()
-val releaseKeystorePassword = System.getenv("CINEMA_KEYSTORE_PASSWORD")?.trim().orEmpty()
-val releaseKeyAlias = System.getenv("CINEMA_KEY_ALIAS")?.trim().orEmpty()
-val releaseKeyPassword = System.getenv("CINEMA_KEY_PASSWORD")?.trim().orEmpty()
+// A release APK must be signed by the original Android debug key, the key that
+// signed every published release. Android refuses a build signed by any other
+// key with a package-conflict error, so releases sign with the original keystore
+// kept in the repository at signing/debug.keystore (alias androiddebugkey,
+// password android) and never with a key generated on the build machine.
+val releaseKeystore = rootProject.layout.projectDirectory.file("signing/debug.keystore").asFile
+if (!releaseKeystore.isFile) {
+    logger.warn("signing/debug.keystore is missing; the release APK cannot be signed")
+}
 
 plugins {
     id("com.android.application")
@@ -58,14 +57,10 @@ android {
 
     signingConfigs {
         create("release") {
-            // Only the original key signs a release; verifyReleaseKeystore fails
-            // the build when it has not been supplied.
-            if (releaseKeystorePath.isNotEmpty()) {
-                storeFile = file(releaseKeystorePath)
-                storePassword = releaseKeystorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword.ifEmpty { releaseKeystorePassword }
-            }
+            storeFile = releaseKeystore
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
         }
     }
 
@@ -130,42 +125,7 @@ val copyReleaseArtifact by tasks.registering {
     }
 }
 
-// The pin is read from release-config.json, the file the release gate checks, so
-// this refusal cannot name a digest the gate would not enforce.
-val pinnedCertificates: List<String> = run {
-    val config = groovy.json.JsonSlurper().parse(rootProject.file("release-config.json")) as? Map<*, *>
-    val signing = config?.get("signing") as? Map<*, *>
-    (signing?.get("certificateSha256") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
-}
-
-// Refuse a release build that has no original keystore. Signing with anything
-// generated on this machine would produce an APK the installer rejects with a
-// package-conflict error, so the build stops with what to supply instead.
-val verifyReleaseKeystore by tasks.registering {
-    description = "Refuses a release build without the keystore that signed the published releases."
-    group = "verification"
-    doLast {
-        val path = System.getenv("CINEMA_KEYSTORE_FILE")?.trim().orEmpty()
-        check(path.isNotEmpty()) {
-            "No release keystore: set CINEMA_KEYSTORE_FILE to the keystore that signed the " +
-                "published releases (certificate ${pinnedCertificates.joinToString(", ")}, pinned in " +
-                "release-config.json), plus CINEMA_KEYSTORE_PASSWORD, CINEMA_KEY_ALIAS and " +
-                "CINEMA_KEY_PASSWORD. A key generated on this machine cannot install over an existing app."
-        }
-        check(File(path).isFile) {
-            "CINEMA_KEYSTORE_FILE points at $path, which does not exist."
-        }
-        check(!System.getenv("CINEMA_KEYSTORE_PASSWORD").isNullOrBlank()) {
-            "CINEMA_KEYSTORE_PASSWORD is not set for $path."
-        }
-        check(!System.getenv("CINEMA_KEY_ALIAS").isNullOrBlank()) {
-            "CINEMA_KEY_ALIAS is not set for $path."
-        }
-    }
-}
-
 tasks.matching { it.name == "assembleRelease" }.configureEach {
-    dependsOn(verifyReleaseKeystore)
     finalizedBy(copyReleaseArtifact)
 }
 

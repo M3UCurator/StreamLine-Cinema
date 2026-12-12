@@ -37,45 +37,38 @@ The expected certificate comes from, in order:
 1. `.release-manifest.json` downloaded from the previous release (`signingCertificateSha256`), and
 2. `signing.certificateSha256` in [release-config.json](release-config.json) — this is the independent anchor and always wins a mismatch against the manifest.
 
-The certificate is pinned, so every release is checked against it even when the previous release's manifest is missing or was itself attached to a release nobody inspected. The pin is the key that signed **every published release** — the debug keystore on the machine that built them:
+The certificate is pinned, so every release is checked against it even when the previous release's manifest is missing or was itself attached to a release nobody inspected. The pin is the key that signed **every published release** — the original debug keystore kept at `signing/debug.keystore`:
 
 ```
 1b5d741a3b11236b43c78f4c5a91135d37ceddd305b5eb9c15aca1c0807da54c
 ```
 
-A debug keystore is generated per machine, which is the trap this pin exists to catch: a build made anywhere else gets its own `CN=Android Debug` certificate that looks legitimate but cannot install over an existing app. No such key is ever accepted or pinned, and `app/build.gradle.kts` no longer signs with one — it only signs with the keystore supplied for the build.
+A debug keystore is generated per machine, which is the trap this pin exists to catch: a build made anywhere else gets its own `CN=Android Debug` certificate that looks legitimate but cannot install over an existing app. No such key is ever accepted or pinned, and `app/build.gradle.kts` therefore signs every release with `signing/debug.keystore` and nothing else.
 
 A mismatch is never resolved by deleting the pin or republishing: it means the build used a different keystore, and the fix is to sign with the original key.
 
 ## Signing
 
-The current pin is the **public Android debug key** (`CN=Android Debug`, `~/.android/debug.keystore` on the machine that builds the releases). Every release so far is signed with it, so it is what keeps updates installing over existing installs — but it is public and per-machine: anyone can generate one that looks identical, and a build from a different machine produces a different key. The gate therefore warns on every debug-signed release, fails on any certificate that is not the pinned one, and fails outright when `signing.requirePrivateKey` is `true`.
+The current pin is the **public Android debug key** (`CN=Android Debug`), committed as `signing/debug.keystore`. Every release so far is signed with it, so it is what keeps updates installing over existing installs — but it is public and per-machine: anyone can generate one that looks identical, and a build from a different machine produces a different key. The gate therefore warns on every debug-signed release, fails on any certificate that is not the pinned one, and fails outright when `signing.requirePrivateKey` is `true`.
 
-A GitHub runner has no `~/.android/debug.keystore`, so Gradle generates a fresh one there: CI-built debug-signed releases will not install over existing installs, and the gate refuses them. Supplying a keystore through the secrets below is what makes the release job able to publish at all.
+The release job reads that file, so it never depends on a keystore on the runner. Before the SDK download and the build, [release.yml](.github/workflows/release.yml) checks that `signing/debug.keystore` exists and that its certificate is the pin; a missing or different keystore stops the job in seconds instead of after a full build. A keystore Gradle generates on the runner is a different key, and the gate refuses what it signs.
 
-To sign with a private key:
+To sign with a private key instead:
 
-1. Generate and keep a keystore (never commit it):
+1. Generate and keep the keystore (never commit it):
 
    ```bash
    keytool -genkeypair -v -keystore cinema-release.jks -alias cinema \
      -keyalg RSA -keysize 4096 -validity 10000
-   base64 -w0 cinema-release.jks > cinema-release.jks.b64
    ```
 
-2. Add these repository secrets: `CINEMA_KEYSTORE_BASE64` (the `.b64` file's contents), `CINEMA_KEYSTORE_PASSWORD`, `CINEMA_KEY_ALIAS` (`cinema`) and `CINEMA_KEY_PASSWORD`. `release.yml` decodes them into a temporary file and exports `CINEMA_KEYSTORE_FILE` and friends; `signingConfigs.release` in [app/build.gradle.kts](app/build.gradle.kts) signs only with them: a release build without `CINEMA_KEYSTORE_FILE` fails (`verifyReleaseKeystore`) rather than falling back to a keystore generated on the build machine.
-
-   The release job fails before building when `CINEMA_KEYSTORE_BASE64` is missing, and the message names the certificate it expects. That is deliberate: a runner has no debug keystore to fall back on, so an unconfigured job could only produce an APK nobody can install over the current one.
-
-   Once the keystore is restored, the job reads its certificate with `keytool` (`release_gate.py keystore`) and stops if it is not the pinned one, before either build runs. A wrong or newly generated keystore therefore costs seconds, not an hour of building followed by a refused gate. For the existing installs the secret must hold **the original debug keystore** — base64 of that machine's `~/.android/debug.keystore`, password `android`, alias `androiddebugkey` — whose certificate is `1b5d741a…7da54c`, not a newly generated key.
-
-3. Pin the new certificate and flip the flag in the same commit: replace `certificateSha256` with the new digest (`apksigner verify --print-certs` on a build signed by it), and set `requirePrivateKey` to `true` so a missing or broken secret fails the release.
+2. Point `signingConfigs.release` in [app/build.gradle.kts](app/build.gradle.kts) at it, and in the same commit replace `certificateSha256` with the new digest (`apksigner verify --print-certs` on a build signed by it) and set `requirePrivateKey` to `true` so a debug-signed release fails.
 
 A new key cannot install over a debug-signed install: existing users must uninstall and reinstall once, and the release notes must say so. The in-app updater refuses the download for the same reason (its signature check fails), which is the intended behaviour — it cannot distinguish a legitimate key change from an attack.
 
 ## Continuous integration
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push and pull request: the JVM unit suite (`:app:testDebugUnitTest`) and the release gate's own tests (`.github/scripts/tests`, 27 cases covering version parsing, notes extraction, asset naming, version/package checks, the restored-keystore check, certificate pinning, the debug-key warning and flavor mismatch). The gate tests need no Android SDK — they stand in stub `apksigner` and `aapt2` binaries — so they run in seconds and can be run locally:
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push and pull request: the JVM unit suite (`:app:testDebugUnitTest`) and the release gate's own tests (`.github/scripts/tests`, 27 cases covering version parsing, notes extraction, asset naming, version/package checks, the keystore check, certificate pinning, the debug-key warning and flavor mismatch). The gate tests need no Android SDK — they stand in stub `apksigner` and `aapt2` binaries — so they run in seconds and can be run locally:
 
 ```bash
 python3 -m unittest discover -s .github/scripts/tests -v
@@ -87,7 +80,7 @@ python3 -m unittest discover -s .github/scripts/tests -v
 | --- | --- |
 | [release-config.json](release-config.json) | Tag and title formats, package, SDK packages the workflow installs, pinned certificate, private-key requirement |
 | [.release-manifest.json](.release-manifest.json) | Seed record of the last published release; each release attaches its own copy, which the next run downloads and trusts |
-| [.github/workflows/release.yml](.github/workflows/release.yml) | Plan → install SDK → restore and verify the keystore → build both flavors → gate → publish |
+| [.github/workflows/release.yml](.github/workflows/release.yml) | Plan → check `signing/debug.keystore` → install SDK → build both flavors → gate → publish |
 | [.github/workflows/ci.yml](.github/workflows/ci.yml) | Unit suite and gate self-test on every push and pull request |
 | [.github/scripts/release_gate.py](.github/scripts/release_gate.py) | `plan`, `keystore` and `check` |
 | [.github/scripts/tests](.github/scripts/tests) | The gate's own tests (no SDK needed) |

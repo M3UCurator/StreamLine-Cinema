@@ -91,6 +91,7 @@ Newest first. Each automated release adds a row on top; the attached `.release-m
 
 | Release | Tag | Assets | Signing certificate |
 | --- | --- | --- | --- |
+| 12.135 (build 120135) | `v12.135` | `Cinema121226v12.135.apk` (arm), `Cinema121226v12.135-allabis.apk` | `CN=Android Debug`, SHA-256 `1b5d741a…7da54c` (matches the pin) |
 | 12.130 (build 120130) | `v12.130` | `Cinema241126v12.130.apk`, `Cinema241126v12.130-allabis.apk` | `CN=Android Debug` (recorded in RELEASE_NOTES.md) |
 
 ## Local dry run

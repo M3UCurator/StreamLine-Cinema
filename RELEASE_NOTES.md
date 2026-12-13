@@ -1,4 +1,39 @@
-# StreamLine Cinema v12.135
+# StreamLine Cinema v12.136
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.
+
+## New in 12.136 — one player at a time, and a hand-off that says so
+
+A failed hand-off to VLC, mpv, Just Player or another app used to show "did not start" even when the player was opening. The retry that follows could then start a second player on top of the first.
+
+- **One player starts at a time.** Each launch gets a number. A timeout only retries while its number is still the current one, so a late timer cannot open a second app after a newer launch.
+- **A short grace before any retry.** The app waits 1.5 s after the timeout and looks again. A player window that opens late, a floating window or split screen all count as a start.
+- **A window without focus blocks a retry.** If another app holds the focus, the app does not launch a player over it.
+- **The rule is a pure function with tests.** `decideHandoff` in [HandoffRetry.kt](app/src/main/java/com/streamline/cinema/ui/player/HandoffRetry.kt) returns Landed, Wait, Retry, GiveUp or None. Thirteen unit tests in [HandoffRetryTest.kt](app/src/test/java/com/streamline/cinema/ui/player/HandoffRetryTest.kt) walk the fallback chain and prove that one launch is made per step and no more.
+
+## Verification
+
+Both flavors are built and signed by the release job. The gate reads `com.streamline.cinema`, `versionCode 120136` and `versionName 12.136` from each APK and compares its certificate with the pin. The JVM unit suite runs in CI and includes the new hand-off tests.
+
+The hand-off itself has not been run on a device here: no device or emulator is available. The tests prove the decision, not the Android lifecycle. Worth checking on a TV box: pick VLC, mpv, Just Player and a player you have removed, and watch that only one player ever opens.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.136.apk` (armeabi-v7a, for TV boxes) and `Cinema<ddMMyy>v12.136-allabis.apk` (all ABIs). Both are signed with the same Android debug certificate as every earlier release; their sizes and SHA-256 digests are recorded in the attached `.release-manifest.json`.
+
+Install the 32-bit build on Android TV boxes. Install the all-ABI build on emulators and 64-bit devices that cannot take the 32-bit package; the in-app updater picks the matching file automatically.
+
+To update, install the newer APK from Releases over the existing app, or use **Settings → About → DOWNLOAD & INSTALL**. Settings, library, profiles, playlists and watch progress are kept.
+
+## Requirements
+
+- Android 6.0 (API 23) or newer, landscape TV or touchscreen device
+- D-pad remote supported everywhere; no touchscreen required
+- A TMDB key/bearer token or proxy, or your own catalogs/addons/playlists — the app ships no content sources
+
+---
+
+# StreamLine Cinema v12.135 (previous)
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.
 

@@ -2912,47 +2912,61 @@ fun PlayerScreen(
     // still the current one, so a late timer cannot start a second player after
     // a newer launch. The extra grace delay and the window-focus check catch a
     // slow window that arrives just after the timeout, and nothing is tried
-    // while another app holds the focus.
+    // while another app holds the focus. The rules live in [decideHandoff], so
+    // they are tested without a device.
     LaunchedEffect(handoffLabel, handoffStep) {
         val label = handoffLabel ?: return@LaunchedEffect
         val generation = handoffProof.generation
-        fun stillMine(): Boolean =
-            handoffLabel == label &&
-                handoffProof.generation == generation &&
-                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        fun decide(phase: HandoffPhase): HandoffDecision = decideHandoff(
+            phase = phase,
+            sameLaunch = handoffLabel == label && handoffProof.generation == generation,
+            activityStarted =
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+            leftForeground = handoffProof.leftForeground,
+            windowFocus = activity?.hasWindowFocus() != false,
+            retrying = handoffProof.retrying,
+            hasTarget = handoffTarget != null,
+            hasNextCandidate = handoffStep + 1 < handoffQueue.size
+        )
+        fun settle() {
+            handoffProof.settle()
+            handoffLabel = null
+        }
 
         delay(HANDOFF_TIMEOUT_MS)
-        if (!stillMine()) return@LaunchedEffect
-        if (handoffProof.leftForeground) {
+        when (decide(HandoffPhase.Timeout)) {
+            HandoffDecision.None -> return@LaunchedEffect
             // The target did take the foreground, even if it never covered the
             // whole screen (floating window, split screen). Nothing failed.
-            handoffProof.settle()
-            handoffLabel = null
-            return@LaunchedEffect
+            HandoffDecision.Landed -> {
+                settle()
+                return@LaunchedEffect
+            }
+            else -> Unit
         }
         delay(HANDOFF_GRACE_MS)
-        if (!stillMine()) return@LaunchedEffect
-        if (handoffProof.leftForeground || activity?.hasWindowFocus() == false) {
-            // The player is in front after all: its window or its pause arrived
-            // late. Settle without a second launch.
-            handoffProof.settle()
-            handoffLabel = null
-            return@LaunchedEffect
-        }
-        val nextStep = handoffStep + 1
-        val option = handoffTarget
-        if (!handoffProof.retrying && option != null && nextStep < handoffQueue.size) {
-            externalMessage = "Hand-off to $label did not start · trying another player…"
-            handoffProof.retrying = true
-            try {
-                handOffTo(option, handoffQueue[nextStep], handoffQueue, nextStep)
-            } finally {
-                handoffProof.retrying = false
+        when (decide(HandoffPhase.Grace)) {
+            HandoffDecision.None -> return@LaunchedEffect
+            HandoffDecision.Landed -> {
+                settle()
+                return@LaunchedEffect
             }
-            return@LaunchedEffect
+            HandoffDecision.Retry -> {
+                val option = handoffTarget ?: return@LaunchedEffect
+                val nextStep = handoffStep + 1
+                externalMessage = "Hand-off to $label did not start · trying another player…"
+                handoffProof.retrying = true
+                try {
+                    handOffTo(option, handoffQueue[nextStep], handoffQueue, nextStep)
+                } finally {
+                    handoffProof.retrying = false
+                }
+                return@LaunchedEffect
+            }
+            // GiveUp, and WaitForGrace which cannot follow a grace step.
+            else -> Unit
         }
-        handoffProof.settle()
-        handoffLabel = null
+        settle()
         externalMessage = "Hand-off to $label did not start · still in the app player"
         val target = playerOrNull
         if (resumeAfterOpenWith && target != null) {

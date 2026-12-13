@@ -233,6 +233,9 @@ private const val RECOVERY_COOLDOWN_MS = 20_000L
 private const val HANDOFF_SETTLE_MS = 700L
 // A hand-off that never covers this screen is treated as failed after this long.
 private const val HANDOFF_TIMEOUT_MS = 6_000L
+// A slow window can still arrive just after the timeout. The retry waits this
+// long and checks again, so a starting player is never joined by a second one.
+private const val HANDOFF_GRACE_MS = 1_500L
 // A credits-time next-up countdown aims at the real end, stopping this many
 // seconds short so the hand-off lands before the final frame.
 private const val CREDITS_END_MARGIN_S = 2
@@ -2903,13 +2906,23 @@ fun PlayerScreen(
     // player that covered this screen (or paused it) has landed; one that left
     // the app in front gets the next player, then the system chooser, and only
     // an empty chain reports a failure.
+    //
+    // Only one player may start at a time. Every launch bumps the proof's
+    // generation, and this effect only retries while its own generation is
+    // still the current one, so a late timer cannot start a second player after
+    // a newer launch. The extra grace delay and the window-focus check catch a
+    // slow window that arrives just after the timeout, and nothing is tried
+    // while another app holds the focus.
     LaunchedEffect(handoffLabel, handoffStep) {
         val label = handoffLabel ?: return@LaunchedEffect
+        val generation = handoffProof.generation
+        fun stillMine(): Boolean =
+            handoffLabel == label &&
+                handoffProof.generation == generation &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
         delay(HANDOFF_TIMEOUT_MS)
-        if (handoffLabel != label) return@LaunchedEffect
-        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            return@LaunchedEffect
-        }
+        if (!stillMine()) return@LaunchedEffect
         if (handoffProof.leftForeground) {
             // The target did take the foreground, even if it never covered the
             // whole screen (floating window, split screen). Nothing failed.
@@ -2917,11 +2930,25 @@ fun PlayerScreen(
             handoffLabel = null
             return@LaunchedEffect
         }
+        delay(HANDOFF_GRACE_MS)
+        if (!stillMine()) return@LaunchedEffect
+        if (handoffProof.leftForeground || activity?.hasWindowFocus() == false) {
+            // The player is in front after all: its window or its pause arrived
+            // late. Settle without a second launch.
+            handoffProof.settle()
+            handoffLabel = null
+            return@LaunchedEffect
+        }
         val nextStep = handoffStep + 1
         val option = handoffTarget
-        if (option != null && nextStep < handoffQueue.size) {
+        if (!handoffProof.retrying && option != null && nextStep < handoffQueue.size) {
             externalMessage = "Hand-off to $label did not start · trying another player…"
-            handOffTo(option, handoffQueue[nextStep], handoffQueue, nextStep)
+            handoffProof.retrying = true
+            try {
+                handOffTo(option, handoffQueue[nextStep], handoffQueue, nextStep)
+            } finally {
+                handoffProof.retrying = false
+            }
             return@LaunchedEffect
         }
         handoffProof.settle()
@@ -5815,11 +5842,16 @@ private class HandoffProof {
     var armedAtMs = 0L
     var inFlight = false
     var leftForeground = false
+    // Bumped by every launch. A timer from an older launch sees a different
+    // number and stops, so two players can never start from one hand-off.
+    var generation = 0
+    var retrying = false
 
     fun arm(atMs: Long) {
         armedAtMs = atMs
         inFlight = true
         leftForeground = false
+        generation += 1
     }
 
     fun leaveForeground(atMs: Long) {

@@ -62,11 +62,11 @@ object ExternalIntents {
         headers: Map<String, String> = emptyMap(),
         userAgent: String = Http.BROWSER_USER_AGENT,
         kind: StreamKind? = null
-    ): Intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(Uri.parse(url), mimeFor(url, kind))
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        putExtra("headers", headerPairs(referer, headers, userAgent))
-    }
+    ): Intent = view(
+        Uri.parse(url),
+        mimeFor(url, kind),
+        headerPairs(referer, headers, userAgent)
+    )
 
     /** System chooser listing every installed player that accepts the target. */
     fun chooser(target: Intent, title: String = "Play with"): Intent =
@@ -77,9 +77,15 @@ object ExternalIntents {
     /**
      * Opens [url] in one named player, or in the system chooser when
      * [packageName] is null, and reports whether a target activity took it.
-     * The type falls back to a generic video MIME when nothing resolves the
-     * exact one, and a named player that is installed but does not advertise
-     * the MIME is still reachable through its package.
+     *
+     * Every shape is tried in order: the exact stream type, its lowercase
+     * spelling, the video wildcard and the any-type wildcard; for a named
+     * package also each of its
+     * exported VIEW activities as an explicit component. A player whose filter
+     * lists only one type, or a build that does not advertise HLS at all, is
+     * still reached that way. A named package that refuses every shape ends at
+     * the system chooser, so the stream still lands in some installed player
+     * instead of dropping back to the app.
      */
     fun launchIn(
         context: Context,
@@ -92,27 +98,53 @@ object ExternalIntents {
     ): Boolean {
         if (url.isBlank()) return false
         val manager = context.packageManager
-        val typed = intent(url = url, referer = referer, headers = headers, userAgent = userAgent, kind = kind)
-        val video = Intent(typed).setDataAndType(Uri.parse(url), "video/*").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        // A package takes precedence over the MIME: some builds declare only
-        // video/* even though they open HLS, so the typed attempt is skipped
-        // for them rather than letting resolveActivity veto the hand-off.
-        val target = if (packageName == null) {
-            if (typed.resolveActivity(manager) != null) typed else video
-        } else {
-            val named = Intent(typed).setPackage(packageName)
-            when {
-                named.resolveActivity(manager) != null -> named
-                Intent(video).setPackage(packageName).resolveActivity(manager) != null ->
-                    Intent(video).setPackage(packageName)
-                else -> return false
+        val uri = Uri.parse(url)
+        val pairs = headerPairs(referer, headers, userAgent)
+        val attempts = buildList {
+            mimeCandidates(url, kind).forEach { mime ->
+                val base = view(uri, mime, pairs)
+                if (packageName == null) {
+                    // The chooser needs a real target: it is only worth showing
+                    // when at least one installed app answers this type.
+                    if (base.resolveActivity(manager) != null) add(chooser(base))
+                } else {
+                    // An explicit component ignores the MIME filter at resolve
+                    // time, so a player that lists another type still opens.
+                    val scoped = Intent(base).setPackage(packageName)
+                    manager.queryIntentActivities(scoped, 0).forEach { info ->
+                        val activity = info.activityInfo ?: return@forEach
+                        add(view(uri, mime, pairs).setClassName(activity.packageName, activity.name))
+                    }
+                    add(scoped)
+                }
+            }
+            if (packageName != null) {
+                // Last resort: the pick could not be answered at all, so offer
+                // every other installed player instead of giving up.
+                add(chooser(view(uri, "video/*", pairs)))
             }
         }
-        return runCatching {
-            context.startActivity(if (packageName == null) chooser(target) else target)
-            true
-        }.getOrDefault(false)
+        for (candidate in attempts) {
+            val launched = runCatching { context.startActivity(candidate) }.isSuccess
+            if (launched) return true
+        }
+        return false
     }
+
+    /**
+     * Stream types to try, most exact first. Script players and pickers
+     * disagree on the case of `application/x-mpegURL`, and a filter that takes
+     * any type is common in players that decode by extension only.
+     */
+    private fun mimeCandidates(url: String, kind: StreamKind?): List<String> {
+        val typed = mimeFor(url, kind)
+        return listOf(typed, typed.lowercase(), "video/*", "*/*").distinct()
+    }
+
+    private fun view(uri: Uri, mime: String, pairs: Array<String>): Intent =
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra("headers", pairs)
+        }
 }

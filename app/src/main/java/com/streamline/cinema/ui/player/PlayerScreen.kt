@@ -499,8 +499,16 @@ fun PlayerScreen(
     var openWithError by remember { mutableStateOf<String?>(null) }
     var openWithTarget by remember { mutableStateOf<PlaybackOption?>(null) }
     var handoffLabel by remember { mutableStateOf<String?>(null) }
-    var handoffAtMs by remember { mutableLongStateOf(0L) }
     var resumeAfterOpenWith by remember { mutableStateOf(false) }
+    // The chain the launch walks when a player does not come to the front: the
+    // pick first, then every other installed player, then the system chooser.
+    var handoffQueue by remember { mutableStateOf<List<String?>>(emptyList()) }
+    var handoffStep by remember { mutableIntStateOf(0) }
+    var handoffTarget by remember { mutableStateOf<PlaybackOption?>(null) }
+    // Plain fields, not Compose state: the lifecycle observer must see the very
+    // first pause that follows startActivity, before a recomposition delivers
+    // the new label.
+    val handoffProof = remember { HandoffProof() }
 
     var osdVisible by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
@@ -778,15 +786,19 @@ fun PlayerScreen(
             autoHandoff = true
             // Closing waits for the chosen app to actually cover this screen;
             // a launch that never lands leaves the built-in player intact.
+            handoffProof.arm(SystemClock.elapsedRealtime())
             if (repo.openExternally(
                     url = target.url,
                     headers = target.headers,
                     kind = target.streamKind ?: StreamUrls.kindOf(target.url)
                 )
             ) {
+                handoffQueue = listOf(null)
+                handoffStep = 0
+                handoffTarget = target
                 handoffLabel = "the system chooser"
-                handoffAtMs = SystemClock.elapsedRealtime()
             } else {
+                handoffProof.settle()
                 externalMessage = "External hand-off unavailable · using built-in player"
             }
         }
@@ -1789,13 +1801,19 @@ fun PlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var resumeOnStart by remember { mutableStateOf(false) }
     val handoffInFlight by rememberUpdatedState(handoffLabel)
-    val handoffStartedAt by rememberUpdatedState(handoffAtMs)
     val handoffResume by rememberUpdatedState(resumeAfterOpenWith)
     DisposableEffect(lifecycleOwner, playerOrNull) {
         val observer = LifecycleEventObserver { _, event ->
             val target = playerOrNull ?: return@LifecycleEventObserver
             when (event) {
+                // A player in a floating window, a split screen or a translucent
+                // activity only pauses this screen. Losing the foreground is the
+                // proof that the hand-off landed, so a pause counts as well.
+                Lifecycle.Event.ON_PAUSE -> {
+                    handoffProof.leaveForeground(SystemClock.elapsedRealtime())
+                }
                 Lifecycle.Event.ON_STOP -> {
+                    handoffProof.leaveForeground(SystemClock.elapsedRealtime())
                     resumeOnStart = target.playWhenReady
                     if (isLive || target.isCurrentMediaItemLive) {
                         runCatching { target.stop() }
@@ -1817,9 +1835,10 @@ fun PlayerScreen(
                     // external player is gone, so this is the switch-back — the
                     // same instance picks up where it was paused.
                     val label = handoffInFlight
-                    if (label != null &&
-                        SystemClock.elapsedRealtime() - handoffStartedAt > HANDOFF_SETTLE_MS
+                    if (label != null && handoffProof.leftForeground &&
+                        SystemClock.elapsedRealtime() - handoffProof.armedAtMs > HANDOFF_SETTLE_MS
                     ) {
+                        handoffProof.settle()
                         handoffLabel = null
                         externalMessage = "Back in the app player"
                         if (handoffResume) {
@@ -1837,28 +1856,6 @@ fun PlayerScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // A target that opens a floating window instead of covering this activity
-    // never raises ON_STOP; the local player must not stay paused forever. Only
-    // act while this activity is in front — in the background it is the
-    // external player that owns playback.
-    LaunchedEffect(handoffLabel) {
-        val label = handoffLabel ?: return@LaunchedEffect
-        delay(HANDOFF_TIMEOUT_MS)
-        if (handoffLabel == label &&
-            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        ) {
-            handoffLabel = null
-            externalMessage = "Hand-off to $label did not start · still in the app player"
-            val target = playerOrNull
-            if (resumeAfterOpenWith && target != null) {
-                if (target.playbackState == Player.STATE_IDLE) {
-                    runCatching { target.prepare() }
-                }
-                target.play()
-            }
-        }
     }
 
     // Live back-buffer flush: a live stream left paused keeps growing its buffer.
@@ -2806,13 +2803,27 @@ fun PlayerScreen(
      * on the same frame instead of a destroyed activity. Returns false when no
      * installed activity accepted the stream.
      */
-    fun handOffTo(target: PlaybackOption, packageName: String?): Boolean {
+    fun handOffTo(
+        target: PlaybackOption,
+        packageName: String?,
+        queue: List<String?>? = null,
+        step: Int = 0
+    ): Boolean {
         val label = if (packageName == null) {
             "the system chooser"
         } else {
             openWithPlayers.firstOrNull { it.packageName == packageName }
                 ?.label?.takeIf { it.isNotBlank() } ?: packageName
         }
+        handoffQueue = queue ?: buildList {
+            add(packageName)
+            openWithPlayers.forEach { info ->
+                if (info.packageName != packageName) add(info.packageName)
+            }
+            if (packageName != null) add(null)
+        }
+        handoffStep = step
+        handoffTarget = target
         // Hand over the URL this player actually reads, not the short link.
         val sourceUrl = discoveredSource?.url ?: target.url
         val kind = target.streamKind ?: discoveredSource?.kind ?: StreamUrls.kindOf(sourceUrl)
@@ -2829,6 +2840,9 @@ fun PlayerScreen(
         } else {
             null
         }
+        // Armed before the launch so the pause that the target causes is
+        // counted even when it lands before Compose recomposes.
+        handoffProof.arm(SystemClock.elapsedRealtime())
         val ok = ExternalIntents.launchIn(
             context = context,
             packageName = packageName,
@@ -2838,6 +2852,7 @@ fun PlayerScreen(
             kind = kind
         )
         if (!ok) {
+            handoffProof.settle()
             openWithError =
                 "Nothing on this device accepted the stream. Install a video player or copy the URL."
             externalMessage = "External hand-off unavailable · using built-in player"
@@ -2847,7 +2862,6 @@ fun PlayerScreen(
         openWithOpen = false
         openWithError = null
         handoffLabel = label
-        handoffAtMs = SystemClock.elapsedRealtime()
         // The automatic VOD hand-off never opens the picker, so the return path
         // has no other chance to learn that the local player was running. The
         // dialog already recorded this when it paused; keep that answer too.
@@ -2882,6 +2896,44 @@ fun PlayerScreen(
         // Marked only once the launch landed: a refused hand-off keeps this URL
         // retryable instead of parking the title for the whole session.
         vodHandoffDone = handOffTo(target, packageName)
+    }
+
+    // Hand-off verification. It runs after the launch, so the effects that
+    // report a result can both read the chain and ask for the next try. A
+    // player that covered this screen (or paused it) has landed; one that left
+    // the app in front gets the next player, then the system chooser, and only
+    // an empty chain reports a failure.
+    LaunchedEffect(handoffLabel, handoffStep) {
+        val label = handoffLabel ?: return@LaunchedEffect
+        delay(HANDOFF_TIMEOUT_MS)
+        if (handoffLabel != label) return@LaunchedEffect
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            return@LaunchedEffect
+        }
+        if (handoffProof.leftForeground) {
+            // The target did take the foreground, even if it never covered the
+            // whole screen (floating window, split screen). Nothing failed.
+            handoffProof.settle()
+            handoffLabel = null
+            return@LaunchedEffect
+        }
+        val nextStep = handoffStep + 1
+        val option = handoffTarget
+        if (option != null && nextStep < handoffQueue.size) {
+            externalMessage = "Hand-off to $label did not start · trying another player…"
+            handOffTo(option, handoffQueue[nextStep], handoffQueue, nextStep)
+            return@LaunchedEffect
+        }
+        handoffProof.settle()
+        handoffLabel = null
+        externalMessage = "Hand-off to $label did not start · still in the app player"
+        val target = playerOrNull
+        if (resumeAfterOpenWith && target != null) {
+            if (target.playbackState == Player.STATE_IDLE) {
+                runCatching { target.prepare() }
+            }
+            target.play()
+        }
     }
 
     fun enterPip() {
@@ -5751,6 +5803,33 @@ private fun describeRunningEngine(player: Player?, fellBack: Boolean): String = 
     player is MpvEnginePlayer -> "MPV"
     fellBack -> "Built-in · fallback"
     else -> "Built-in"
+}
+
+/**
+ * Launch proof for a hand-off, kept outside Compose state so the lifecycle
+ * observer reads the true values at the moment of the event instead of the
+ * ones from the last recomposition. A pause or stop counts only when it follows
+ * [arm], which runs before `startActivity`.
+ */
+private class HandoffProof {
+    var armedAtMs = 0L
+    var inFlight = false
+    var leftForeground = false
+
+    fun arm(atMs: Long) {
+        armedAtMs = atMs
+        inFlight = true
+        leftForeground = false
+    }
+
+    fun leaveForeground(atMs: Long) {
+        if (inFlight && atMs >= armedAtMs) leftForeground = true
+    }
+
+    fun settle() {
+        inFlight = false
+        leftForeground = false
+    }
 }
 
 private fun Player.asWatchdogPlayer(): WatchdogPlayer = object : WatchdogPlayer {

@@ -1,6 +1,6 @@
 package com.streamline.cinema.ui
 
-import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -65,8 +65,8 @@ object FocusTokens {
     /** Fast enough to feel instant, slow enough to read as movement. */
     const val DurationMs = 120
 
-    /** Monotonic ease-out: it approaches the target and settles, never overshoots. */
-    val Easing = EaseOutCubic
+    /** Monotonic: it approaches the target and settles, never overshoots. */
+    val Easing = FastOutSlowInEasing
 
     /** Warm ring; 15.4:1 against Cinema.Ink, 13.1:1 against Cinema.Panel. */
     val Ring = Color(0xFFFFDEA0)

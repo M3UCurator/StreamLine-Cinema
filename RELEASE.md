@@ -68,7 +68,18 @@ A new key cannot install over a debug-signed install: existing users must uninst
 
 ## Continuous integration
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push and pull request: the JVM unit suite (`:app:testDebugUnitTest`) and the release gate's own tests (`.github/scripts/tests`, 27 cases covering version parsing, notes extraction, asset naming, version/package checks, the keystore check, certificate pinning, the debug-key warning and flavor mismatch). The gate tests need no Android SDK — they stand in stub `apksigner` and `aapt2` binaries — so they run in seconds and can be run locally:
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push and pull request: the JVM unit suite (`:app:testDebugUnitTest`) in two parallel shards, and the Python tests in `.github/scripts/tests` (the release gate's 27 cases plus the tests for `release_check.py` and `test_shards.py`).
+
+The shards come from [test_shards.py](.github/scripts/test_shards.py): it scans `app/src/test/java`, counts the `@Test` methods in each file and deals the 41 test classes (392 tests, 196 per shard) to the two shards by test count. A new test file joins a shard on its own. The release-gate job runs `--verify` so a test class that would fall outside every shard fails CI instead of silently not running.
+
+## Checking a published release
+
+[release_check.py](.github/scripts/release_check.py) reads the `.release-manifest.json` of the latest release (or `--tag vX.Y.Z`, or `--manifest FILE`) and prints the tag, build number, signing certificate and each APK's size and SHA-256 digest. It needs no token and no Android SDK, and exits non-zero when the certificate is not the pinned one, a flavor is missing, or an asset name or build number does not match the version:
+
+```bash
+python3 .github/scripts/release_check.py
+python3 .github/scripts/release_check.py --tag v12.136
+``` The gate tests need no Android SDK — they stand in stub `apksigner` and `aapt2` binaries — so they run in seconds and can be run locally:
 
 ```bash
 python3 -m unittest discover -s .github/scripts/tests -v
@@ -83,7 +94,9 @@ python3 -m unittest discover -s .github/scripts/tests -v
 | [.github/workflows/release.yml](.github/workflows/release.yml) | Plan → check `signing/debug.keystore` → install SDK → build both flavors → gate → publish |
 | [.github/workflows/ci.yml](.github/workflows/ci.yml) | Unit suite and gate self-test on every push and pull request |
 | [.github/scripts/release_gate.py](.github/scripts/release_gate.py) | `plan`, `keystore` and `check` |
-| [.github/scripts/tests](.github/scripts/tests) | The gate's own tests (no SDK needed) |
+| [.github/scripts/tests](.github/scripts/tests) | Tests for the gate, the release check and the test shards (no SDK needed) |
+| [.github/scripts/release_check.py](.github/scripts/release_check.py) | Prints tag, build, certificate and asset sizes of a published release from its manifest |
+| [.github/scripts/test_shards.py](.github/scripts/test_shards.py) | Assigns the JVM test classes to the two CI shards and checks full coverage |
 
 ## Release log
 

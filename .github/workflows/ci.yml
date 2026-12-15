@@ -1,8 +1,13 @@
 name: CI
 
-# The release workflow only builds. This one runs the 340-test JVM suite and
+# The release workflow only builds. This one runs the 390-test JVM suite and
 # the release gate's own tests on every push and pull request, so a regression
 # is caught on the commit that introduces it instead of on release day.
+#
+# The JVM suite runs in two parallel shards. test_shards.py deals the test
+# classes to the shards by test count, so each shard runs about half the suite
+# and a new test file joins a shard on its own. The coverage check in the
+# release-gate job fails if a test class would be left out of every shard.
 
 on:
   push:
@@ -18,9 +23,14 @@ permissions:
 
 jobs:
   unit-tests:
-    name: Unit tests
+    name: Unit tests (shard ${{ matrix.shard }} of 2)
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      # One shard failing must not cancel the other: its report shows what broke.
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@v4
 
@@ -58,13 +68,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Run the JVM unit suite
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          set -euo pipefail
+          ARGS=()
+          CLASSES=0
+          while IFS= read -r test_class; do
+            [ -n "$test_class" ] || continue
+            ARGS+=(--tests "$test_class")
+            CLASSES=$((CLASSES + 1))
+          done < <(python3 .github/scripts/test_shards.py --shards 2 --shard ${{ matrix.shard }})
+          if [ "$CLASSES" -eq 0 ]; then
+            echo "::error::No test classes selected for shard ${{ matrix.shard }}; refusing to pass an empty suite."
+            exit 1
+          fi
+          echo "Running $CLASSES test classes in shard ${{ matrix.shard }} of 2"
+          ./gradlew :app:testDebugUnitTest "${ARGS[@]}" --no-daemon --stacktrace
 
       - name: Upload the test report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: unit-test-report
+          name: unit-test-report-shard-${{ matrix.shard }}
           path: app/build/reports/tests/testDebugUnitTest
           if-no-files-found: ignore
 
@@ -81,3 +105,7 @@ jobs:
       # No Android SDK needed: the tests stand in stub apksigner/aapt2 binaries.
       - name: Test the release gate
         run: python3 -m unittest discover -s .github/scripts/tests -v
+
+      # A test class left out of every shard would silently stop running.
+      - name: Check the test shards cover every test class
+        run: python3 .github/scripts/test_shards.py --shards 2 --verify

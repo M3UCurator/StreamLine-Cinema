@@ -130,10 +130,16 @@ private const val BADGE_SAMPLE =
     "https://raw.githubusercontent.com/farizmohd70/FR-Badges/main/badges.json"
 
 private enum class SettingsSection(val label: String, val subtitle: String) {
-    PLAYBACK("Playback", "Engine, buffering, audio, captions and appearance"),
-    LIBRARY("Library", "TMDB access, playlists, sync and backup"),
-    PARENTAL("Profiles & Parental", "PIN, Kids Mode and the 18+ gate"),
-    NETWORK("Network", "DNS, addons and connectivity"),
+    ACCESS("Access", "TMDB key, proxy routing and search data"),
+    ADDONS("Addons", "Stremio stream and subtitle providers"),
+    IPTV("IPTV & EPG", "Playlists and the XMLTV guide"),
+    PARENTAL("Parental", "PIN, Kids Mode and the 18+ gate"),
+    APPEARANCE("Appearance", "Artwork layout, library order and interface"),
+    DISCOVERY("Discovery", "Smart search, content language and country"),
+    PLAYBACK("Playback", "Engine, buffering, audio and captions"),
+    NETWORK("Network", "DNS resolver and connectivity"),
+    SYNC("App Sync", "Refresh schedule per source type"),
+    BACKUP("Backup", "Settings JSON export and restore"),
     ABOUT("About", "Build and application details")
 }
 
@@ -248,7 +254,7 @@ fun SettingsScreen(
         mutableStateOf(
             screenState.value("settings.section")
                 ?.let { name -> SettingsSection.entries.firstOrNull { it.name == name } }
-                ?: SettingsSection.LIBRARY
+                ?: SettingsSection.ACCESS
         )
     }
     LaunchedEffect(section) { screenState.setValue("settings.section", section.name) }
@@ -459,17 +465,17 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.width(16.dp))
                 val statusPills: List<Pair<String, Color>> = when (section) {
-                    SettingsSection.PLAYBACK -> listOf(
-                        settings.playbackEngine.settingLabel() to Cinema.Gold,
-                        (if (settings.qualityLimit == QualityLimit.OFF) "NO LIMIT"
-                        else settings.qualityLimit.label) to Cinema.TextSecondary
-                    )
-                    SettingsSection.LIBRARY -> listOf(
+                    SettingsSection.ACCESS -> listOf(
                         if (settings.hasTmdbAccess) "ACCESS READY" to Cinema.Online
-                        else "NOT CONFIGURED" to Cinema.Pinging,
-                        if (listOf(settings.importsSync, settings.iptvSync, settings.addonsSync)
-                                .all { it == SyncCadence.MANUAL }
-                        ) "MANUAL ONLY" to Cinema.Pinging else "AUTOMATIC" to Cinema.Online
+                        else "NOT CONFIGURED" to Cinema.Pinging
+                    )
+                    SettingsSection.ADDONS -> listOf(
+                        "${settings.addons.count { it.enabled }} ACTIVE" to Cinema.Gold,
+                        "${settings.addons.size} SAVED" to Cinema.TextSecondary
+                    )
+                    SettingsSection.IPTV -> listOf(
+                        "${iptvSources.count { it.enabled }} ACTIVE" to Cinema.Gold,
+                        "${iptvSources.size} SAVED" to Cinema.TextSecondary
                     )
                     SettingsSection.PARENTAL -> listOf(
                         if (settings.hasParentalPin) "CUSTOM PIN" to Cinema.Online
@@ -477,10 +483,28 @@ fun SettingsScreen(
                         if (profile.isKids) "KIDS ON" to Cinema.Gold
                         else "KIDS OFF" to Cinema.TextSecondary
                     )
-                    SettingsSection.NETWORK -> listOf(
-                        settings.dnsMode.label.uppercase() to Cinema.Gold,
-                        "${settings.addons.count { it.enabled }} ADDONS" to Cinema.TextSecondary
+                    SettingsSection.APPEARANCE -> listOf(
+                        settings.posterSize.label.uppercase() to Cinema.Gold,
+                        settings.posterOrientation.label.uppercase() to Cinema.TextSecondary
                     )
+                    SettingsSection.DISCOVERY -> listOf(
+                        ContentLanguage.from(settings.contentLanguage).label.uppercase() to Cinema.Gold,
+                        settings.languageRule.label.uppercase() to Cinema.TextSecondary
+                    )
+                    SettingsSection.PLAYBACK -> listOf(
+                        settings.playbackEngine.settingLabel() to Cinema.Gold,
+                        (if (settings.qualityLimit == QualityLimit.OFF) "NO LIMIT"
+                        else settings.qualityLimit.label) to Cinema.TextSecondary
+                    )
+                    SettingsSection.NETWORK -> listOf(
+                        settings.dnsMode.label.uppercase() to Cinema.Gold
+                    )
+                    SettingsSection.SYNC -> listOf(
+                        if (listOf(settings.importsSync, settings.iptvSync, settings.addonsSync)
+                                .all { it == SyncCadence.MANUAL }
+                        ) "MANUAL ONLY" to Cinema.Pinging else "AUTOMATIC" to Cinema.Online
+                    )
+                    SettingsSection.BACKUP -> listOf("SETTINGS ONLY" to Cinema.TextSecondary)
                     SettingsSection.ABOUT -> listOf("v${BuildConfig.VERSION_NAME}" to Cinema.Gold)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -507,6 +531,550 @@ fun SettingsScreen(
                     .verticalScroll(sectionScroll)
             ) {
                 when (section) {
+                    SettingsSection.ACCESS -> {
+                        SettingsGroup(
+                            "TMDB access",
+                            hint = if (settings.hasTmdbAccess) "READY" else "REQUIRED"
+                        ) {
+                            val keyStored = settings.tmdbApiKey.isNotBlank()
+                            val keyMasked = keyStored && keyHidden
+                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    FieldLabel("TMDB API key (v3 or v4 bearer)")
+                                    TvTextField(
+                                        value = if (keyMasked) "*****" else keyDraft,
+                                        onValueChange = { if (!keyMasked) keyDraft = it },
+                                        placeholder = "e.g. 8f4c1d… or eyJhbGciOi…"
+                                    )
+                                    if (keyStored) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TvButton(
+                                                label = if (keyHidden) "REVEAL" else "HIDE",
+                                                glyph = if (keyHidden) "◉" else "◌",
+                                                style = TvButtonStyle.GHOST,
+                                                compact = true,
+                                                onClick = { keyHidden = !keyHidden }
+                                            )
+                                            TvButton(
+                                                label = "CLEAR KEY",
+                                                glyph = "✕",
+                                                style = TvButtonStyle.DANGER,
+                                                compact = true,
+                                                onClick = {
+                                                    keyDraft = ""
+                                                    keyHidden = false
+                                                    vm.saveSettings { it.copy(tmdbApiKey = "") }
+                                                    vm.onTmdbSettingsChanged()
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    FieldLabel("Express proxy base URL")
+                                    TvTextField(
+                                        value = proxyDraft,
+                                        onValueChange = { proxyDraft = it },
+                                        placeholder = "http://192.168.1.20:8787"
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        "Routes TMDB requests through this proxy",
+                                        color = Cinema.TextMuted,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        SettingsGroup("Routing & diagnostics") {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TvButton(
+                                    label = "SAVE ACCESS",
+                                    glyph = "✓",
+                                    style = TvButtonStyle.PRIMARY,
+                                    onClick = {
+                                        vm.saveSettings {
+                                            it.copy(
+                                                tmdbApiKey = keyDraft.trim(),
+                                                proxyBaseUrl = proxyDraft.trim().trimEnd('/')
+                                            )
+                                        }
+                                        keyHidden = keyDraft.isNotBlank()
+                                        vm.onTmdbSettingsChanged()
+                                    }
+                                )
+                                TvButton(
+                                    label = if (test.busy) "TESTING" else "TEST CONNECTION",
+                                    glyph = "⌁",
+                                    style = TvButtonStyle.SECONDARY,
+                                    enabled = !test.busy,
+                                    onClick = {
+                                        vm.saveSettings {
+                                            it.copy(
+                                                tmdbApiKey = keyDraft.trim(),
+                                                proxyBaseUrl = proxyDraft.trim().trimEnd('/')
+                                            )
+                                        }
+                                        keyHidden = keyDraft.isNotBlank()
+                                        vm.testTmdb()
+                                    }
+                                )
+                                Spacer(Modifier.weight(1f))
+                                test.message?.let {
+                                    InfoPill(
+                                        it,
+                                        if (test.success) Cinema.Online else Cinema.Offline,
+                                        Cinema.PanelRaised
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "The key is stored on this device and sent only to the configured proxy " +
+                                    "or TMDB. 18+ filtering lives in the Parental section.",
+                                color = Cinema.TextMuted,
+                                fontSize = 10.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
+                        SettingsGroup(
+                            "Search",
+                            hint = "${settings.recentSearches.size} RECENT"
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Terms appear as one-tap chips under Playroom search",
+                                    color = Cinema.TextSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TvButton(
+                                    label = "CLEAR HISTORY",
+                                    glyph = "✕",
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    enabled = settings.recentSearches.isNotEmpty(),
+                                    onClick = { vm.clearRecentSearches() }
+                                )
+                            }
+                        }
+                    }
+                    SettingsSection.PARENTAL -> {
+                        val hasPin = settings.hasParentalPin
+                        SettingsGroup(
+                            "Parental PIN",
+                            hint = if (hasPin) "CUSTOM" else "DEFAULT 1234"
+                        ) {
+                        Text(
+                            if (hasPin) {
+                                "Change or remove the 4-digit PIN that unlocks 18+ titles and " +
+                                    "guards Kids Mode. Removing it restores the default PIN 1234."
+                            } else {
+                                "Set a 4-digit PIN to guard Kids Mode and unlock 18+ titles. " +
+                                    "Until then the default PIN 1234 applies."
+                            },
+                            color = Cinema.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            if (hasPin) {
+                                PinDisplay(
+                                    label = "Current PIN",
+                                    value = currentPinDraft,
+                                    active = pinTarget == "current",
+                                    onClick = { pinTarget = "current" },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            PinDisplay(
+                                label = if (hasPin) "New PIN" else "PIN",
+                                value = newPinDraft,
+                                active = pinTarget == "new",
+                                onClick = { pinTarget = "new" },
+                                modifier = Modifier.weight(1f)
+                            )
+                            PinDisplay(
+                                label = "Confirm PIN",
+                                value = confirmPinDraft,
+                                active = pinTarget == "confirm",
+                                onClick = { pinTarget = "confirm" },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pinTarget == "current" || pinTarget == "new" || pinTarget == "confirm") {
+                            Spacer(Modifier.height(10.dp))
+                            PinPad(
+                                value = when (pinTarget) {
+                                    "current" -> currentPinDraft
+                                    "confirm" -> confirmPinDraft
+                                    else -> newPinDraft
+                                },
+                                onValueChange = { next ->
+                                    pinError = null
+                                    when (pinTarget) {
+                                        "current" -> currentPinDraft = next
+                                        "confirm" -> confirmPinDraft = next
+                                        else -> newPinDraft = next
+                                    }
+                                },
+                                modifier = Modifier.width(420.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TvButton(
+                                label = "SAVE PIN",
+                                glyph = "✓",
+                                style = TvButtonStyle.PRIMARY,
+                                enabled = ParentalPin.isValid(newPinDraft) &&
+                                    newPinDraft == confirmPinDraft,
+                                onClick = {
+                                    pinError = when {
+                                        !ParentalPin.isValid(newPinDraft) -> "PIN must be 4 digits"
+                                        newPinDraft != confirmPinDraft -> "PINs do not match"
+                                        hasPin && !ParentalPin.matches(
+                                            currentPinDraft,
+                                            settings.parentalPinHash
+                                        ) -> "Current PIN is incorrect"
+                                        else -> null
+                                    }
+                                    if (pinError == null) {
+                                        vm.saveSettings {
+                                            it.copy(parentalPinHash = ParentalPin.hash(newPinDraft))
+                                        }
+                                        pinNotice = "Parental PIN saved"
+                                        currentPinDraft = ""
+                                        newPinDraft = ""
+                                        confirmPinDraft = ""
+                                        pinTarget = ""
+                                    } else {
+                                        pinNotice = null
+                                    }
+                                }
+                            )
+                            if (hasPin) {
+                                TvButton(
+                                    label = "REMOVE PIN",
+                                    glyph = "✕",
+                                    style = TvButtonStyle.DANGER,
+                                    compact = true,
+                                    onClick = {
+                                        if (!ParentalPin.matches(
+                                                currentPinDraft,
+                                                settings.parentalPinHash
+                                            )
+                                        ) {
+                                            pinNotice = null
+                                            pinError = "Enter the current PIN to remove it"
+                                        } else {
+                                            if (settings.includeAdult) vm.setIncludeAdult(false)
+                                            vm.saveSettings { it.copy(parentalPinHash = "") }
+                                            currentPinDraft = ""
+                                            newPinDraft = ""
+                                            confirmPinDraft = ""
+                                            pinTarget = ""
+                                            adultGateOpen = false
+                                            pinError = null
+                                            pinNotice = "Parental PIN removed · 18+ hidden"
+                                        }
+                                    }
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            pinError?.let { InfoPill(it, Cinema.Offline, Cinema.PanelRaised) }
+                            pinNotice?.let { InfoPill(it, Cinema.Online, Cinema.PanelRaised) }
+                        }
+                        }
+                        SettingsGroup(
+                            "Kids mode",
+                            hint = if (profile.isKids) "ON · ${profile.name}" else "OFF"
+                        ) {
+                        SettingsToggleRow(
+                            label = "Kids Mode",
+                            checked = profile.isKids,
+                            onChange = { next ->
+                                pinError = null
+                                kidsNotice = null
+                                if (next) {
+                                    val kids = vm.enableKidsMode()
+                                    kidsNotice = "Kids Mode on · ${kids.name}"
+                                    onKidsModeEnabled()
+                                } else if (vm.disableKidsMode()) {
+                                    kidsNotice = "Kids Mode off · full catalog restored"
+                                } else {
+                                    pinError = "Create an adult profile first"
+                                }
+                            },
+                            description = "Approved titles only; Search, Imports and Settings ask for the PIN"
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Whitelist shared by every Kids profile",
+                                color = Cinema.TextMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            InfoPill("${kidsApproved.size} APPROVED", Cinema.Gold, Cinema.PanelRaised)
+                            TvButton(
+                                label = "MANAGE KIDS LIBRARY",
+                                glyph = "⛨",
+                                style = TvButtonStyle.SECONDARY,
+                                compact = true,
+                                focusRequester = manageKidsFocus,
+                                onClick = onCurateKids
+                            )
+                        }
+                        kidsNotice?.let {
+                            Spacer(Modifier.height(10.dp))
+                            InfoPill(it, Cinema.Online, Cinema.PanelRaised)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (kidsApproved.isEmpty()) "No titles approved yet"
+                                else "Clearing moves every approved title back to the adult library",
+                                color = Cinema.TextMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TvButton(
+                                label = if (confirmClearApproved) "CONFIRM CLEAR" else "CLEAR APPROVED",
+                                glyph = "✕",
+                                style = TvButtonStyle.DANGER,
+                                compact = true,
+                                enabled = kidsApproved.isNotEmpty(),
+                                onClick = {
+                                    if (confirmClearApproved) {
+                                        vm.kidsMode.clearApproved()
+                                        confirmClearApproved = false
+                                        kidsNotice = "Approved Kids library cleared"
+                                    } else {
+                                        confirmClearApproved = true
+                                    }
+                                }
+                            )
+                        }
+                        }
+                        SettingsGroup("Maturity") {
+                        SettingsToggleRow(
+                            label = "Include adult content (18+)",
+                            checked = settings.includeAdult,
+                            onChange = { next ->
+                                pinError = null
+                                pinNotice = null
+                                if (!next) {
+                                    adultGateOpen = false
+                                    adultPinDraft = ""
+                                    if (pinTarget == "adult") pinTarget = ""
+                                    vm.setIncludeAdult(false)
+                                } else if (!settings.hasParentalPin) {
+                                    pinError = "Set a parental PIN first"
+                                } else {
+                                    adultGateOpen = true
+                                    adultPinDraft = ""
+                                    pinTarget = "adult"
+                                }
+                            },
+                            description = "Enabling asks for the parental PIN; disabling never does"
+                        )
+                        if (adultGateOpen) {
+                            Spacer(Modifier.height(10.dp))
+                            PinDisplay(
+                                label = "Enter parental PIN to enable 18+",
+                                value = adultPinDraft,
+                                active = pinTarget == "adult",
+                                onClick = { pinTarget = "adult" },
+                                modifier = Modifier.width(420.dp)
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            PinPad(
+                                value = adultPinDraft,
+                                onValueChange = {
+                                    adultPinDraft = it
+                                    pinError = null
+                                },
+                                modifier = Modifier.width(420.dp)
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TvButton(
+                                    label = "UNLOCK",
+                                    glyph = "◆",
+                                    style = TvButtonStyle.PRIMARY,
+                                    enabled = adultPinDraft.length == 4,
+                                    onClick = {
+                                        if (ParentalPin.matches(
+                                                adultPinDraft,
+                                                settings.parentalPinHash
+                                            )
+                                        ) {
+                                            adultGateOpen = false
+                                            adultPinDraft = ""
+                                            if (pinTarget == "adult") pinTarget = ""
+                                            vm.setIncludeAdult(true)
+                                            pinNotice = "18+ content enabled"
+                                        } else {
+                                            adultPinDraft = ""
+                                            pinError = "Incorrect PIN"
+                                        }
+                                    }
+                                )
+                                TvButton(
+                                    label = "CANCEL",
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    onClick = {
+                                        adultGateOpen = false
+                                        adultPinDraft = ""
+                                        if (pinTarget == "adult") pinTarget = ""
+                                    }
+                                )
+                            }
+                        }
+                        }
+                    }
+                    SettingsSection.APPEARANCE -> {
+                        SettingsGroup(
+                            "Artwork layout",
+                            hint = "${settings.posterOrientation.label.uppercase()} · " +
+                                settings.posterSize.label.uppercase()
+                        ) {
+                        SettingsSelectRow(
+                            title = "Orientation",
+                            description = "Landscape uses 16:9 backdrops, portrait keeps 2:3 posters",
+                            selected = settings.posterOrientation,
+                            options = PosterOrientation.entries,
+                            optionLabel = { it.label.uppercase() },
+                            onSelect = { orientation ->
+                                vm.saveSettings { it.copy(posterOrientation = orientation) }
+                            }
+                        )
+                        SettingsSelectRow(
+                            title = "Poster size",
+                            description = "Rescales every grid, rail and result list",
+                            selected = settings.posterSize,
+                            options = PosterSize.entries,
+                            optionLabel = { it.label.uppercase() },
+                            onSelect = { size ->
+                                vm.saveSettings { it.copy(posterSize = size) }
+                            }
+                        )
+                        }
+                        SettingsGroup(
+                            "Library order",
+                            hint = settings.sortMode.label
+                        ) {
+                            SettingsSelectRow(
+                                title = "Sort titles by",
+                                description = "Applies to My Movies, My TV Shows, Favorites and Playroom",
+                                selected = settings.sortMode,
+                                options = SortMode.entries,
+                                optionLabel = { it.label },
+                                onSelect = { mode ->
+                                    vm.saveSettings { it.copy(sortMode = mode) }
+                                }
+                            )
+                        }
+                        SettingsGroup("Interface") {
+                            SettingsToggleRow(
+                                label = "UI sound effects",
+                                checked = settings.uiSounds,
+                                onChange = { vm.saveSettings { s -> s.copy(uiSounds = it) } },
+                                description = "Ticks on focus and confirm; follows the TV sound-effects volume"
+                            )
+                        }
+                    }
+                    SettingsSection.DISCOVERY -> {
+                        SettingsGroup(
+                            "Smart search & play",
+                            hint = if (settings.contentLanguage.isBlank() && settings.contentCountry.isBlank()) "OFF"
+                            else "ON"
+                        ) {
+                            SettingsSelectRow(
+                                title = "Content language",
+                                description = "TMDB metadata language and the language matches move up for",
+                                selected = ContentLanguage.from(settings.contentLanguage),
+                                options = ContentLanguage.entries.toList(),
+                                optionLabel = { it.label.uppercase() },
+                                onSelect = { language ->
+                                    vm.saveSettings { it.copy(contentLanguage = language.code) }
+                                    vm.onContentPreferencesChanged()
+                                }
+                            )
+                            SettingsSelectRow(
+                                title = "Preferred country",
+                                description = "Filters discovery by origin country and picks that market's release dates and ratings",
+                                selected = ContentCountry.from(settings.contentCountry),
+                                options = ContentCountry.entries.toList(),
+                                optionLabel = { it.label.uppercase() },
+                                onSelect = { country ->
+                                    vm.saveSettings { it.copy(contentCountry = country.code) }
+                                    vm.onContentPreferencesChanged()
+                                }
+                            )
+                            SettingsSelectRow(
+                                title = "Language rule",
+                                description = if (settings.languageRule == LanguageRule.ONLY) {
+                                    "Hides every known title in another language; unknown-language titles stay"
+                                } else {
+                                    "Moves language matches to the top and keeps everything else listed"
+                                },
+                                selected = settings.languageRule,
+                                options = LanguageRule.entries.toList(),
+                                optionLabel = { it.label.uppercase() },
+                                onSelect = { rule ->
+                                    vm.saveSettings { it.copy(languageRule = rule) }
+                                    vm.onContentPreferencesChanged()
+                                }
+                            )
+                        }
+                        SettingsGroup(
+                            "Source order",
+                            hint = if (settings.preferLanguageSources) "LANGUAGE FIRST" else "OFF"
+                        ) {
+                            SettingsToggleRow(
+                                label = "Prefer language-tagged sources",
+                                checked = settings.preferLanguageSources,
+                                onChange = { enabled ->
+                                    vm.saveSettings { s -> s.copy(preferLanguageSources = enabled) }
+                                },
+                                description = "Moves addon streams tagged with the content language, or MULTI, above untagged and foreign ones"
+                            )
+                        }
+                        SettingsInfoRow(
+                            title = "Ranking scope",
+                            value = "Library, TMDB lists and search; the catalog's own stream always stays first"
+                        )
+                    }
                     SettingsSection.PLAYBACK -> {
                         SettingsGroup("Playback engine", hint = settings.playbackEngine.settingLabel()) {
                         SettingsSelectRow(
@@ -973,888 +1541,6 @@ fun SettingsScreen(
                             )
                         }
                         }
-
-                        SettingsGroup(
-                            "Artwork layout",
-                            hint = "${settings.posterOrientation.label.uppercase()} · " +
-                                settings.posterSize.label.uppercase()
-                        ) {
-                        SettingsSelectRow(
-                            title = "Orientation",
-                            description = "Landscape uses 16:9 backdrops, portrait keeps 2:3 posters",
-                            selected = settings.posterOrientation,
-                            options = PosterOrientation.entries,
-                            optionLabel = { it.label.uppercase() },
-                            onSelect = { orientation ->
-                                vm.saveSettings { it.copy(posterOrientation = orientation) }
-                            }
-                        )
-                        SettingsSelectRow(
-                            title = "Poster size",
-                            description = "Rescales every grid, rail and result list",
-                            selected = settings.posterSize,
-                            options = PosterSize.entries,
-                            optionLabel = { it.label.uppercase() },
-                            onSelect = { size ->
-                                vm.saveSettings { it.copy(posterSize = size) }
-                            }
-                        )
-                        }
-                        SettingsGroup(
-                            "Library order",
-                            hint = settings.sortMode.label
-                        ) {
-                            SettingsSelectRow(
-                                title = "Sort titles by",
-                                description = "Applies to My Movies, My TV Shows, Favorites and Playroom",
-                                selected = settings.sortMode,
-                                options = SortMode.entries,
-                                optionLabel = { it.label },
-                                onSelect = { mode ->
-                                    vm.saveSettings { it.copy(sortMode = mode) }
-                                }
-                            )
-                        }
-                        SettingsGroup("Interface") {
-                            SettingsToggleRow(
-                                label = "UI sound effects",
-                                checked = settings.uiSounds,
-                                onChange = { vm.saveSettings { s -> s.copy(uiSounds = it) } },
-                                description = "Ticks on focus and confirm; follows the TV sound-effects volume"
-                            )
-                        }
-
-                        SettingsGroup(
-                            "Smart search & play",
-                            hint = if (settings.contentLanguage.isBlank() && settings.contentCountry.isBlank()) "OFF"
-                            else "ON"
-                        ) {
-                            SettingsSelectRow(
-                                title = "Content language",
-                                description = "TMDB metadata language and the language matches move up for",
-                                selected = ContentLanguage.from(settings.contentLanguage),
-                                options = ContentLanguage.entries.toList(),
-                                optionLabel = { it.label.uppercase() },
-                                onSelect = { language ->
-                                    vm.saveSettings { it.copy(contentLanguage = language.code) }
-                                    vm.onContentPreferencesChanged()
-                                }
-                            )
-                            SettingsSelectRow(
-                                title = "Preferred country",
-                                description = "Filters discovery by origin country and picks that market's release dates and ratings",
-                                selected = ContentCountry.from(settings.contentCountry),
-                                options = ContentCountry.entries.toList(),
-                                optionLabel = { it.label.uppercase() },
-                                onSelect = { country ->
-                                    vm.saveSettings { it.copy(contentCountry = country.code) }
-                                    vm.onContentPreferencesChanged()
-                                }
-                            )
-                            SettingsSelectRow(
-                                title = "Language rule",
-                                description = if (settings.languageRule == LanguageRule.ONLY) {
-                                    "Hides every known title in another language; unknown-language titles stay"
-                                } else {
-                                    "Moves language matches to the top and keeps everything else listed"
-                                },
-                                selected = settings.languageRule,
-                                options = LanguageRule.entries.toList(),
-                                optionLabel = { it.label.uppercase() },
-                                onSelect = { rule ->
-                                    vm.saveSettings { it.copy(languageRule = rule) }
-                                    vm.onContentPreferencesChanged()
-                                }
-                            )
-                        }
-                        SettingsGroup(
-                            "Source order",
-                            hint = if (settings.preferLanguageSources) "LANGUAGE FIRST" else "OFF"
-                        ) {
-                            SettingsToggleRow(
-                                label = "Prefer language-tagged sources",
-                                checked = settings.preferLanguageSources,
-                                onChange = { enabled ->
-                                    vm.saveSettings { s -> s.copy(preferLanguageSources = enabled) }
-                                },
-                                description = "Moves addon streams tagged with the content language, or MULTI, above untagged and foreign ones"
-                            )
-                        }
-                        SettingsInfoRow(
-                            title = "Ranking scope",
-                            value = "Library, TMDB lists and search; the catalog's own stream always stays first"
-                        )
-
-                    }
-                    SettingsSection.LIBRARY -> {
-                        SettingsGroup(
-                            "TMDB access",
-                            hint = if (settings.hasTmdbAccess) "READY" else "REQUIRED"
-                        ) {
-                            val keyStored = settings.tmdbApiKey.isNotBlank()
-                            val keyMasked = keyStored && keyHidden
-                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Column(Modifier.weight(1f)) {
-                                    FieldLabel("TMDB API key (v3 or v4 bearer)")
-                                    TvTextField(
-                                        value = if (keyMasked) "*****" else keyDraft,
-                                        onValueChange = { if (!keyMasked) keyDraft = it },
-                                        placeholder = "e.g. 8f4c1d… or eyJhbGciOi…"
-                                    )
-                                    if (keyStored) {
-                                        Spacer(Modifier.height(8.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TvButton(
-                                                label = if (keyHidden) "REVEAL" else "HIDE",
-                                                glyph = if (keyHidden) "◉" else "◌",
-                                                style = TvButtonStyle.GHOST,
-                                                compact = true,
-                                                onClick = { keyHidden = !keyHidden }
-                                            )
-                                            TvButton(
-                                                label = "CLEAR KEY",
-                                                glyph = "✕",
-                                                style = TvButtonStyle.DANGER,
-                                                compact = true,
-                                                onClick = {
-                                                    keyDraft = ""
-                                                    keyHidden = false
-                                                    vm.saveSettings { it.copy(tmdbApiKey = "") }
-                                                    vm.onTmdbSettingsChanged()
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    FieldLabel("Express proxy base URL")
-                                    TvTextField(
-                                        value = proxyDraft,
-                                        onValueChange = { proxyDraft = it },
-                                        placeholder = "http://192.168.1.20:8787"
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        "Routes TMDB requests through this proxy",
-                                        color = Cinema.TextMuted,
-                                        fontSize = 10.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                        SettingsGroup("Routing & diagnostics") {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TvButton(
-                                    label = "SAVE ACCESS",
-                                    glyph = "✓",
-                                    style = TvButtonStyle.PRIMARY,
-                                    onClick = {
-                                        vm.saveSettings {
-                                            it.copy(
-                                                tmdbApiKey = keyDraft.trim(),
-                                                proxyBaseUrl = proxyDraft.trim().trimEnd('/')
-                                            )
-                                        }
-                                        keyHidden = keyDraft.isNotBlank()
-                                        vm.onTmdbSettingsChanged()
-                                    }
-                                )
-                                TvButton(
-                                    label = if (test.busy) "TESTING" else "TEST CONNECTION",
-                                    glyph = "⌁",
-                                    style = TvButtonStyle.SECONDARY,
-                                    enabled = !test.busy,
-                                    onClick = {
-                                        vm.saveSettings {
-                                            it.copy(
-                                                tmdbApiKey = keyDraft.trim(),
-                                                proxyBaseUrl = proxyDraft.trim().trimEnd('/')
-                                            )
-                                        }
-                                        keyHidden = keyDraft.isNotBlank()
-                                        vm.testTmdb()
-                                    }
-                                )
-                                Spacer(Modifier.weight(1f))
-                                test.message?.let {
-                                    InfoPill(
-                                        it,
-                                        if (test.success) Cinema.Online else Cinema.Offline,
-                                        Cinema.PanelRaised
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "The key is stored on this device and sent only to the configured proxy " +
-                                    "or TMDB. 18+ filtering lives in the Parental section.",
-                                color = Cinema.TextMuted,
-                                fontSize = 10.sp,
-                                lineHeight = 15.sp
-                            )
-                        }
-                        SettingsGroup(
-                            "Search",
-                            hint = "${settings.recentSearches.size} RECENT"
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "Terms appear as one-tap chips under Playroom search",
-                                    color = Cinema.TextSecondary,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TvButton(
-                                    label = "CLEAR HISTORY",
-                                    glyph = "✕",
-                                    style = TvButtonStyle.GHOST,
-                                    compact = true,
-                                    enabled = settings.recentSearches.isNotEmpty(),
-                                    onClick = { vm.clearRecentSearches() }
-                                )
-                            }
-                        }
-
-                        SettingsGroup(
-                            "Playlists",
-                            hint = "${iptvSources.count { it.enabled }} ACTIVE"
-                        ) {
-                        Text(
-                            "Load remote M3U/M3U8 and XSPF playlists, local files or single UDP/RTP/RTSP streams. " +
-                                "tvg-id, tvg-name, tvg-logo, group-title and tvg-chno are read from extended M3U; " +
-                                "groups become the Live filter chips. XMLTV guides (.xml / .xml.gz) supply now/next.",
-                            color = Cinema.TextMuted,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        if (iptvSources.isEmpty()) {
-                            Text(
-                                "No IPTV sources yet. Paste a playlist URL, or open a local .m3u/.m3u8/.xspf file.",
-                                color = Cinema.TextSecondary,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            iptvSources.forEach { source ->
-                                val guide = source.epgUrl.ifBlank { source.extractedEpgUrl }
-                                IptvSourceCard(
-                                    source = source,
-                                    guide = guide,
-                                    expanded = expandedIptvId == source.id,
-                                    autoShift = epgState.autoShifts[source.id],
-                                    iptvBusy = iptvBusy,
-                                    iptvBusyId = iptvBusyId,
-                                    editFocus = iptvEditFocus.getOrPut(source.id) {
-                                        FocusRequester()
-                                    },
-                                    onToggle = {
-                                        expandedIptvId =
-                                            if (expandedIptvId == source.id) null else source.id
-                                    },
-                                    onShift = { step ->
-                                        val effective = if (source.epgShiftAuto) {
-                                            epgState.autoShifts[source.id] ?: 0
-                                        } else {
-                                            source.epgShiftMinutes
-                                        }
-                                        vm.setIptvEpgShift(source.id, effective + step)
-                                    },
-                                    onResetShift = { vm.resetIptvEpgShift(source.id) },
-                                    onEdit = {
-                                        iptvEditSource = source
-                                        iptvFocusReturnId = source.id
-                                        railReturnOffset = railScroll.value
-                                        paneReturnOffset = sectionScroll.value
-                                        iptvEditName = source.name
-                                        iptvEditUrl = source.location
-                                        iptvEditEpgUrl = source.epgUrl
-                                        iptvEditError = null
-                                    },
-                                    onReload = {
-                                        iptvBusyId = source.id
-                                        iptvError = null
-                                        iptvNotice = null
-                                        scope.launch {
-                                            val error = vm.refreshIptvSourceNow(source.id)
-                                            iptvBusyId = null
-                                            if (error == null) {
-                                                iptvNotice = "${source.name} reloaded"
-                                            } else {
-                                                iptvError = error
-                                            }
-                                        }
-                                    },
-                                    onToggleEnabled = {
-                                        vm.setIptvEnabled(source.id, !source.enabled)
-                                    },
-                                    onRemove = { vm.removeIptvSource(source.id) }
-                                )
-                            }
-                        }
-                        }
-                        SettingsGroup(
-                            "Channel health",
-                            hint = if (deadChannels.isEmpty()) "ALL RESPONDING" else "${deadChannels.size} DEAD"
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    if (deadChannels.isEmpty()) {
-                                        "Every cached channel answered its last probe. Failed channels " +
-                                            "stay listed until you forget them."
-                                    } else {
-                                        "${deadChannels.size} channel(s) failed repeated probes and are hidden " +
-                                            "from Live. Forgetting them drops their entries and logos."
-                                    },
-                                    color = Cinema.TextSecondary,
-                                    fontSize = 11.sp,
-                                    lineHeight = 16.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TvButton(
-                                    label = "FORGET DEAD",
-                                    glyph = "⌫",
-                                    style = TvButtonStyle.GHOST,
-                                    compact = true,
-                                    enabled = deadChannels.isNotEmpty(),
-                                    onClick = { vm.forgetDeadChannels(deadChannels) }
-                                )
-                            }
-                        }
-                        SettingsGroup("Add a playlist", hint = "M3U · XSPF · STREAM") {
-                        FieldLabel("Add an IPTV source")
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Column(Modifier.weight(0.8f)) {
-                                FieldLabel("Display name (optional)")
-                                TvTextField(
-                                    value = iptvName,
-                                    onValueChange = { iptvName = it },
-                                    placeholder = "My provider"
-                                )
-                            }
-                            Column(Modifier.weight(1.6f)) {
-                                FieldLabel("Playlist URL or local path")
-                                TvTextField(
-                                    value = iptvUrl,
-                                    onValueChange = { iptvUrl = it },
-                                    placeholder = "https://provider.example/playlist.m3u"
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        FieldLabel("EPG URL override (optional · XMLTV .xml / .xml.gz)")
-                        TvTextField(
-                            value = iptvEpgUrl,
-                            onValueChange = { iptvEpgUrl = it },
-                            placeholder = "https://provider.example/guide.xml.gz"
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TvButton(
-                                label = "OPEN LOCAL FILE",
-                                glyph = "▤",
-                                style = TvButtonStyle.SECONDARY,
-                                enabled = !iptvBusy,
-                                onClick = { filePicker.launch(arrayOf("*/*")) }
-                            )
-                            TvButton(
-                                label = if (iptvBusy) "LOADING PLAYLIST…" else "ADD SOURCE",
-                                glyph = "＋",
-                                style = TvButtonStyle.PRIMARY,
-                                enabled = !iptvBusy,
-                                onClick = {
-                                    val entered = iptvUrl.trim()
-                                    iptvError = null
-                                    iptvNotice = null
-                                    if (entered.isBlank()) {
-                                        iptvError = "Enter a playlist URL or pick a local file"
-                                    } else {
-                                        iptvBusy = true
-                                        scope.launch {
-                                            val error = vm.addIptvSource(entered, iptvName, iptvEpgUrl)
-                                            iptvBusy = false
-                                            if (error == null) {
-                                                iptvNotice = "Playlist loaded · channels appear on the Live tab"
-                                                iptvUrl = ""
-                                                iptvName = ""
-                                                iptvEpgUrl = ""
-                                            } else {
-                                                iptvError = error
-                                            }
-                                        }
-                                    }
-                                }
-                            )
-                            TvButton(
-                                label = if (epgState.loading) "EPG LOADING…" else "REFRESH EPG",
-                                glyph = "⌁",
-                                style = TvButtonStyle.GHOST,
-                                enabled = !epgState.loading && iptvSources.any { it.enabled },
-                                onClick = { vm.refreshEpg(force = true) }
-                            )
-                            iptvError?.let {
-                                Text(it, color = Cinema.Offline, fontSize = 11.sp)
-                            }
-                            iptvNotice?.let {
-                                Text(it, color = Cinema.Online, fontSize = 11.sp)
-                            }
-                        }
-                        epgState.message?.let {
-                            Spacer(Modifier.height(8.dp))
-                            Text(it, color = Cinema.TextMuted, fontSize = 10.sp, lineHeight = 15.sp)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Pipes inject headers per channel: " +
-                                "http://host/live.m3u8|User-Agent=VLC/3.0&Referer=https://site. " +
-                                "Playlists may declare url-tvg / x-tvg-url / tvg-url to supply the guide " +
-                                "automatically. EPG SHIFT detects a guide whose provider stamps every programme " +
-                                "with the wrong UTC offset and corrects it; the steppers make that correction " +
-                                "manual and AUTO hands the source back to detection. " +
-                                "UDP/RTP/RTSP channels open in an external player.",
-                            color = Cinema.TextMuted,
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp
-                        )
-                        }
-
-                        SettingsGroup("Refresh schedules", hint = "PER SOURCE TYPE") {
-                        Text(
-                            "Schedules run per source type at launch and every 10 minutes while open.",
-                            color = Cinema.TextMuted,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        SyncCadenceRow(
-                            title = "Imported lists",
-                            summary = "${importSources.size} saved source(s) · MDBList, TMDB lists and JSON manifests",
-                            cadence = settings.importsSync,
-                            running = SyncTarget.IMPORTS in syncState.running,
-                            lastRun = syncState.lastRun[SyncTarget.IMPORTS] ?: 0L,
-                            error = syncState.errors[SyncTarget.IMPORTS],
-                            onSelect = { vm.setSyncCadence(SyncTarget.IMPORTS, it) },
-                            onSyncNow = { vm.syncNow(SyncTarget.IMPORTS) }
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        SyncCadenceRow(
-                            title = "IPTV playlists",
-                            summary = "${iptvSources.count { it.enabled }} enabled playlist(s) · " +
-                                "playlists and their XMLTV guide",
-                            cadence = settings.iptvSync,
-                            running = SyncTarget.IPTV in syncState.running,
-                            lastRun = syncState.lastRun[SyncTarget.IPTV] ?: 0L,
-                            error = syncState.errors[SyncTarget.IPTV],
-                            onSelect = { vm.setSyncCadence(SyncTarget.IPTV, it) },
-                            onSyncNow = { vm.syncNow(SyncTarget.IPTV) }
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        SyncCadenceRow(
-                            title = "Stremio addons",
-                            summary = "${settings.addons.count { it.enabled }} enabled addon(s) · " +
-                                "manifests and published catalogs",
-                            cadence = settings.addonsSync,
-                            running = SyncTarget.ADDONS in syncState.running,
-                            lastRun = syncState.lastRun[SyncTarget.ADDONS] ?: 0L,
-                            error = syncState.errors[SyncTarget.ADDONS],
-                            onSelect = { vm.setSyncCadence(SyncTarget.ADDONS, it) },
-                            onSyncNow = { vm.syncNow(SyncTarget.ADDONS) }
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "Timestamps are stored per type and survive restarts; a source that fails " +
-                                "keeps the titles and playlists it already cached.",
-                            color = Cinema.TextMuted,
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp
-                        )
-                        }
-
-                        SettingsGroup("Settings transfer", hint = "JSON FILE") {
-                        Text(
-                            "Export the full app configuration — access, appearance, playback, " +
-                                "network, decoder and addons — as a JSON file, or restore a previous export.",
-                            color = Cinema.TextSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            TvButton(
-                                label = "EXPORT SETTINGS .JSON",
-                                glyph = "⇩",
-                                style = TvButtonStyle.SECONDARY,
-                                onClick = {
-                                    val json = settingsJson(settings)
-                                    scope.launch {
-                                        val result = runCatching {
-                                            withContext(Dispatchers.IO) {
-                                                JsonBackup.writeToDownloads(
-                                                    context,
-                                                    "cinema-settings-${JsonBackup.timestamp()}.json",
-                                                    json
-                                                )
-                                            }
-                                        }
-                                        result.onSuccess {
-                                            backupFailed = false
-                                            backupNotice = "Settings exported → $it"
-                                        }.onFailure {
-                                            backupFailed = true
-                                            backupNotice = "Export failed: ${it.message ?: "unknown error"}"
-                                        }
-                                    }
-                                }
-                            )
-                            TvButton(
-                                label = "IMPORT SETTINGS .JSON",
-                                glyph = "⇧",
-                                style = TvButtonStyle.PRIMARY,
-                                onClick = {
-                                    settingsImport.launch(
-                                        arrayOf("application/json", "text/plain", "*/*")
-                                    )
-                                }
-                            )
-                        }
-                        backupNotice?.let { notice ->
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                notice,
-                                color = if (backupFailed) Cinema.Offline else Cinema.Online,
-                                fontSize = 11.sp
-                            )
-                        }
-                        }
-                        SettingsGroup("Scope & restore") {
-                        Text(
-                            "The export contains your TMDB key, proxy URL and addon list. " +
-                                "Keep the file private.",
-                            color = Cinema.TextMuted,
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "Restoring replaces the current settings immediately. Favorites and " +
-                                "the library are not part of this file — use EXPORT .JSON / " +
-                                "IMPORT .JSON on the Favorites tab for those.",
-                            color = Cinema.TextMuted,
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp
-                        )
-                        }
-
-                    }
-                    SettingsSection.PARENTAL -> {
-                        val hasPin = settings.hasParentalPin
-                        SettingsGroup(
-                            "Parental PIN",
-                            hint = if (hasPin) "CUSTOM" else "DEFAULT 1234"
-                        ) {
-                        Text(
-                            if (hasPin) {
-                                "Change or remove the 4-digit PIN that unlocks 18+ titles and " +
-                                    "guards Kids Mode. Removing it restores the default PIN 1234."
-                            } else {
-                                "Set a 4-digit PIN to guard Kids Mode and unlock 18+ titles. " +
-                                    "Until then the default PIN 1234 applies."
-                            },
-                            color = Cinema.TextSecondary,
-                            fontSize = 12.sp
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            if (hasPin) {
-                                PinDisplay(
-                                    label = "Current PIN",
-                                    value = currentPinDraft,
-                                    active = pinTarget == "current",
-                                    onClick = { pinTarget = "current" },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            PinDisplay(
-                                label = if (hasPin) "New PIN" else "PIN",
-                                value = newPinDraft,
-                                active = pinTarget == "new",
-                                onClick = { pinTarget = "new" },
-                                modifier = Modifier.weight(1f)
-                            )
-                            PinDisplay(
-                                label = "Confirm PIN",
-                                value = confirmPinDraft,
-                                active = pinTarget == "confirm",
-                                onClick = { pinTarget = "confirm" },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (pinTarget == "current" || pinTarget == "new" || pinTarget == "confirm") {
-                            Spacer(Modifier.height(10.dp))
-                            PinPad(
-                                value = when (pinTarget) {
-                                    "current" -> currentPinDraft
-                                    "confirm" -> confirmPinDraft
-                                    else -> newPinDraft
-                                },
-                                onValueChange = { next ->
-                                    pinError = null
-                                    when (pinTarget) {
-                                        "current" -> currentPinDraft = next
-                                        "confirm" -> confirmPinDraft = next
-                                        else -> newPinDraft = next
-                                    }
-                                },
-                                modifier = Modifier.width(420.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TvButton(
-                                label = "SAVE PIN",
-                                glyph = "✓",
-                                style = TvButtonStyle.PRIMARY,
-                                enabled = ParentalPin.isValid(newPinDraft) &&
-                                    newPinDraft == confirmPinDraft,
-                                onClick = {
-                                    pinError = when {
-                                        !ParentalPin.isValid(newPinDraft) -> "PIN must be 4 digits"
-                                        newPinDraft != confirmPinDraft -> "PINs do not match"
-                                        hasPin && !ParentalPin.matches(
-                                            currentPinDraft,
-                                            settings.parentalPinHash
-                                        ) -> "Current PIN is incorrect"
-                                        else -> null
-                                    }
-                                    if (pinError == null) {
-                                        vm.saveSettings {
-                                            it.copy(parentalPinHash = ParentalPin.hash(newPinDraft))
-                                        }
-                                        pinNotice = "Parental PIN saved"
-                                        currentPinDraft = ""
-                                        newPinDraft = ""
-                                        confirmPinDraft = ""
-                                        pinTarget = ""
-                                    } else {
-                                        pinNotice = null
-                                    }
-                                }
-                            )
-                            if (hasPin) {
-                                TvButton(
-                                    label = "REMOVE PIN",
-                                    glyph = "✕",
-                                    style = TvButtonStyle.DANGER,
-                                    compact = true,
-                                    onClick = {
-                                        if (!ParentalPin.matches(
-                                                currentPinDraft,
-                                                settings.parentalPinHash
-                                            )
-                                        ) {
-                                            pinNotice = null
-                                            pinError = "Enter the current PIN to remove it"
-                                        } else {
-                                            if (settings.includeAdult) vm.setIncludeAdult(false)
-                                            vm.saveSettings { it.copy(parentalPinHash = "") }
-                                            currentPinDraft = ""
-                                            newPinDraft = ""
-                                            confirmPinDraft = ""
-                                            pinTarget = ""
-                                            adultGateOpen = false
-                                            pinError = null
-                                            pinNotice = "Parental PIN removed · 18+ hidden"
-                                        }
-                                    }
-                                )
-                            }
-                            Spacer(Modifier.weight(1f))
-                            pinError?.let { InfoPill(it, Cinema.Offline, Cinema.PanelRaised) }
-                            pinNotice?.let { InfoPill(it, Cinema.Online, Cinema.PanelRaised) }
-                        }
-                        }
-                        SettingsGroup(
-                            "Kids mode",
-                            hint = if (profile.isKids) "ON · ${profile.name}" else "OFF"
-                        ) {
-                        SettingsToggleRow(
-                            label = "Kids Mode",
-                            checked = profile.isKids,
-                            onChange = { next ->
-                                pinError = null
-                                kidsNotice = null
-                                if (next) {
-                                    val kids = vm.enableKidsMode()
-                                    kidsNotice = "Kids Mode on · ${kids.name}"
-                                    onKidsModeEnabled()
-                                } else if (vm.disableKidsMode()) {
-                                    kidsNotice = "Kids Mode off · full catalog restored"
-                                } else {
-                                    pinError = "Create an adult profile first"
-                                }
-                            },
-                            description = "Approved titles only; Search, Imports and Settings ask for the PIN"
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Whitelist shared by every Kids profile",
-                                color = Cinema.TextMuted,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            InfoPill("${kidsApproved.size} APPROVED", Cinema.Gold, Cinema.PanelRaised)
-                            TvButton(
-                                label = "MANAGE KIDS LIBRARY",
-                                glyph = "⛨",
-                                style = TvButtonStyle.SECONDARY,
-                                compact = true,
-                                focusRequester = manageKidsFocus,
-                                onClick = onCurateKids
-                            )
-                        }
-                        kidsNotice?.let {
-                            Spacer(Modifier.height(10.dp))
-                            InfoPill(it, Cinema.Online, Cinema.PanelRaised)
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                if (kidsApproved.isEmpty()) "No titles approved yet"
-                                else "Clearing moves every approved title back to the adult library",
-                                color = Cinema.TextMuted,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TvButton(
-                                label = if (confirmClearApproved) "CONFIRM CLEAR" else "CLEAR APPROVED",
-                                glyph = "✕",
-                                style = TvButtonStyle.DANGER,
-                                compact = true,
-                                enabled = kidsApproved.isNotEmpty(),
-                                onClick = {
-                                    if (confirmClearApproved) {
-                                        vm.kidsMode.clearApproved()
-                                        confirmClearApproved = false
-                                        kidsNotice = "Approved Kids library cleared"
-                                    } else {
-                                        confirmClearApproved = true
-                                    }
-                                }
-                            )
-                        }
-                        }
-                        SettingsGroup("Maturity") {
-                        SettingsToggleRow(
-                            label = "Include adult content (18+)",
-                            checked = settings.includeAdult,
-                            onChange = { next ->
-                                pinError = null
-                                pinNotice = null
-                                if (!next) {
-                                    adultGateOpen = false
-                                    adultPinDraft = ""
-                                    if (pinTarget == "adult") pinTarget = ""
-                                    vm.setIncludeAdult(false)
-                                } else if (!settings.hasParentalPin) {
-                                    pinError = "Set a parental PIN first"
-                                } else {
-                                    adultGateOpen = true
-                                    adultPinDraft = ""
-                                    pinTarget = "adult"
-                                }
-                            },
-                            description = "Enabling asks for the parental PIN; disabling never does"
-                        )
-                        if (adultGateOpen) {
-                            Spacer(Modifier.height(10.dp))
-                            PinDisplay(
-                                label = "Enter parental PIN to enable 18+",
-                                value = adultPinDraft,
-                                active = pinTarget == "adult",
-                                onClick = { pinTarget = "adult" },
-                                modifier = Modifier.width(420.dp)
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            PinPad(
-                                value = adultPinDraft,
-                                onValueChange = {
-                                    adultPinDraft = it
-                                    pinError = null
-                                },
-                                modifier = Modifier.width(420.dp)
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TvButton(
-                                    label = "UNLOCK",
-                                    glyph = "◆",
-                                    style = TvButtonStyle.PRIMARY,
-                                    enabled = adultPinDraft.length == 4,
-                                    onClick = {
-                                        if (ParentalPin.matches(
-                                                adultPinDraft,
-                                                settings.parentalPinHash
-                                            )
-                                        ) {
-                                            adultGateOpen = false
-                                            adultPinDraft = ""
-                                            if (pinTarget == "adult") pinTarget = ""
-                                            vm.setIncludeAdult(true)
-                                            pinNotice = "18+ content enabled"
-                                        } else {
-                                            adultPinDraft = ""
-                                            pinError = "Incorrect PIN"
-                                        }
-                                    }
-                                )
-                                TvButton(
-                                    label = "CANCEL",
-                                    style = TvButtonStyle.GHOST,
-                                    compact = true,
-                                    onClick = {
-                                        adultGateOpen = false
-                                        adultPinDraft = ""
-                                        if (pinTarget == "adult") pinTarget = ""
-                                    }
-                                )
-                            }
-                        }
-                        }
-
                     }
                     SettingsSection.NETWORK -> {
                         SettingsGroup("Resolver", hint = settings.dnsMode.label.uppercase()) {
@@ -1978,7 +1664,8 @@ fun SettingsScreen(
                             lineHeight = 15.sp
                         )
                         }
-
+                    }
+                    SettingsSection.ADDONS -> {
                         SettingsGroup(
                             "Registered addons",
                             hint = "${settings.addons.count { it.enabled }} ACTIVE"
@@ -2298,7 +1985,346 @@ fun SettingsScreen(
                             )
                         }
                         }
-
+                    }
+                    SettingsSection.IPTV -> {
+                        SettingsGroup(
+                            "Playlists",
+                            hint = "${iptvSources.count { it.enabled }} ACTIVE"
+                        ) {
+                        Text(
+                            "Load remote M3U/M3U8 and XSPF playlists, local files or single UDP/RTP/RTSP streams. " +
+                                "tvg-id, tvg-name, tvg-logo, group-title and tvg-chno are read from extended M3U; " +
+                                "groups become the Live filter chips. XMLTV guides (.xml / .xml.gz) supply now/next.",
+                            color = Cinema.TextMuted,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        if (iptvSources.isEmpty()) {
+                            Text(
+                                "No IPTV sources yet. Paste a playlist URL, or open a local .m3u/.m3u8/.xspf file.",
+                                color = Cinema.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            iptvSources.forEach { source ->
+                                val guide = source.epgUrl.ifBlank { source.extractedEpgUrl }
+                                IptvSourceCard(
+                                    source = source,
+                                    guide = guide,
+                                    expanded = expandedIptvId == source.id,
+                                    autoShift = epgState.autoShifts[source.id],
+                                    iptvBusy = iptvBusy,
+                                    iptvBusyId = iptvBusyId,
+                                    editFocus = iptvEditFocus.getOrPut(source.id) {
+                                        FocusRequester()
+                                    },
+                                    onToggle = {
+                                        expandedIptvId =
+                                            if (expandedIptvId == source.id) null else source.id
+                                    },
+                                    onShift = { step ->
+                                        val effective = if (source.epgShiftAuto) {
+                                            epgState.autoShifts[source.id] ?: 0
+                                        } else {
+                                            source.epgShiftMinutes
+                                        }
+                                        vm.setIptvEpgShift(source.id, effective + step)
+                                    },
+                                    onResetShift = { vm.resetIptvEpgShift(source.id) },
+                                    onEdit = {
+                                        iptvEditSource = source
+                                        iptvFocusReturnId = source.id
+                                        railReturnOffset = railScroll.value
+                                        paneReturnOffset = sectionScroll.value
+                                        iptvEditName = source.name
+                                        iptvEditUrl = source.location
+                                        iptvEditEpgUrl = source.epgUrl
+                                        iptvEditError = null
+                                    },
+                                    onReload = {
+                                        iptvBusyId = source.id
+                                        iptvError = null
+                                        iptvNotice = null
+                                        scope.launch {
+                                            val error = vm.refreshIptvSourceNow(source.id)
+                                            iptvBusyId = null
+                                            if (error == null) {
+                                                iptvNotice = "${source.name} reloaded"
+                                            } else {
+                                                iptvError = error
+                                            }
+                                        }
+                                    },
+                                    onToggleEnabled = {
+                                        vm.setIptvEnabled(source.id, !source.enabled)
+                                    },
+                                    onRemove = { vm.removeIptvSource(source.id) }
+                                )
+                            }
+                        }
+                        }
+                        SettingsGroup(
+                            "Channel health",
+                            hint = if (deadChannels.isEmpty()) "ALL RESPONDING" else "${deadChannels.size} DEAD"
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    if (deadChannels.isEmpty()) {
+                                        "Every cached channel answered its last probe. Failed channels " +
+                                            "stay listed until you forget them."
+                                    } else {
+                                        "${deadChannels.size} channel(s) failed repeated probes and are hidden " +
+                                            "from Live. Forgetting them drops their entries and logos."
+                                    },
+                                    color = Cinema.TextSecondary,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TvButton(
+                                    label = "FORGET DEAD",
+                                    glyph = "⌫",
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    enabled = deadChannels.isNotEmpty(),
+                                    onClick = { vm.forgetDeadChannels(deadChannels) }
+                                )
+                            }
+                        }
+                        SettingsGroup("Add a playlist", hint = "M3U · XSPF · STREAM") {
+                        FieldLabel("Add an IPTV source")
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Column(Modifier.weight(0.8f)) {
+                                FieldLabel("Display name (optional)")
+                                TvTextField(
+                                    value = iptvName,
+                                    onValueChange = { iptvName = it },
+                                    placeholder = "My provider"
+                                )
+                            }
+                            Column(Modifier.weight(1.6f)) {
+                                FieldLabel("Playlist URL or local path")
+                                TvTextField(
+                                    value = iptvUrl,
+                                    onValueChange = { iptvUrl = it },
+                                    placeholder = "https://provider.example/playlist.m3u"
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        FieldLabel("EPG URL override (optional · XMLTV .xml / .xml.gz)")
+                        TvTextField(
+                            value = iptvEpgUrl,
+                            onValueChange = { iptvEpgUrl = it },
+                            placeholder = "https://provider.example/guide.xml.gz"
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TvButton(
+                                label = "OPEN LOCAL FILE",
+                                glyph = "▤",
+                                style = TvButtonStyle.SECONDARY,
+                                enabled = !iptvBusy,
+                                onClick = { filePicker.launch(arrayOf("*/*")) }
+                            )
+                            TvButton(
+                                label = if (iptvBusy) "LOADING PLAYLIST…" else "ADD SOURCE",
+                                glyph = "＋",
+                                style = TvButtonStyle.PRIMARY,
+                                enabled = !iptvBusy,
+                                onClick = {
+                                    val entered = iptvUrl.trim()
+                                    iptvError = null
+                                    iptvNotice = null
+                                    if (entered.isBlank()) {
+                                        iptvError = "Enter a playlist URL or pick a local file"
+                                    } else {
+                                        iptvBusy = true
+                                        scope.launch {
+                                            val error = vm.addIptvSource(entered, iptvName, iptvEpgUrl)
+                                            iptvBusy = false
+                                            if (error == null) {
+                                                iptvNotice = "Playlist loaded · channels appear on the Live tab"
+                                                iptvUrl = ""
+                                                iptvName = ""
+                                                iptvEpgUrl = ""
+                                            } else {
+                                                iptvError = error
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                            TvButton(
+                                label = if (epgState.loading) "EPG LOADING…" else "REFRESH EPG",
+                                glyph = "⌁",
+                                style = TvButtonStyle.GHOST,
+                                enabled = !epgState.loading && iptvSources.any { it.enabled },
+                                onClick = { vm.refreshEpg(force = true) }
+                            )
+                            iptvError?.let {
+                                Text(it, color = Cinema.Offline, fontSize = 11.sp)
+                            }
+                            iptvNotice?.let {
+                                Text(it, color = Cinema.Online, fontSize = 11.sp)
+                            }
+                        }
+                        epgState.message?.let {
+                            Spacer(Modifier.height(8.dp))
+                            Text(it, color = Cinema.TextMuted, fontSize = 10.sp, lineHeight = 15.sp)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Pipes inject headers per channel: " +
+                                "http://host/live.m3u8|User-Agent=VLC/3.0&Referer=https://site. " +
+                                "Playlists may declare url-tvg / x-tvg-url / tvg-url to supply the guide " +
+                                "automatically. EPG SHIFT detects a guide whose provider stamps every programme " +
+                                "with the wrong UTC offset and corrects it; the steppers make that correction " +
+                                "manual and AUTO hands the source back to detection. " +
+                                "UDP/RTP/RTSP channels open in an external player.",
+                            color = Cinema.TextMuted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                        }
+                    }
+                    SettingsSection.SYNC -> {
+                        SettingsGroup("Refresh schedules", hint = "PER SOURCE TYPE") {
+                        Text(
+                            "Schedules run per source type at launch and every 10 minutes while open.",
+                            color = Cinema.TextMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        SyncCadenceRow(
+                            title = "Imported lists",
+                            summary = "${importSources.size} saved source(s) · MDBList, TMDB lists and JSON manifests",
+                            cadence = settings.importsSync,
+                            running = SyncTarget.IMPORTS in syncState.running,
+                            lastRun = syncState.lastRun[SyncTarget.IMPORTS] ?: 0L,
+                            error = syncState.errors[SyncTarget.IMPORTS],
+                            onSelect = { vm.setSyncCadence(SyncTarget.IMPORTS, it) },
+                            onSyncNow = { vm.syncNow(SyncTarget.IMPORTS) }
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        SyncCadenceRow(
+                            title = "IPTV playlists",
+                            summary = "${iptvSources.count { it.enabled }} enabled playlist(s) · " +
+                                "playlists and their XMLTV guide",
+                            cadence = settings.iptvSync,
+                            running = SyncTarget.IPTV in syncState.running,
+                            lastRun = syncState.lastRun[SyncTarget.IPTV] ?: 0L,
+                            error = syncState.errors[SyncTarget.IPTV],
+                            onSelect = { vm.setSyncCadence(SyncTarget.IPTV, it) },
+                            onSyncNow = { vm.syncNow(SyncTarget.IPTV) }
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        SyncCadenceRow(
+                            title = "Stremio addons",
+                            summary = "${settings.addons.count { it.enabled }} enabled addon(s) · " +
+                                "manifests and published catalogs",
+                            cadence = settings.addonsSync,
+                            running = SyncTarget.ADDONS in syncState.running,
+                            lastRun = syncState.lastRun[SyncTarget.ADDONS] ?: 0L,
+                            error = syncState.errors[SyncTarget.ADDONS],
+                            onSelect = { vm.setSyncCadence(SyncTarget.ADDONS, it) },
+                            onSyncNow = { vm.syncNow(SyncTarget.ADDONS) }
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "Timestamps are stored per type and survive restarts; a source that fails " +
+                                "keeps the titles and playlists it already cached.",
+                            color = Cinema.TextMuted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                        }
+                    }
+                    SettingsSection.BACKUP -> {
+                        SettingsGroup("Settings transfer", hint = "JSON FILE") {
+                        Text(
+                            "Export the full app configuration — access, appearance, playback, " +
+                                "network, decoder and addons — as a JSON file, or restore a previous export.",
+                            color = Cinema.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            TvButton(
+                                label = "EXPORT SETTINGS .JSON",
+                                glyph = "⇩",
+                                style = TvButtonStyle.SECONDARY,
+                                onClick = {
+                                    val json = settingsJson(settings)
+                                    scope.launch {
+                                        val result = runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                JsonBackup.writeToDownloads(
+                                                    context,
+                                                    "cinema-settings-${JsonBackup.timestamp()}.json",
+                                                    json
+                                                )
+                                            }
+                                        }
+                                        result.onSuccess {
+                                            backupFailed = false
+                                            backupNotice = "Settings exported → $it"
+                                        }.onFailure {
+                                            backupFailed = true
+                                            backupNotice = "Export failed: ${it.message ?: "unknown error"}"
+                                        }
+                                    }
+                                }
+                            )
+                            TvButton(
+                                label = "IMPORT SETTINGS .JSON",
+                                glyph = "⇧",
+                                style = TvButtonStyle.PRIMARY,
+                                onClick = {
+                                    settingsImport.launch(
+                                        arrayOf("application/json", "text/plain", "*/*")
+                                    )
+                                }
+                            )
+                        }
+                        backupNotice?.let { notice ->
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                notice,
+                                color = if (backupFailed) Cinema.Offline else Cinema.Online,
+                                fontSize = 11.sp
+                            )
+                        }
+                        }
+                        SettingsGroup("Scope & restore") {
+                        Text(
+                            "The export contains your TMDB key, proxy URL and addon list. " +
+                                "Keep the file private.",
+                            color = Cinema.TextMuted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "Restoring replaces the current settings immediately. Favorites and " +
+                                "the library are not part of this file — use EXPORT .JSON / " +
+                                "IMPORT .JSON on the Favorites tab for those.",
+                            color = Cinema.TextMuted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                        }
                     }
                     SettingsSection.ABOUT -> {
                         val release = update.release
@@ -2416,7 +2442,6 @@ fun SettingsScreen(
                                 lineHeight = 17.sp
                             )
                         }
-
                     }
                 }
                 Spacer(Modifier.height(24.dp))
@@ -3242,47 +3267,31 @@ private fun SettingsGroup(
     hint: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.ControlRadius),
-                base = Glass.Sheet,
-                sheen = 0.6f
-            )
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                Modifier
-                    .width(3.dp)
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Cinema.Gold)
-            )
             Text(
                 title.uppercase(),
-                color = Cinema.TextPrimary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
+                color = Cinema.TextSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.4.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             hint?.let { InfoPill(it, Cinema.Gold, Cinema.PanelRaised) }
         }
-        Spacer(Modifier.height(10.dp))
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             content = content
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(18.dp))
     }
-    Spacer(Modifier.height(14.dp))
 }

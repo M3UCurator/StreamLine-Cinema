@@ -1,5 +1,9 @@
 package com.streamline.cinema.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1233,7 +1237,7 @@ fun PosterRow(
     if (items.isEmpty()) return
     val requesters = remember(items) { items.map { FocusRequester() } }
     val rowState = rememberScreenListState("posterRow.${focusSurface ?: title}")
-    val snap = rememberSnapFlingBehavior(lazyListState = rowState)
+    val snap = rememberSnapFlingBehavior(lazyListState = rowState, snapAnimationSpec = tween(80))
     Column(modifier = modifier.fillMaxWidth().padding(bottom = 26.dp)) {
         SectionHeader(title = title, subtitle = subtitle, actionLabel = actionLabel, onAction = onAction)
         LazyRow(
@@ -1243,7 +1247,8 @@ fun PosterRow(
             // A wider end padding leaves the next card peeking at the right edge.
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 start = 6.dp,
-                end = 56.dp,
+                // Leave exactly 16 dp of the next card visible as a peek.
+                end = LocalPosterStyle.current.cardWidth - 16.dp,
                 top = 4.dp,
                 bottom = 4.dp
             )
@@ -1269,6 +1274,61 @@ fun PosterRow(
                     rank = if (ranked) index + 1 else null,
                     focusSurface = focusSurface
                 )
+            }
+            if (onAction != null) {
+                item(key = "seeAll-${title}") {
+                    val style = LocalPosterStyle.current
+                    val titleBlock = with(LocalDensity.current) { (style.titleLineHeight * 2).toDp() }
+                    val metaBlock = with(LocalDensity.current) { (style.metaSize * 1.3f).toDp() }
+                    var seeAllFocused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                    val sounds = LocalUiSounds.current
+                    Column(
+                        modifier = Modifier
+                            .width(style.cardWidth)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(style.aspectRatio)
+                                .glassSurface(
+                                    shape = RoundedCornerShape(CinemaDimens.CardRadius),
+                                    focused = seeAllFocused,
+                                    base = Glass.Control,
+                                    scale = FocusScale.CARD,
+                                    sheen = 0.6f
+                                )
+                                .focusable()
+                                .onFocusChanged {
+                                    seeAllFocused = it.isFocused
+                                    if (it.isFocused) sounds.focus()
+                                }
+                                .clickable {
+                                    sounds.select()
+                                    onAction()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "→",
+                                color = Cinema.Gold,
+                                fontSize = 34.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        Text(
+                            text = actionLabel ?: "See all",
+                            color = Cinema.TextSecondary,
+                            fontSize = style.titleSize,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = style.titleLineHeight,
+                            modifier = Modifier.height(titleBlock)
+                        )
+                        Spacer(Modifier.height(3.dp + metaBlock))
+                    }
+                }
             }
         }
     }
@@ -1682,7 +1742,7 @@ fun TopTabBar(
                 .padding(horizontal = if (dense) 16.dp else 28.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BrandMark()
+            BrandMark(subtitle = selected.label.uppercase())
             Spacer(Modifier.width(if (dense) 12.dp else 26.dp))
             val tabRequesters = remember { primaryTabs.associateWith { FocusRequester() } }
             val profileFocus = remember { FocusRequester() }
@@ -1959,10 +2019,28 @@ fun SkeletonPoster(
 fun SkeletonRail(title: String, modifier: Modifier = Modifier, cards: Int = 6) {
     Column(modifier.fillMaxWidth().padding(bottom = 26.dp)) {
         SectionHeader(title = title, subtitle = "Loading…")
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            repeat(cards) {
-                SkeletonPoster()
-            }
+        val transition = rememberInfiniteTransition(label = "skeletonPulse")
+        val alpha by transition.animateFloat(
+            initialValue = 0.3f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "skeletonDotAlpha"
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(Cinema.Gold.copy(alpha = alpha))
+            )
+            Text("Loading…", color = Cinema.TextMuted, fontSize = 13.sp)
         }
     }
 }

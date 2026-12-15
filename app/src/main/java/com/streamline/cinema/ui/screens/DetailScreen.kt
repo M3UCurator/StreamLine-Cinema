@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -159,7 +160,8 @@ fun DetailScreen(
     val importingItem = quickImport.busy && quickImport.key == item.key
     val importStatus = quickImport.message?.takeIf { quickImport.key == item.key }
     val playFocus = remember { FocusRequester() }
-    val episodeFocusRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+    val episodeFocusRequesters = remember { mutableMapOf<Pair<Int, Int>, FocusRequester>() }
+    val episodeListState = rememberLazyListState()
     // Playback runs in its own activity, so this window loses focus while it is
     // open and comes back with nothing focused. Remember the control that started
     // playback and hand focus back on resume, or the D-pad is dead on return.
@@ -187,9 +189,19 @@ fun DetailScreen(
     LaunchedEffect(focusReseed) {
         if (focusReseed == 0) return@LaunchedEffect
         delay(120)
-        val episodeNumber = lastDetailFocus.removePrefix("episode-").toIntOrNull()
-        val restored = lastDetailFocus.startsWith("episode-") && episodeNumber != null &&
-            runCatching { episodeFocusRequesters[episodeNumber]?.requestFocus() }.getOrNull() == true
+        val episodeKey = lastDetailFocus.removePrefix("episode-")
+        val parts = episodeKey.split("-")
+        val seasonNumber = parts.getOrNull(0)?.toIntOrNull()
+        val episodeNumber = parts.getOrNull(1)?.toIntOrNull()
+        if (lastDetailFocus.startsWith("episode-") && seasonNumber != null && episodeNumber != null && seasonNumber == selectedSeason) {
+            val idx = episodes.indexOfFirst { it.number == episodeNumber }
+            if (idx >= 0) {
+                runCatching { episodeListState.scrollToItem(idx) }
+                delay(80)
+            }
+        }
+        val restored = lastDetailFocus.startsWith("episode-") && seasonNumber != null && episodeNumber != null &&
+            runCatching { episodeFocusRequesters[seasonNumber to episodeNumber]?.requestFocus() }.getOrNull() == true
         if (!restored) runCatching { playFocus.requestFocus() }
     }
     val trackedResume = remember(progress, seed.key) {
@@ -315,6 +327,9 @@ fun DetailScreen(
         isSeasonWatched(it, watchedPairs, today)
     } == true
 
+    LaunchedEffect(selectedSeason) {
+        runCatching { episodeListState.scrollToItem(0) }
+    }
     LaunchedEffect(selectedSeason, item.key, episodeRetry) {
         val season = item.seasons.firstOrNull { it.number == selectedSeason }
         if (season != null && season.episodes.isNotEmpty()) {
@@ -361,7 +376,7 @@ fun DetailScreen(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Cinema.Ink.copy(alpha = 0.55f),
+                        0f to Cinema.Ink.copy(alpha = 0.35f),
                         0.45f to Cinema.Ink.copy(alpha = 0.85f),
                         1f to Cinema.Ink
                     )
@@ -425,7 +440,7 @@ fun DetailScreen(
                 ) {
                     Box(
                         Modifier
-                            .width(posterStyle.featureWidth)
+                            .width(260.dp)
                             .aspectRatio(posterStyle.aspectRatio)
                             .glassFrame(RoundedCornerShape(CinemaDimens.CardRadius))
                     ) {
@@ -484,18 +499,18 @@ fun DetailScreen(
                                 InfoPill("⛨ $it", Cinema.TextPrimary, Cinema.PanelRaised)
                             }
                             item.yearLabel.takeIf { it.isNotBlank() }?.let {
-                                InfoPill(it, Cinema.TextSecondary)
+                                InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
                             }
                             if (!item.isSeries) {
                                 formatRuntime(item.runtimeMinutes)?.let {
-                                    InfoPill(it, Cinema.TextSecondary)
+                                    InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
                                 }
                             } else {
                                 formatRuntime(item.runtimeMinutes)?.let {
-                                    InfoPill("$it / ep", Cinema.TextSecondary)
+                                    InfoPill("$it / ep", Cinema.TextSecondary, Cinema.PanelRaised)
                                 }
                                 val seasonCount = item.seasons.count { it.number > 0 }
-                                if (seasonCount > 0) InfoPill("$seasonCount seasons", Cinema.TextSecondary)
+                                if (seasonCount > 0) InfoPill("$seasonCount seasons", Cinema.TextSecondary, Cinema.PanelRaised)
                                 if (playNumber != null) {
                                     InfoPill(
                                         "Season $selectedSeason • Episode $playNumber",
@@ -713,81 +728,81 @@ fun DetailScreen(
                         }
                     }
                 }
-                item(key = "seasonChips") {
-                    LazyRow(
-                        state = rememberScreenListState("detail.seasons.${seed.key}"),
-                        contentPadding = PaddingValues(horizontal = 54.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                item(key = "seasonsAndEpisodes") {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 48.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        items(item.seasons, key = { "season-${it.number}" }) { season ->
-                            Chip(
-                                label = if (season.number == 0) "Specials" else season.displayName +
-                                    (if (season.episodeCount > 0) " · ${season.episodeCount} ep" else ""),
-                                selected = season.number == selectedSeason,
-                                onClick = { selectedSeason = season.number }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                }
-                if (episodesLoading) {
-                    item(key = "episodesLoading") {
                         Column(
-                            Modifier.padding(horizontal = 48.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.width(180.dp)
                         ) {
-                            repeat(3) {
-                                SkeletonBox(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(84.dp),
-                                    shape = RoundedCornerShape(10.dp)
+                            item.seasons.forEach { season ->
+                                Chip(
+                                    label = if (season.number == 0) "Specials" else season.displayName +
+                                        (if (season.episodeCount > 0) " · ${season.episodeCount} ep" else ""),
+                                    selected = season.number == selectedSeason,
+                                    onClick = { selectedSeason = season.number },
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
-                    }
-                }
-                if (episodesError != null) {
-                    item(key = "episodesError") {
-                        Box(Modifier.padding(horizontal = 48.dp)) {
-                            ErrorBanner(
-                                message = episodesError ?: "",
-                                onRetry = { episodeRetry++ }
-                            )
+                        Column(Modifier.weight(1f)) {
+                            if (episodesLoading) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    repeat(3) {
+                                        SkeletonBox(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(84.dp),
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                    }
+                                }
+                            } else if (episodesError != null) {
+                                ErrorBanner(
+                                    message = episodesError ?: "",
+                                    onRetry = { episodeRetry++ }
+                                )
+                            } else if (episodes.isEmpty() && item.seasons.isNotEmpty()) {
+                                Text(
+                                    "Episodes will appear as soon as details finish loading.",
+                                    color = Cinema.TextMuted,
+                                    fontSize = 12.sp
+                                )
+                            } else {
+                                val paneHeight = (minOf(episodes.size, 6) * 94).coerceAtLeast(94)
+                                LazyColumn(
+                                    state = episodeListState,
+                                    modifier = Modifier.height(paneHeight.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    items(
+                                        episodes,
+                                        key = { episode -> "episode-${selectedSeason}-${episode.number}" }
+                                    ) { episode ->
+                                        val playbackKey = item.playbackKey(selectedSeason, episode.number)
+                                        val episodeFocus = remember(selectedSeason, episode.number) {
+                                            episodeFocusRequesters.getOrPut(selectedSeason to episode.number) { FocusRequester() }
+                                        }
+                                        EpisodeRow(
+                                            episode = episode,
+                                            seasonNumber = selectedSeason,
+                                            progress = progressByPlaybackKey[playbackKey],
+                                            watched = (selectedSeason to episode.number) in watchedPairs,
+                                            focusRequester = episodeFocus,
+                                            onFocused = { lastDetailFocus = "episode-${selectedSeason}-${episode.number}" },
+                                            onPlay = {
+                                                onPlay(item, selectedSeason, episode.number, episode.title)
+                                            },
+                                            onLongPress = { menuEpisode = episode }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                if (!episodesLoading && episodes.isEmpty() && item.seasons.isNotEmpty()) {
-                    item(key = "episodesEmpty") {
-                        Box(Modifier.padding(horizontal = 48.dp, vertical = 8.dp)) {
-                            Text(
-                                "Episodes will appear as soon as details finish loading.",
-                                color = Cinema.TextMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-                items(
-                    episodes,
-                    key = { episode -> "episode-${selectedSeason}-${episode.number}" }
-                ) { episode ->
-                    val playbackKey = item.playbackKey(selectedSeason, episode.number)
-                    val episodeFocus = remember(selectedSeason, episode.number) {
-                        episodeFocusRequesters.getOrPut(episode.number) { FocusRequester() }
-                    }
-                    EpisodeRow(
-                        episode = episode,
-                        seasonNumber = selectedSeason,
-                        progress = progressByPlaybackKey[playbackKey],
-                        watched = (selectedSeason to episode.number) in watchedPairs,
-                        focusRequester = episodeFocus,
-                        onFocused = { lastDetailFocus = "episode-${episode.number}" },
-                        onPlay = {
-                            onPlay(item, selectedSeason, episode.number, episode.title)
-                        },
-                        onLongPress = { menuEpisode = episode }
-                    )
                 }
                 relatedSection(relatedLoading, related, onOpenRelated)
             } else {

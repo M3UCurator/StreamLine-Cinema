@@ -196,7 +196,7 @@ fun DetailScreen(
         if (lastDetailFocus.startsWith("episode-") && seasonNumber != null && episodeNumber != null && seasonNumber == selectedSeason) {
             val idx = episodes.indexOfFirst { it.number == episodeNumber }
             if (idx >= 0) {
-                runCatching { episodeListState.scrollToItem(idx) }
+                try { episodeListState.scrollToItem(idx) } catch (_: Exception) { }
                 delay(80)
             }
         }
@@ -328,7 +328,7 @@ fun DetailScreen(
     } == true
 
     LaunchedEffect(selectedSeason) {
-        runCatching { episodeListState.scrollToItem(0) }
+        try { episodeListState.scrollToItem(0) } catch (_: Exception) { }
     }
     LaunchedEffect(selectedSeason, item.key, episodeRetry) {
         val season = item.seasons.firstOrNull { it.number == selectedSeason }

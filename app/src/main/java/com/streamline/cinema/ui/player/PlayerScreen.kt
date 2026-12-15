@@ -512,6 +512,9 @@ fun PlayerScreen(
     // first pause that follows startActivity, before a recomposition delivers
     // the new label.
     val handoffProof = remember { HandoffProof() }
+    // Saved spot offered after a return from an external player. Null means no
+    // card is open; the player stays paused until the viewer picks an action.
+    var resumeOfferAtMs by remember { mutableStateOf<Long?>(null) }
 
     var osdVisible by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
@@ -724,6 +727,14 @@ fun PlayerScreen(
         nextUpDueAtMs = null
     }
 
+    /** Closes the resume card and leaves the player paused on its saved frame. */
+    fun dismissResumeOffer() {
+        if (resumeOfferAtMs == null) return
+        resumeOfferAtMs = null
+        externalMessage = null
+        interaction++
+    }
+
     fun wake(target: OsdFocus = OsdFocus.PLAY) {
         osdFocusTarget = target
         osdVisible = true
@@ -764,6 +775,7 @@ fun PlayerScreen(
             osdVisible -> hideOsd()
             // The pill is hidden while the OSD is up, so BACK only reaches it
             // from the clean video surface.
+            resumeOfferAtMs != null -> dismissResumeOffer()
             nextUpSlot != null -> dismissNextUp()
             else -> onExit()
         }
@@ -1073,6 +1085,35 @@ fun PlayerScreen(
 
     fun notePlayhead(positionMs: Long) {
         lastKnownPositionMs = positionMs.coerceAtLeast(0L)
+    }
+
+    /** Takes the offered spot: seeks there and resumes playback. */
+    fun continueResumeOffer() {
+        val at = resumeOfferAtMs ?: return
+        val target = playerOrNull ?: return
+        resumeOfferAtMs = null
+        if (target.playbackState == Player.STATE_IDLE) {
+            runCatching { target.prepare() }
+        }
+        runCatching { target.seekTo(at) }
+        lastKnownPositionMs = at
+        target.playWhenReady = true
+        externalMessage = "Continuing at ${formatTime(at)}"
+        interaction++
+    }
+
+    /** Starts the title again from the first frame. */
+    fun restartResumeOffer() {
+        val target = playerOrNull ?: return
+        resumeOfferAtMs = null
+        if (target.playbackState == Player.STATE_IDLE) {
+            runCatching { target.prepare() }
+        }
+        runCatching { target.seekTo(0L) }
+        lastKnownPositionMs = 0L
+        target.playWhenReady = true
+        externalMessage = "Starting over"
+        interaction++
     }
 
     fun attemptFailover(): Boolean {
@@ -1805,6 +1846,9 @@ fun PlayerScreen(
     var resumeOnStart by remember { mutableStateOf(false) }
     val handoffInFlight by rememberUpdatedState(handoffLabel)
     val handoffResume by rememberUpdatedState(resumeAfterOpenWith)
+    val positionForResume by rememberUpdatedState(lastKnownPositionMs)
+    val durationForResume by rememberUpdatedState(durationMs)
+    val liveForResume by rememberUpdatedState(isLive)
     DisposableEffect(lifecycleOwner, playerOrNull) {
         val observer = LifecycleEventObserver { _, event ->
             val target = playerOrNull ?: return@LifecycleEventObserver
@@ -1828,19 +1872,47 @@ fun PlayerScreen(
                     // The external player is gone (or never arrived): the relay
                     // that kept this process alive for it has done its job.
                     RelayService.stop(context)
+                    // Back in the app with the hand-off still in flight: the
+                    // external player is gone, so this is the switch-back. The
+                    // local player paused on the saved frame and never learned
+                    // how far the other player got, so offer that spot instead
+                    // of guessing. Without a useful spot, resume as before.
+                    val label = handoffInFlight
+                    val returning = label != null && handoffProof.leftForeground &&
+                        SystemClock.elapsedRealtime() - handoffProof.armedAtMs > HANDOFF_SETTLE_MS
+                    val spot = if (returning) {
+                        resumeOfferPositionMs(
+                            positionMs = maxOf(
+                                positionForResume,
+                                runCatching { target.currentPosition }.getOrDefault(0L)
+                            ),
+                            durationMs = durationForResume,
+                            isLive = liveForResume || target.isCurrentMediaItemLive
+                        )
+                    } else {
+                        null
+                    }
+                    if (returning && spot != null) {
+                        handoffProof.settle()
+                        handoffLabel = null
+                        // Never auto-play underneath the card: the viewer picks
+                        // continue or start over.
+                        resumeOfferAtMs = spot
+                        externalMessage = "Back from $label · paused at ${formatTime(spot)}"
+                        // A rebuilt or stopped player needs a fresh prepare
+                        // before it can seek and play.
+                        if (target.playbackState == Player.STATE_IDLE) {
+                            runCatching { target.prepare() }
+                        }
+                        return@LifecycleEventObserver
+                    }
                     if (resumeOnStart) {
                         if (target.playbackState == Player.STATE_IDLE) {
                             runCatching { target.prepare() }
                         }
                         target.playWhenReady = true
                     }
-                    // Back in the app with the hand-off still in flight: the
-                    // external player is gone, so this is the switch-back — the
-                    // same instance picks up where it was paused.
-                    val label = handoffInFlight
-                    if (label != null && handoffProof.leftForeground &&
-                        SystemClock.elapsedRealtime() - handoffProof.armedAtMs > HANDOFF_SETTLE_MS
-                    ) {
+                    if (returning) {
                         handoffProof.settle()
                         handoffLabel = null
                         externalMessage = "Back in the app player"
@@ -1859,6 +1931,12 @@ fun PlayerScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // A manual play (OSD, remote) retires the resume card: the viewer already
+    // chose where to watch from.
+    LaunchedEffect(isPlaying, resumeOfferAtMs) {
+        if (isPlaying && resumeOfferAtMs != null) resumeOfferAtMs = null
     }
 
     // Live back-buffer flush: a live stream left paused keeps growing its buffer.
@@ -3071,8 +3149,9 @@ fun PlayerScreen(
                 if (!osdVisible) {
                     when (keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            // LEFT/RIGHT also retire the next-up pill; the seek
-                            // itself still runs so the remote stays predictable.
+                            // LEFT/RIGHT also retire the pills; the seek itself
+                            // still runs so the remote stays predictable.
+                            if (resumeOfferAtMs != null) dismissResumeOffer()
                             if (nextUpSlot != null) dismissNextUp()
                             if (isLive) {
                                 tuneChannel(-1)
@@ -3083,6 +3162,7 @@ fun PlayerScreen(
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (resumeOfferAtMs != null) dismissResumeOffer()
                             if (nextUpSlot != null) dismissNextUp()
                             if (isLive) {
                                 tuneChannel(1)
@@ -3095,11 +3175,14 @@ fun PlayerScreen(
                         KeyEvent.KEYCODE_DPAD_CENTER,
                         KeyEvent.KEYCODE_ENTER,
                         KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            // OK on the clean surface is the pill's play-now
-                            // action; without a pill it wakes the OSD as before.
-                            // A failure overlay keeps OK for its own buttons.
+                            // OK on the clean surface is the resume card's
+                            // continue action, then the next-up pill's play-now;
+                            // without either it wakes the OSD as before. A
+                            // failure overlay keeps OK for its own buttons.
                             val offer = nextUpSlot
-                            if (offer != null && nativeError == null) {
+                            if (resumeOfferAtMs != null && nativeError == null) {
+                                continueResumeOffer()
+                            } else if (offer != null && nativeError == null) {
                                 playSlot(offer)
                             } else {
                                 wake(OsdFocus.PLAY)
@@ -3339,6 +3422,22 @@ fun PlayerScreen(
                         )
                     }
             )
+        }
+
+        // The offer owns the clean video surface after a return from an
+        // external player; with the OSD up, its transport and timeline already
+        // cover the same spot.
+        if (!osdVisible && !locked && nativeError == null) {
+            resumeOfferAtMs?.let { at ->
+                ResumeCard(
+                    atMs = at,
+                    onContinue = { continueResumeOffer() },
+                    onStartOver = { restartResumeOffer() },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 24.dp, bottom = 108.dp)
+                )
+            }
         }
 
         // The pill owns the clean video surface; with the OSD up, its transport
@@ -5636,6 +5735,75 @@ private fun NextUpCard(
                 fontSize = 9.sp
             )
         }
+    }
+}
+
+/**
+ * Shown after a return from an external player. The app paused at [atMs] and
+ * cannot know how far the other player got, so it names that spot and lets the
+ * viewer continue there or start over. OK continues; BACK stays paused.
+ */
+@Composable
+private fun ResumeCard(
+    atMs: Long,
+    onContinue: () -> Unit,
+    onStartOver: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val clock = formatTime(atMs)
+    Column(
+        modifier
+            .width(260.dp)
+            .glassSurface(
+                shape = RoundedCornerShape(CinemaDimens.ControlRadius),
+                base = Glass.Sheet,
+                sheen = 0.6f
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Text(
+            "BACK IN THE APP PLAYER",
+            color = Cinema.Gold,
+            fontSize = 9.sp,
+            lineHeight = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "Paused at $clock",
+            color = Cinema.TextPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "The other player may have played further.",
+            color = Cinema.TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(Modifier.height(10.dp))
+        TvButton(
+            label = "CONTINUE AT $clock",
+            glyph = "▶",
+            style = TvButtonStyle.PRIMARY,
+            compact = true,
+            onClick = onContinue
+        )
+        Spacer(Modifier.height(4.dp))
+        TvButton(
+            label = "START OVER",
+            glyph = "↺",
+            style = TvButtonStyle.SECONDARY,
+            compact = true,
+            onClick = onStartOver
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "OK to continue · BACK to stay paused",
+            color = Cinema.TextMuted,
+            fontSize = 9.sp
+        )
     }
 }
 

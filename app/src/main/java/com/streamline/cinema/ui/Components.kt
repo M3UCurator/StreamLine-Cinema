@@ -2025,8 +2025,7 @@ fun SkeletonRail(title: String, modifier: Modifier = Modifier, cards: Int = 6) {
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 animation = tween(900)
-            ),
-            label = "skeletonDotAlpha"
+            )
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,

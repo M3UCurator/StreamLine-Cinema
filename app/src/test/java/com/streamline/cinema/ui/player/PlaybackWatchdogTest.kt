@@ -210,6 +210,43 @@ class PlaybackWatchdogTest {
     }
 
     @Test
+    fun liveBufferingGetsThirtySecondsBeforeAStall() {
+        // A stuck live channel must retry in about 30 s, not wait a full minute.
+        val watchdog = StallWatchdog(
+            stallMs = 15_000L,
+            bufferingGraceMs = bufferingProgressGraceMs(isLive = true)
+        )
+        val player = FakePlayer(
+            playbackState = Player.STATE_READY,
+            currentPosition = 30_000L
+        )
+        assertEquals(StallDecision.Progress, watchdog.tick(player, 0L, scrubbing = false))
+        player.playbackState = Player.STATE_BUFFERING
+        assertEquals(StallDecision.Idle, watchdog.tick(player, 5_000L, scrubbing = false))
+        assertEquals(StallDecision.Idle, watchdog.tick(player, 34_999L, scrubbing = false))
+        assertEquals(StallDecision.Stalled, watchdog.tick(player, 35_000L, scrubbing = false))
+    }
+
+    @Test
+    fun vodBufferingKeepsSixtySecondsBeforeAStall() {
+        // A film keeps the longer grace, because a refill near the end of a
+        // progressive read still deserves the full transport bound.
+        val watchdog = StallWatchdog(
+            stallMs = 15_000L,
+            bufferingGraceMs = bufferingProgressGraceMs(isLive = false)
+        )
+        val player = FakePlayer(
+            playbackState = Player.STATE_READY,
+            currentPosition = 30_000L
+        )
+        assertEquals(StallDecision.Progress, watchdog.tick(player, 0L, scrubbing = false))
+        player.playbackState = Player.STATE_BUFFERING
+        assertEquals(StallDecision.Idle, watchdog.tick(player, 5_000L, scrubbing = false))
+        assertEquals(StallDecision.Idle, watchdog.tick(player, 64_999L, scrubbing = false))
+        assertEquals(StallDecision.Stalled, watchdog.tick(player, 65_000L, scrubbing = false))
+    }
+
+    @Test
     fun aBufferingPlayerIsNotDeclaredStalledInsideTheTransportBound() {
         val watchdog = StallWatchdog(stallMs = 15_000L)
         val player = FakePlayer(playbackState = Player.STATE_READY)

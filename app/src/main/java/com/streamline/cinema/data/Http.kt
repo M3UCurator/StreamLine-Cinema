@@ -33,6 +33,18 @@ object Http {
         TimeUnit.MINUTES
     )
 
+    /**
+     * Connection pool for the loopback proxy's own upstream fetches. Kept
+     * apart from the shared pool so idle proxy sockets do not push out the CDN
+     * connections the player reuses, and the other way round. Each pool still
+     * caps its own idle sockets, so the total stays bounded.
+     */
+    val proxyUpstreamPool: ConnectionPool = ConnectionPool(
+        IDLE_CONNECTIONS,
+        KEEP_ALIVE_MINUTES,
+        TimeUnit.MINUTES
+    )
+
     // OkHttp's default dispatcher allows 64 in-flight calls per host. A player
     // that also syncs addons, guides and artwork can queue far more than the
     // radio can carry, so the whole app shares a small ceiling instead. Eight

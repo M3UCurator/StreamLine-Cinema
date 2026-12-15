@@ -206,11 +206,12 @@ private enum class OsdPanel { AUDIO, SUBTITLES, OVERFLOW, TOOLS, TOGGLES, QUALIT
 
 private enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK }
 
-// Live edge policy for HLS. Media3's default target offset is three target
-// durations clamped to the window, which on a six-second window (2 s segments)
-// pins the playhead to the oldest edge with no slack. Three seconds puts it in
-// the middle of such a window, and the speed range lets the player walk back to
-// the target after a hitch instead of falling out of the window.
+// Live edge policy for HLS and DASH. Media3's default target offset is three
+// target durations (or three times the segment length) clamped to the window,
+// which on a six-second window (2 s segments) pins the playhead to the oldest
+// edge with no slack. Three seconds puts it in the middle of such a window, and
+// the speed range lets the player walk back to the target after a hitch instead
+// of falling out of the window.
 private val LIVE_ITEM_CONFIGURATION = MediaItem.LiveConfiguration.Builder()
     .setTargetOffsetMs(3_000)
     .setMinOffsetMs(2_000)
@@ -2042,10 +2043,13 @@ fun PlayerScreen(
             val builder = MediaItem.Builder().setUri(sourceUrl)
             val mime = resolvedKind?.media3Mime() ?: adaptiveMimeType(sourceUrl)
             mime?.let { builder.setMimeType(it) }
-            // Live HLS keeps an explicit target offset: Media3's default of
-            // three target durations lands on the oldest edge of a short-window
-            // channel, where the first hitch drops the playhead out of it.
-            if (isLive && mime == MimeTypes.APPLICATION_M3U8) {
+            // Live HLS and DASH keep an explicit target offset: Media3's default
+            // of three target durations lands on the oldest edge of a
+            // short-window channel, where the first hitch drops the playhead out
+            // of it.
+            val liveAdaptive = mime == MimeTypes.APPLICATION_M3U8 ||
+                mime == MimeTypes.APPLICATION_MPD
+            if (isLive && liveAdaptive) {
                 builder.setLiveConfiguration(LIVE_ITEM_CONFIGURATION)
             }
             val subtitleConfigs = buildList {
@@ -2212,9 +2216,11 @@ fun PlayerScreen(
     // loader keeps Media3 retrying for over a minute; this catches it in 15 s
     // while still ignoring user pauses, scrubs and audio-focus suppression.
     // Reloads re-key the effect so a fresh prepare gets its own window.
-    LaunchedEffect(playerOrNull, playbackUrl, reloadToken) {
+    LaunchedEffect(playerOrNull, playbackUrl, reloadToken, isLive) {
         val target = playerOrNull ?: return@LaunchedEffect
-        val watchdog = StallWatchdog()
+        // A live refill gets a shorter grace than a film: a stuck channel
+        // retries in about 30 s instead of waiting a full minute.
+        val watchdog = StallWatchdog(bufferingGraceMs = bufferingProgressGraceMs(isLive))
         val watched = target.asWatchdogPlayer()
         while (isActive) {
             if (target.playerError != null || nativeError != null) return@LaunchedEffect

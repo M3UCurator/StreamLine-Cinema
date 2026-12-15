@@ -50,10 +50,13 @@ object NativeStreamProxy {
     private const val MAX_REWRITTEN_PLAYLIST_BYTES = 6 * 1024 * 1024
     private const val MAX_STREAMS = 96
     // Kept-alive sockets sit idle in a worker until KEEP_ALIVE_SECONDS, so the
-    // pool needs headroom for the player's pooled connections plus in-flight
-    // loads; six was sized for one-request-per-socket.
-    private const val MAX_WORKERS = 12
-    private const val KEEP_ALIVE_SECONDS = 10
+    // pool needs headroom for idle sockets plus in-flight loads. Idle loopback
+    // sockets close after 4 s: a live playlist refresh is about once a second,
+    // so reuse still happens, and the idle sockets free their workers quickly.
+    // A loopback reconnect is cheap. Twenty-four workers leave room for idle
+    // sockets and active segment loads at the same time.
+    private const val MAX_WORKERS = 24
+    private const val KEEP_ALIVE_SECONDS = 4
     private const val UPSTREAM_FAILURE_LIMIT = 3
     private const val PLAYLIST_PREFIX_BYTES = 10
     // Playlists are a few KB and live channels re-fetch them about once a
@@ -257,11 +260,14 @@ object NativeStreamProxy {
     /**
      * The player's streaming client bounds reads at 45 s, which is right for a
      * progressive film but too generous here: a stalled CDN segment would pin
-     * one of the six proxy workers for most of a minute, and six stalls wedge
+     * one proxy worker for most of a minute, and enough stalls would wedge
      * every later request. HLS segments are small, so the proxy derives a client
      * with a 20 s socket read timeout.
      */
     private val upstreamClient = Http.streamingClient.newBuilder()
+        // Own pool: proxy upstream sockets must not use the idle slots the
+        // player keeps for its own CDN and loopback connections.
+        .connectionPool(Http.proxyUpstreamPool)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
@@ -272,6 +278,7 @@ object NativeStreamProxy {
      * playlist is a few KB, so 10 s is already conclusive.
      */
     private val playlistClient = Http.streamingClient.newBuilder()
+        .connectionPool(Http.proxyUpstreamPool)
         .readTimeout(PLAYLIST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 

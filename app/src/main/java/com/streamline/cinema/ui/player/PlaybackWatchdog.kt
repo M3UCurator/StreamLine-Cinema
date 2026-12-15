@@ -27,6 +27,15 @@ internal const val PLAYBACK_MIN_PROGRESS_MS = 250L
 // progress for as long as a native tune itself is allowed to take; a loader
 // that never leaves BUFFERING still surfaces the panel after this window.
 internal const val BUFFERING_PROGRESS_GRACE_MS = 60_000L
+// A live channel has no playhead to keep, so a stuck refill should be retried
+// sooner than a film's. Thirty seconds still covers the proxy's 20 s segment
+// read plus one retry, so a fill that is about to complete is not cut short.
+internal const val LIVE_BUFFERING_PROGRESS_GRACE_MS = 30_000L
+
+/** The buffering grace for a stream: shorter for live, longer for a film. */
+internal fun bufferingProgressGraceMs(isLive: Boolean): Long =
+    if (isLive) LIVE_BUFFERING_PROGRESS_GRACE_MS else BUFFERING_PROGRESS_GRACE_MS
+
 // A stall is first retried in place, because most are the provider recycling a
 // session rather than a dead source. Live reconnects are cheap (no resume
 // point), a film spends fewer attempts because each one costs another window.

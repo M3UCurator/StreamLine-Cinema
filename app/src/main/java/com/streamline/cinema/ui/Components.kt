@@ -2019,10 +2019,18 @@ fun SkeletonPoster(
 fun SkeletonRail(title: String, modifier: Modifier = Modifier, cards: Int = 6) {
     Column(modifier.fillMaxWidth().padding(bottom = 26.dp)) {
         SectionHeader(title = title, subtitle = "Loading…")
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            repeat(cards) {
-                SkeletonPoster()
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(Cinema.Gold.copy(alpha = 0.6f))
+            )
+            Text("Loading…", color = Cinema.TextMuted, fontSize = 13.sp)
         }
     }
 }

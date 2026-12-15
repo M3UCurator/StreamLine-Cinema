@@ -1,3 +1,37 @@
+# StreamLine Cinema v12.137
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.
+
+## New in 12.137 — continuous streams that stay up
+
+Follow-up to 12.136 focused on live and long-running playback, so a channel stays on instead of stalling or dropping the picture.
+
+- **The loopback proxy no longer starves itself.** Proxy upstream fetches use their own connection pool (8 idle sockets), idle loopback sockets close after 4 s instead of 10, and the worker cap is 24 instead of 12. A zap or a burst of segments can no longer fill the pool with idle sockets.
+- **A stuck live channel retries in about 30 s.** The stall watchdog used a 60 s buffering grace for every stream. Live now uses 30 s; a film keeps 60 s.
+- **Live DASH keeps its playhead away from the oldest edge.** The 3 s live target offset, previously applied only to HLS, is now applied to live DASH too.
+- **A stalled live stream re-prepares in place.** The player keeps its instance and buffer and seeks to the live edge instead of stopping and paying the start gate again. The first live retry now waits 1 s instead of 2 s. VOD still stops and resumes at the saved playhead.
+- **The retry rules are pure and tested.** `stallRetryPlan` in [StallRetry.kt](app/src/main/java/com/streamline/cinema/ui/player/StallRetry.kt) returns in-place or stop-and-resume, with the 5 s VOD floor. Four unit tests cover both cases.
+
+## Verification
+
+The gate reads `com.streamline.cinema`, `versionCode 120137` and `versionName 12.137` from each APK and compares its certificate with the pin. The JVM unit suite runs in CI and includes the new stall-retry tests. The proxy pool, worker cap, watchdog grace and in-place recovery have not been run on a device here; they rest on code review and the unit tests.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.137.apk` (armeabi-v7a, for TV boxes) and `Cinema<ddMMyy>v12.137-allabis.apk` (all ABIs). Both are signed with the same Android debug certificate as every earlier release; their sizes and SHA-256 digests are recorded in the attached `.release-manifest.json`.
+
+Install the 32-bit build on Android TV boxes. Install the all-ABI build on emulators and 64-bit devices that cannot take the 32-bit package; the in-app updater picks the matching file automatically.
+
+To update, install the newer APK from Releases over the existing app, or use **Settings → About → DOWNLOAD & INSTALL**. Settings, library, profiles, playlists and watch progress are kept.
+
+## Requirements
+
+- Android 6.0 (API 23) or newer, landscape TV or touchscreen device
+- D-pad remote supported everywhere; no touchscreen required
+- A TMDB key/bearer token or proxy, or your own catalogs/addons/playlists — the app ships no content sources
+
+---
+
 # StreamLine Cinema v12.136
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.

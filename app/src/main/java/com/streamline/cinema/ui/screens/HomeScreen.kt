@@ -348,7 +348,7 @@ fun HomeScreen(
             }
             item(key = "continueRow", span = { GridItemSpan(maxLineSpan) }) {
                 val rowState = rememberScreenListState("home.continue.row")
-                val snap = rememberSnapFlingBehavior(lazyListState = rowState, snapAnimationSpec = tween(80))
+                val snap = rememberSnapFlingBehavior(lazyListState = rowState)
                 LazyRow(
                     state = rowState,
                     flingBehavior = snap,

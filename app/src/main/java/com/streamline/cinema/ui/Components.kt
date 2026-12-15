@@ -2019,6 +2019,8 @@ fun SkeletonPoster(
 fun SkeletonRail(title: String, modifier: Modifier = Modifier, cards: Int = 6) {
     Column(modifier.fillMaxWidth().padding(bottom = 26.dp)) {
         SectionHeader(title = title, subtitle = "Loading…")
+        val transition = rememberInfiniteTransition(label = "skeletonPulse")
+        val alpha = 0.6f
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2028,7 +2030,7 @@ fun SkeletonRail(title: String, modifier: Modifier = Modifier, cards: Int = 6) {
                 Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(Cinema.Gold.copy(alpha = 0.6f))
+                    .background(Cinema.Gold.copy(alpha = alpha))
             )
             Text("Loading…", color = Cinema.TextMuted, fontSize = 13.sp)
         }

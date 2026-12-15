@@ -1,3 +1,32 @@
+# StreamLine Cinema v12.138
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.
+
+## New in 12.138 — premium UI pass and settings cleanup
+
+Follow-up to 12.137 focused on the look and feel of the home, detail and settings screens, plus the continue-watching rail.
+
+- **Settings collapsed into 5 glass-card groups.** The 11 sections are now Playback, Library, Profiles & Parental, Network and About. Each group is a glass card with a heading and a gold accent bar. Existing section content was reused; nothing was removed.
+- **Detail episodes are virtualized.** The episode list is now a `LazyColumn` capped at 6 rows with hoisted scroll state. Focus requesters are keyed by (season, episode) so focus survives re-entry. The backdrop is lighter (0.35 opacity) and the poster is a fixed 260 dp.
+- **Home hero and rails polished.** The hero is a fixed 440 dp billboard above the grid. Rails keep a 16 dp peek of the next card and gain a trailing See-all tile. Title and subtitle sit in one row; metadata pills use secondary text on a raised panel; gold is reserved for resume and progress state.
+- **Top bar shows the current tab.** The brand subtitle now reads the active tab name. The profile avatar on the far right opens the profile gate.
+- **Loading and empty states.** Skeleton rails show a dot and a "Loading…" label. The library hint becomes a full-width hero-style block with a single primary button.
+- **Focus timings tuned.** Focus growth is 120 ms ease-out (no spring overshoot). Rail snap settle is 80 ms; the hero dash is 160 ms.
+
+## Verification
+
+The gate reads `com.streamline.cinema`, `versionCode 120138` and `versionName 12.138` from each APK and compares its certificate with the pin. The JVM unit suite runs in CI. No device or emulator was available; the UI changes rest on code review and the unit tests.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.138.apk` (armeabi-v7a, for TV boxes) and `Cinema<ddMMyy>v12.138-allabis.apk` (all ABIs). Both are signed with the same Android debug certificate as every earlier release; their sizes and SHA-256 digests are recorded in the attached `.release-manifest.json`.
+
+Install the 32-bit build on Android TV boxes. Install the all-ABI build on emulators and 64-bit devices that cannot take the 32-bit package; the in-app updater picks the matching file automatically.
+
+To update, install the newer APK from Releases over the existing app, or use **Settings → About → DOWNLOAD & INSTALL**. Settings, library, profiles, playlists and watch progress are kept.
+
+---
+
 # StreamLine Cinema v12.137
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.

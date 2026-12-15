@@ -1237,7 +1237,7 @@ fun PosterRow(
     if (items.isEmpty()) return
     val requesters = remember(items) { items.map { FocusRequester() } }
     val rowState = rememberScreenListState("posterRow.${focusSurface ?: title}")
-    val snap = rememberSnapFlingBehavior(lazyListState = rowState, snapAnimationSpec = tween(80))
+    val snap = rememberSnapFlingBehavior(lazyListState = rowState)
     Column(modifier = modifier.fillMaxWidth().padding(bottom = 26.dp)) {
         SectionHeader(title = title, subtitle = subtitle, actionLabel = actionLabel, onAction = onAction)
         LazyRow(

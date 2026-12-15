@@ -1,0 +1,42 @@
+package com.streamline.cinema.ui.player
+
+/** A paused position at or below this is not worth a resume seek on retry. */
+internal const val STALL_RESUME_MIN_MS = 5_000L
+
+/** How one stall retry treats the player. */
+internal enum class StallRetryMode {
+    /** Live: keep the player and its buffer, and re-prepare at the live edge. */
+    LIVE_EDGE_IN_PLACE,
+
+    /** VOD: stop, reload, then seek back to the saved playhead when there is one. */
+    STOP_AND_RESUME
+}
+
+/**
+ * What a stall retry does once its backoff elapses.
+ *
+ * [resumePositionMs] is the saved playhead for a VOD retry, or null when the
+ * position is too early to matter or the retry uses the live edge.
+ */
+internal data class StallRetryPlan(
+    val mode: StallRetryMode,
+    val resumePositionMs: Long?
+)
+
+/**
+ * The stall retry choice. A live channel has no playhead to keep, so the
+ * player is not stopped: it keeps its instance and buffer and re-prepares in
+ * place at the live edge. A film stops and reloads, and returns to the saved
+ * playhead only when that spot is more than [STALL_RESUME_MIN_MS] in.
+ *
+ * Pure, so both choices are tested without a device.
+ */
+internal fun stallRetryPlan(isLive: Boolean, positionMs: Long): StallRetryPlan =
+    if (isLive) {
+        StallRetryPlan(StallRetryMode.LIVE_EDGE_IN_PLACE, resumePositionMs = null)
+    } else {
+        StallRetryPlan(
+            StallRetryMode.STOP_AND_RESUME,
+            resumePositionMs = positionMs.takeIf { it > STALL_RESUME_MIN_MS }
+        )
+    }

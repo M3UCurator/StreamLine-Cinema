@@ -1152,6 +1152,13 @@ fun PlayerScreen(
     // Per source: a pending backoff for the old stream must not fire against
     // the one the viewer just tuned to.
     var retryPlanMs by remember(playbackUrl) { mutableStateOf<Long?>(null) }
+    // Live stall retries stay in place: the player keeps its instance and
+    // buffer, and jumps to the live edge after this backoff. Scoped to the
+    // source like retryPlanMs.
+    var liveStallRetryMs by remember(playbackUrl) { mutableStateOf<Long?>(null) }
+    // Bumped after an in-place live retry so the stall watchdog starts a fresh
+    // window on the recovered player.
+    var stallWatchToken by remember(playbackUrl) { mutableIntStateOf(0) }
     // Repeated transport failures at the proxy mean the upstream is gone; the
     // player is pushed out of its retry loop instead of waiting it out.
     val proxyTrips = remember(playbackUrl) { MutableSharedFlow<String>(extraBufferCapacity = 4) }
@@ -1190,18 +1197,38 @@ fun PlayerScreen(
         val target = playerOrNull
         if (target != null && reconnectAttempt < stallRetryLimit(isLive)) {
             reconnectAttempt += 1
-            pendingSeekMs = if (isLive) null else resumePosition().takeIf { it > 5_000 }
-            runCatching { target.stop() }
+            val waitMs = stallRetryDelayMs(reconnectAttempt, isLive)
+            val plan = stallRetryPlan(isLive, resumePosition())
             nativeError = null
             failoverNote = null
-            val waitMs = stallRetryDelayMs(reconnectAttempt)
-            Log.i(
-                "StreamLine:player",
-                "stall · re-preparing the same source in $waitMs ms " +
-                    "(attempt $reconnectAttempt/${stallRetryLimit(isLive)})"
-            )
-            reconnectNotice = "Playback stalled · reconnecting in ${waitMs / 1000}s"
-            retryPlanMs = waitMs
+            when (plan.mode) {
+                StallRetryMode.LIVE_EDGE_IN_PLACE -> {
+                    // The player is not stopped: its instance and buffer stay,
+                    // and after the backoff it re-prepares in place at the live
+                    // edge. Stopping would throw the buffer away and pay the
+                    // start gate again.
+                    Log.i(
+                        "StreamLine:player",
+                        "stall · re-preparing in place at the live edge in $waitMs ms " +
+                            "(attempt $reconnectAttempt/${stallRetryLimit(isLive)})"
+                    )
+                    reconnectNotice = "Playback stalled · reconnecting in ${waitMs / 1000}s"
+                    liveStallRetryMs = waitMs
+                }
+                StallRetryMode.STOP_AND_RESUME -> {
+                    // A film keeps its playhead: stop, then reload and seek
+                    // back to the saved spot.
+                    pendingSeekMs = plan.resumePositionMs
+                    runCatching { target.stop() }
+                    Log.i(
+                        "StreamLine:player",
+                        "stall · re-preparing the same source in $waitMs ms " +
+                            "(attempt $reconnectAttempt/${stallRetryLimit(isLive)})"
+                    )
+                    reconnectNotice = "Playback stalled · reconnecting in ${waitMs / 1000}s"
+                    retryPlanMs = waitMs
+                }
+            }
             return
         }
         if (reconnectAttempt > 0) {
@@ -1222,6 +1249,7 @@ fun PlayerScreen(
             failoverNote = null
             reconnectNotice = "Stalled on the direct route · switching to the proxy"
             retryPlanMs = null
+            liveStallRetryMs = null
             reloadToken++
             return
         }
@@ -1234,6 +1262,7 @@ fun PlayerScreen(
         failoverNote = null
         reconnectNotice = null
         retryPlanMs = null
+        liveStallRetryMs = null
         recordLiveFailure()
     }
 
@@ -1528,6 +1557,7 @@ fun PlayerScreen(
                     failoverNote = null
                     reconnectNotice = null
                     retryPlanMs = null
+                    liveStallRetryMs = null
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     // Roll into the next episode after a short, cancellable
@@ -1561,6 +1591,8 @@ fun PlayerScreen(
                 // Snapshot the playhead before the failure tears the player down;
                 // the failover source resumes from it.
                 notePlayhead(maxOf(lastKnownPositionMs, target.currentPosition))
+                // An error supersedes a pending stall retry.
+                liveStallRetryMs = null
                 // A playhead that slid out of the live window is not a fault,
                 // and Media3's documented remedy is a re-prepare: it rejoins at
                 // the edge without spending a provider session, a source slot,
@@ -1959,6 +1991,8 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(playerOrNull, playbackUrl, reloadToken) {
+        // Any fresh prepare supersedes a pending live stall retry.
+        liveStallRetryMs = null
         val target = playerOrNull ?: return@LaunchedEffect
         val media = current ?: return@LaunchedEffect
         val directUrl = playbackUrl ?: media.url
@@ -2216,7 +2250,7 @@ fun PlayerScreen(
     // loader keeps Media3 retrying for over a minute; this catches it in 15 s
     // while still ignoring user pauses, scrubs and audio-focus suppression.
     // Reloads re-key the effect so a fresh prepare gets its own window.
-    LaunchedEffect(playerOrNull, playbackUrl, reloadToken, isLive) {
+    LaunchedEffect(playerOrNull, playbackUrl, reloadToken, isLive, stallWatchToken) {
         val target = playerOrNull ?: return@LaunchedEffect
         // A live refill gets a shorter grace than a film: a stuck channel
         // retries in about 30 s instead of waiting a full minute.
@@ -2412,6 +2446,33 @@ fun PlayerScreen(
         reconnectNotice = null
         nativeError = null
         reloadToken++
+    }
+
+    // Live stall retry: wait out the backoff, then re-prepare in place at the
+    // live edge. No stop() and no setMediaItem, so the player instance, its
+    // decoder and the buffered media stay. The seek is what moves the playhead
+    // to the live target offset and starts a fresh load.
+    LaunchedEffect(liveStallRetryMs, playbackUrl, playerOrNull) {
+        val waitMs = liveStallRetryMs ?: return@LaunchedEffect
+        delay(waitMs)
+        liveStallRetryMs = null
+        reconnectNotice = null
+        nativeError = null
+        val target = playerOrNull ?: return@LaunchedEffect
+        runCatching {
+            target.prepare()
+            target.seekToDefaultPosition()
+            target.playWhenReady = true
+        }.onFailure {
+            nativeError = PlaybackFailure(
+                kind = FailureKind.UNKNOWN,
+                title = "Player error",
+                detail = it.message ?: "The stream could not be reopened.",
+                action = "Reload, or choose another source."
+            )
+        }
+        // Give the stall watchdog a fresh window on the recovered player.
+        stallWatchToken++
     }
 
     // Only a sustained session clears the backoff; a stream that plays for a

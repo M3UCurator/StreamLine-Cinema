@@ -232,9 +232,14 @@ internal fun providerRetryDelayMs(attempt: Int): Long = when (attempt) {
     else -> 120_000L
 }
 
-// A stalled player is stopped first, so its retry only has to serialize a new
-// request; transient errors keep a short backoff to let the provider recover.
-internal fun stallRetryDelayMs(attempt: Int): Long = minOf(2_000L * attempt, 8_000L)
+// A stalled player is usually stopped first, so its retry only has to serialize
+// a new request; transient errors keep a short backoff to let the provider
+// recover. A live retry re-prepares the same player at the live edge instead,
+// so it costs no start gate and can begin sooner. The stall watchdog already
+// waited its full window before this delay, so the provider has had time to
+// recover.
+internal fun stallRetryDelayMs(attempt: Int, isLive: Boolean = false): Long =
+    if (isLive) minOf(1_000L * attempt, 5_000L) else minOf(2_000L * attempt, 8_000L)
 
 internal fun transientReconnectDelayMs(attempt: Int, isLive: Boolean): Long =
     if (isLive) minOf(5_000L * attempt, 15_000L) else minOf(3_000L * attempt, 10_000L)

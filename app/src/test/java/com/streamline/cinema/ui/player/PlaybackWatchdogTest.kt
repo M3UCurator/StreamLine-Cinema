@@ -394,6 +394,13 @@ class PlaybackWatchdogTest {
         assertEquals(10_000L, transientReconnectDelayMs(9, isLive = false))
         assertEquals(2_000L, stallRetryDelayMs(1))
         assertEquals(8_000L, stallRetryDelayMs(100))
+        // A live in-place retry skips the stop and the start gate, so it waits
+        // less than a film's reload but still backs off as attempts grow.
+        assertEquals(1_000L, stallRetryDelayMs(1, isLive = true))
+        assertEquals(3_000L, stallRetryDelayMs(3, isLive = true))
+        assertEquals(5_000L, stallRetryDelayMs(100, isLive = true))
+        assertTrue(stallRetryDelayMs(1, isLive = true) < stallRetryDelayMs(1, isLive = false))
+        assertEquals(8_000L, stallRetryDelayMs(100, isLive = false))
     }
 
     @Test

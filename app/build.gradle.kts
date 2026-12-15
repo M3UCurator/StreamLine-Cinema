@@ -135,6 +135,13 @@ tasks.withType<Test>().configureEach {
     if (name.startsWith("test") && name.endsWith("UnitTest")) {
         filter { excludeTestsMatching("*LiveTest") }
     }
+    // CI passes -PtestWorkers=N: test classes run in N forked JVMs, so a slow
+    // network-bound class overlaps the rest of the suite instead of adding its
+    // full time. Every test that opens a socket uses port 0, so parallel forks
+    // do not collide. Local runs keep Gradle's default of one fork.
+    providers.gradleProperty("testWorkers").orNull?.toIntOrNull()?.let { workers ->
+        maxParallelForks = workers.coerceIn(1, 8)
+    }
 }
 
 val integrationTest by tasks.registering(Test::class) {

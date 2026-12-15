@@ -68,9 +68,9 @@ A new key cannot install over a debug-signed install: existing users must uninst
 
 ## Continuous integration
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push and pull request: the JVM unit suite (`:app:testDebugUnitTest`) in two parallel shards, and the Python tests in `.github/scripts/tests` (the release gate's 27 cases plus the tests for `release_check.py` and `test_shards.py`).
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push and pull request: the JVM unit suite (`:app:testDebugUnitTest`) and the Python tests in `.github/scripts/tests` (the release gate's 27 cases plus the tests for `release_check.py`).
 
-The shards come from [test_shards.py](.github/scripts/test_shards.py): it scans `app/src/test/java`, counts the `@Test` methods in each file and deals the 41 test classes (392 tests, 196 per shard) to the two shards by test count. A new test file joins a shard on its own. The release-gate job runs `--verify` so a test class that would fall outside every shard fails CI instead of silently not running.
+The single JVM job runs the test classes in several forked JVMs: CI passes `-PtestWorkers=$(nproc)`, which sets `maxParallelForks` on the `Test` tasks in `app/build.gradle.kts`. One compile step (~10 minutes of the job) feeds all forks, and a slow class overlaps the rest of the suite. Every test that opens a socket binds port 0, so the forks cannot collide. Two shard jobs were tried first and removed: running the compile twice pushed the slower shard to 20m19s against 18m49s for the one-job suite.
 
 ## Checking a published release
 
@@ -94,9 +94,8 @@ python3 -m unittest discover -s .github/scripts/tests -v
 | [.github/workflows/release.yml](.github/workflows/release.yml) | Plan → check `signing/debug.keystore` → install SDK → build both flavors → gate → publish |
 | [.github/workflows/ci.yml](.github/workflows/ci.yml) | Unit suite and gate self-test on every push and pull request |
 | [.github/scripts/release_gate.py](.github/scripts/release_gate.py) | `plan`, `keystore` and `check` |
-| [.github/scripts/tests](.github/scripts/tests) | Tests for the gate, the release check and the test shards (no SDK needed) |
+| [.github/scripts/tests](.github/scripts/tests) | Tests for the gate and the release check (no SDK needed) |
 | [.github/scripts/release_check.py](.github/scripts/release_check.py) | Prints tag, build, certificate and asset sizes of a published release from its manifest |
-| [.github/scripts/test_shards.py](.github/scripts/test_shards.py) | Assigns the JVM test classes to the two CI shards and checks full coverage |
 
 ## Release log
 

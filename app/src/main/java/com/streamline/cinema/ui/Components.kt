@@ -1,9 +1,5 @@
 package com.streamline.cinema.ui
 
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -2019,14 +2015,6 @@ fun SkeletonPoster(
 fun SkeletonRail(title: String, modifier: Modifier = Modifier, cards: Int = 6) {
     Column(modifier.fillMaxWidth().padding(bottom = 26.dp)) {
         SectionHeader(title = title, subtitle = "Loading…")
-        val transition = rememberInfiniteTransition(label = "skeletonPulse")
-        val alpha by transition.animateFloat(
-            initialValue = 0.3f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(900)
-            )
-        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2036,7 +2024,7 @@ fun SkeletonRail(title: String, modifier: Modifier = Modifier, cards: Int = 6) {
                 Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(Cinema.Gold.copy(alpha = alpha))
+                    .background(Cinema.Gold.copy(alpha = 0.6f))
             )
             Text("Loading…", color = Cinema.TextMuted, fontSize = 13.sp)
         }

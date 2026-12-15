@@ -3,13 +3,10 @@ package com.streamline.cinema.ui.screens
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -37,8 +34,10 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,11 +51,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -76,9 +73,7 @@ import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.ContinueCard
 import com.streamline.cinema.ui.EpisodeActionsDialog
 import com.streamline.cinema.ui.ErrorBanner
-import com.streamline.cinema.ui.FocusScale
 import com.streamline.cinema.ui.Glass
-import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.InfoBadge
 import com.streamline.cinema.ui.InfoPill
 import com.streamline.cinema.ui.LocalFocusMemory
@@ -97,6 +92,7 @@ import com.streamline.cinema.ui.countLabel
 import com.streamline.cinema.ui.formatRuntime
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private data class MediaTile(val media: MediaItem, val catalog: CatalogItem)
 
@@ -201,6 +197,7 @@ fun HomeScreen(
     // Only a forced signal (profile gate close, Kids Mode) resets to PLAY.
     val playFocus = entryFocus
     val hostView = LocalView.current
+    val scope = rememberCoroutineScope()
     var handledSignal by remember { mutableIntStateOf(focusSignal) }
     LaunchedEffect(heroPicks.firstOrNull()?.key, focusSignal, focusReady) {
         if (!focusReady) return@LaunchedEffect
@@ -291,47 +288,59 @@ fun HomeScreen(
                     )
                 )
         )
-        Column(Modifier.fillMaxSize()) {
-            Spacer(Modifier.height(CinemaDimens.TopBarHeight + 12.dp))
-            HeroCarousel(
-                picks = heroPicks,
-                index = heroIndex,
-                onIndexChange = { heroIndex = it },
-                logos = heroLogos,
-                hasTmdb = settings.hasTmdbAccess,
-                kidsMode = profile.isKids,
-                error = home.error,
-                playFocusRequester = playFocus,
-                progressFor = { progressByKey[it.key] },
-                onPlay = { featured ->
-                    val entry = progressByKey[featured.key]
-                        ?.takeIf { it.isResumable && it.season != null && it.episode != null }
-                    if (featured.isSeries && entry == null) {
-                        onOpenDetail(featured)
-                    } else {
-                        onPlay(featured, entry?.season, entry?.episode, entry?.episodeTitle)
-                    }
-                },
-                onDetails = onOpenDetail,
-                onSetup = { onNavigate(AppTab.SETTINGS) },
-                onProfiles = onOpenProfiles,
-                onImport = { onNavigate(AppTab.MOVIES) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Adaptive(posterStyle.gridCellWidth),
-                contentPadding = PaddingValues(
-                    start = 48.dp,
-                    top = 8.dp,
-                    end = 48.dp,
-                    bottom = 56.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-                modifier = Modifier.fillMaxSize().weight(1f)
-            ) {
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Adaptive(posterStyle.gridCellWidth),
+            contentPadding = PaddingValues(
+                start = 48.dp,
+                top = CinemaDimens.TopBarHeight + 30.dp,
+                end = 48.dp,
+                bottom = 56.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item(key = "hero", span = { GridItemSpan(maxLineSpan) }) {
+                HeroCarousel(
+                    picks = heroPicks,
+                    index = heroIndex,
+                    onIndexChange = { heroIndex = it },
+                    logos = heroLogos,
+                    hasTmdb = settings.hasTmdbAccess,
+                    kidsMode = profile.isKids,
+                    error = home.error,
+                    playFocusRequester = playFocus,
+                    onPlayFocused = {
+                        scope.launch {
+                            // Focusing a short button inside the tall hero scrolls
+                            // it to the viewport edge, clipping the title behind
+                            // the bar. Re-entering the hero should show it whole.
+                            withFrameNanos { }
+                            gridState.scrollToItem(0)
+                        }
+                    },
+                    progressFor = { progressByKey[it.key] },
+                    onPlay = { featured ->
+                        // Continue where the viewer left this title instead of
+                        // restarting every series at S1E1. A series with no
+                        // resume point has no correct episode yet, so PLAY opens
+                        // its detail page rather than guessing one.
+                        val entry = progressByKey[featured.key]
+                            ?.takeIf { it.isResumable && it.season != null && it.episode != null }
+                        if (featured.isSeries && entry == null) {
+                            onOpenDetail(featured)
+                        } else {
+                            onPlay(featured, entry?.season, entry?.episode, entry?.episodeTitle)
+                        }
+                    },
+                    onDetails = onOpenDetail,
+                    onSetup = { onNavigate(AppTab.SETTINGS) },
+                    onProfiles = onOpenProfiles,
+                    // Playroom and Import are hidden routes; Movies / TV Shows own their entry points.
+                    onImport = { onNavigate(AppTab.MOVIES) }
+                )
+            }
 
         if (home.error != null && settings.hasTmdbAccess && library.isNotEmpty()) {
             item(key = "homeError", span = { GridItemSpan(maxLineSpan) }) {
@@ -352,7 +361,7 @@ fun HomeScreen(
                 LazyRow(
                     state = rowState,
                     flingBehavior = snap,
-                    contentPadding = PaddingValues(start = 6.dp, end = LocalPosterStyle.current.continueWidth - 16.dp, top = 4.dp, bottom = 4.dp),
+                    contentPadding = PaddingValues(start = 6.dp, end = 56.dp, top = 4.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     items(continueWatching, key = { it.first.groupKey }) { (entry, item) ->
@@ -369,53 +378,6 @@ fun HomeScreen(
                             focusSurface = "home.continue"
                         )
                     }
-                    item(key = "continueSeeAll") {
-                        val style = LocalPosterStyle.current
-                        val titleBlock = with(LocalDensity.current) { (style.titleLineHeight * 2).toDp() }
-                        val metaBlock = with(LocalDensity.current) { (style.metaSize * 1.3f).toDp() }
-                        var seeAllFocused by remember { mutableStateOf(false) }
-                        val sounds = LocalUiSounds.current
-                        Column(
-                            modifier = Modifier.width(style.continueWidth)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(16f / 9f)
-                                    .glassSurface(
-                                        shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                                        focused = seeAllFocused,
-                                        base = Glass.Control,
-                                        scale = FocusScale.CARD,
-                                        sheen = 0.6f
-                                    )
-                                    .focusable()
-                                    .onFocusChanged {
-                                        seeAllFocused = it.isFocused
-                                        if (it.isFocused) sounds.focus()
-                                    }
-                                    .clickable {
-                                        sounds.select()
-                                        onNavigate(AppTab.MOVIES)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("→", color = Cinema.Gold, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Spacer(Modifier.height(9.dp))
-                            Text(
-                                text = "See all",
-                                color = Cinema.TextSecondary,
-                                fontSize = style.titleSize,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                lineHeight = style.titleLineHeight,
-                                modifier = Modifier.height(titleBlock)
-                            )
-                            Spacer(Modifier.height(3.dp + metaBlock))
-                        }
-                    }
                 }
             }
         }
@@ -428,7 +390,6 @@ fun HomeScreen(
                     items = home.top10,
                     onItemClick = onOpenDetail,
                     ranked = true,
-                    onAction = { onNavigate(AppTab.MOVIES) },
                     focusSurface = "home.top10"
                 )
             }
@@ -441,7 +402,6 @@ fun HomeScreen(
                     subtitle = "Picked for this profile",
                     items = home.because,
                     onItemClick = onOpenDetail,
-                    onAction = { onNavigate(AppTab.MOVIES) },
                     focusSurface = "home.because"
                 )
             }
@@ -454,7 +414,6 @@ fun HomeScreen(
                     subtitle = "Fresh in your catalog",
                     items = home.newReleases,
                     onItemClick = onOpenDetail,
-                    onAction = { onNavigate(AppTab.MOVIES) },
                     focusSurface = "home.new"
                 )
             }
@@ -467,7 +426,6 @@ fun HomeScreen(
                     subtitle = "From your library",
                     items = rail.items,
                     onItemClick = onOpenDetail,
-                    onAction = { onNavigate(AppTab.MOVIES) },
                     focusSurface = "home.genre-${rail.name}"
                 )
             }
@@ -511,7 +469,6 @@ fun HomeScreen(
                     items = favoriteItems,
                     onItemClick = onOpenDetail,
                     modifier = Modifier.padding(top = 8.dp),
-                    onAction = { onNavigate(AppTab.FAVORITES) },
                     focusSurface = "home.fav"
                 )
             }
@@ -523,7 +480,6 @@ fun HomeScreen(
                     title = "Popular Movies",
                     items = home.popularMovies,
                     onItemClick = onOpenDetail,
-                    onAction = { onNavigate(AppTab.MOVIES) },
                     focusSurface = "home.popularMovies"
                 )
             }
@@ -534,7 +490,6 @@ fun HomeScreen(
                     title = "Popular TV Shows",
                     items = home.popularShows,
                     onItemClick = onOpenDetail,
-                    onAction = { onNavigate(AppTab.SHOWS) },
                     focusSurface = "home.popularShows"
                 )
             }
@@ -549,8 +504,6 @@ fun HomeScreen(
             )
         }
         }
-
-        } // Column
 
         continueMenu?.let { (entry, item) ->
             val episodeKicker = buildString {
@@ -635,6 +588,7 @@ private fun HeroCarousel(
     kidsMode: Boolean,
     error: String?,
     playFocusRequester: FocusRequester,
+    onPlayFocused: () -> Unit,
     progressFor: (CatalogItem) -> WatchProgress?,
     onPlay: (CatalogItem) -> Unit,
     onDetails: (CatalogItem) -> Unit,
@@ -656,7 +610,7 @@ private fun HeroCarousel(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(440.dp)
+            .height(400.dp)
             // Touch devices can swipe the hero; the pagination dashes are the remote path.
             .pointerInput(picks.size) {
                 detectHorizontalDragGestures(
@@ -728,16 +682,16 @@ private fun HeroCarousel(
                                 Glass.AccentWash
                             )
                         } else {
-                            runtime?.let { InfoPill("$it / ep", Cinema.TextSecondary, Cinema.PanelRaised) }
+                            runtime?.let { InfoPill("$it / ep", Cinema.TextSecondary) }
                         }
                     } else {
-                        runtime?.let { InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised) }
+                        runtime?.let { InfoPill(it, Cinema.TextSecondary) }
                     }
                     featured.yearLabel.takeIf { it.isNotBlank() }?.let {
-                        InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
+                        InfoPill(it, Cinema.TextSecondary)
                     }
                     featured.genres.firstOrNull()?.let {
-                        InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
+                        InfoPill(it, Cinema.TextSecondary)
                     }
                 }
                 Spacer(Modifier.height(11.dp))
@@ -759,7 +713,9 @@ private fun HeroCarousel(
                         onClick = { onPlay(featured) },
                         style = TvButtonStyle.PRIMARY,
                         focusRequester = playFocusRequester,
-                        modifier = Modifier
+                        modifier = Modifier.onFocusChanged { state ->
+                            if (state.isFocused) onPlayFocused()
+                        }
                     )
                     TvButton(
                         label = "DETAILS",
@@ -815,7 +771,7 @@ private fun HeroCarousel(
                     val active = pickIndex == index
                     val dashWidth by animateDpAsState(
                         targetValue = if (active) 26.dp else 8.dp,
-                        animationSpec = tween(160),
+                        animationSpec = tween(260),
                         label = "heroDash"
                     )
                     Box(
@@ -876,7 +832,7 @@ private fun KidsLibraryHint(onOpenProfiles: () -> Unit) {
 
 @Composable
 private fun LibraryHint(onImport: () -> Unit) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .glassSurface(
@@ -884,31 +840,33 @@ private fun LibraryHint(onImport: () -> Unit) {
                 base = Glass.Sheet,
                 sheen = 0.8f
             )
-            .padding(horizontal = 22.dp, vertical = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier
                 .glassSurface(shape = CircleShape, base = Glass.Control)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            Text("↧", color = Cinema.Gold, fontSize = 20.sp)
+            Text("↧", color = Cinema.Gold, fontSize = 18.sp)
         }
-        Text(
-            "Build your Cinema Hall",
-            color = Cinema.TextPrimary,
-            style = CinemaType.SectionTitle
-        )
-        Text(
-            "Import a TMDB list or an MDBList collection to start collecting.",
-            color = Cinema.TextMuted,
-            style = CinemaType.BodySmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 520.dp)
-        )
-        Spacer(Modifier.height(4.dp))
-        TvButton("IMPORT TITLES", onImport, style = TvButtonStyle.PRIMARY)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Build your Cinema Hall",
+                color = Cinema.TextPrimary,
+                style = CinemaType.SectionTitle
+            )
+            Text(
+                "Import a TMDB list or an MDBList collection to start collecting.",
+                color = Cinema.TextMuted,
+                style = CinemaType.BodySmall
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TvButton("IMPORT TITLES", onImport, style = TvButtonStyle.SECONDARY, compact = true)
+        }
     }
 }
 

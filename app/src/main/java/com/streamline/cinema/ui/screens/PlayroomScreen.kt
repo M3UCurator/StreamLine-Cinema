@@ -611,13 +611,13 @@ private fun PlayroomModal(
                                 InfoPill(it, Cinema.TextPrimary, Cinema.PanelRaised)
                             }
                             detail.yearLabel.takeIf { it.isNotBlank() }?.let {
-                                InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
+                                InfoPill(it, Cinema.TextSecondary)
                             }
                             if (detail.isSeries) {
-                                InfoPill("SERIES", Cinema.TextSecondary, Cinema.PanelRaised)
+                                InfoPill("SERIES", Cinema.Gold, Cinema.PanelRaised)
                             } else {
                                 formatRuntime(detail.runtimeMinutes)?.let {
-                                    InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
+                                    InfoPill(it, Cinema.TextSecondary)
                                 }
                             }
                         }

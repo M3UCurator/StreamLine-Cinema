@@ -28,6 +28,7 @@ internal class MpvEnginePlayer(
     isLive: Boolean,
     cacheSeconds: Int,
     private val budget: ByteBudget?,
+    private val hlsBitrate: String?,
     private val amlogicFix: Boolean
 ) : NativeEnginePlayer(context.applicationContext, isLive) {
 
@@ -69,14 +70,24 @@ internal class MpvEnginePlayer(
                             engineStopped()
                         }
                         eofReached() -> engineEnded()
-                        loaded -> engineFailed("MPV could not play this stream.")
+                        // Any other END_FILE is a failure, including an open
+                        // error before FILE_LOADED. Report it now instead of
+                        // leaving the player buffering for the tune watchdog.
+                        else -> engineFailed("MPV could not play this stream.")
                     }
                 }
             }
         }
 
         override fun eventProperty(name: String) {
-            if (name == "track-list") refreshTracks()
+            when (name) {
+                "track-list" -> refreshTracks()
+                "paused-for-cache" -> if (loaded) {
+                    val paused = runCatching { mpv.getPropertyBoolean("paused-for-cache") }
+                        .getOrNull() == true
+                    engineBuffering(paused)
+                }
+            }
         }
 
         override fun eventProperty(name: String, value: Long) = Unit
@@ -100,30 +111,27 @@ internal class MpvEnginePlayer(
         // Follows Settings → Video buffer size; before the tier existed mpv
         // always held 10 s, which is what BALANCED still maps to.
         mpv.setOptionString("cache-secs", cacheSeconds.toString())
+        if (hlsBitrate != null) {
+            mpv.setOptionString("hls-bitrate", hlsBitrate)
+        }
         android.util.Log.i(
             "StreamLine:engine",
-            "mpv cache-secs=$cacheSeconds amlogic=$amlogicFix hwdec=" +
+            "mpv cache-secs=$cacheSeconds hls-bitrate=${hlsBitrate ?: "max"} " +
+                "amlogic=$amlogicFix hwdec=" +
                 (if (amlogicFix) "mediacodec" else "auto-safe")
         )
-        // Cap the demuxer queues: mpv's defaults can hold hundreds of MB on a
-        // long live stream, which is more than a low-RAM box has to spare. A
-        // resolved byte budget is the same allocation Media3's loader receives,
-        // and live keeps no rewind tail at all.
-        val maxBytes = budget?.effectiveBytes
-        if (maxBytes != null) {
-            val backBytes = if (isLive) 0L else maxBytes / 4
-            mpv.setOptionString("demuxer-max-bytes", maxBytes.toString())
-            mpv.setOptionString("demuxer-max-back-bytes", backBytes.toString())
-            android.util.Log.i(
-                "StreamLine:engine",
-                "mpv demuxer bytes=$maxBytes back=$backBytes (${describeByteBudget(budget)})"
-            )
-        } else {
-            mpv.setOptionString("demuxer-max-bytes", "32MiB")
-            // Live has no rewind to serve, so nothing behind the playhead is
-            // worth keeping even on the default queue.
-            mpv.setOptionString("demuxer-max-back-bytes", if (isLive) "0" else "8MiB")
-        }
+        // Size the demuxer byte cap from cache-secs so the configured time
+        // window can actually fill. A resolved byte budget still caps it for
+        // low-RAM boxes, and live keeps no rewind tail at all.
+        val maxBytes = mpvDemuxerBytes(cacheSeconds, budget)
+        val backBytes = if (isLive) 0L else maxBytes / 4
+        mpv.setOptionString("demuxer-max-bytes", maxBytes.toString())
+        mpv.setOptionString("demuxer-max-back-bytes", backBytes.toString())
+        android.util.Log.i(
+            "StreamLine:engine",
+            "mpv demuxer bytes=$maxBytes back=$backBytes (" +
+                (budget?.let(::describeByteBudget) ?: "cache window $cacheSeconds s") + ")"
+        )
         // FFmpeg probes every variant of a master playlist before the first
         // frame. The 5 MB / 5 s defaults make that probe read large chunks of
         // each rendition through the loopback proxy (nearly a minute on slow
@@ -139,6 +147,9 @@ internal class MpvEnginePlayer(
         // Position and duration are polled from the OSD tick; observing them
         // here only bought a no-op JNI callback several times a second.
         mpv.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
+        // Report cache refills as BUFFERING like VLC and Media3 do, so the
+        // live stall watchdog applies its 30 s buffering grace to mpv too.
+        mpv.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_NONE)
     }
 
     private fun headerFields(userAgent: String, headers: Map<String, String>): String? {

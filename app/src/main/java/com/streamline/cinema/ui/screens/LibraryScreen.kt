@@ -33,6 +33,7 @@ import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.SortMode
 import com.streamline.cinema.data.sortedFor
+import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Chip
@@ -113,14 +114,14 @@ fun LibraryScreen(
                             label = if (managing) "DONE" else "REMOVE TITLES",
                             style = if (managing) TvButtonStyle.PRIMARY else TvButtonStyle.DANGER,
                             compact = true,
-                            glyph = if (managing) "✓" else "✕",
+                            icon = if (managing) AppIcon.CHECK else AppIcon.CLOSE,
                             onClick = { managing = !managing }
                         )
                     }
                     // Kids have no Playroom or Import route: the parent curates
                     // their library, so there is nothing for them to add here.
                     if (!profile.isKids) {
-                        TvButton("IMPORT", onImport, style = TvButtonStyle.SECONDARY, compact = true, glyph = "↧")
+                        TvButton("IMPORT", onImport, style = TvButtonStyle.SECONDARY, compact = true, icon = AppIcon.DOWNLOAD)
                     }
                 }
             }

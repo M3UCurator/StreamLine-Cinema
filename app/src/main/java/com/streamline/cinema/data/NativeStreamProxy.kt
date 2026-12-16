@@ -55,8 +55,8 @@ object NativeStreamProxy {
     // so reuse still happens, and the idle sockets free their workers quickly.
     // A loopback reconnect is cheap. Twenty-four workers leave room for idle
     // sockets and active segment loads at the same time.
-    private const val MAX_WORKERS = 24
-    private const val KEEP_ALIVE_SECONDS = 4
+    internal const val MAX_WORKERS = 24
+    internal const val KEEP_ALIVE_SECONDS = 4
     private const val UPSTREAM_FAILURE_LIMIT = 3
     private const val PLAYLIST_PREFIX_BYTES = 10
     // Playlists are a few KB and live channels re-fetch them about once a
@@ -281,6 +281,12 @@ object NativeStreamProxy {
         .connectionPool(Http.proxyUpstreamPool)
         .readTimeout(PLAYLIST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
+
+    /** Confirms the proxy clients use their own upstream pool, not the player pool. */
+    @VisibleForTesting
+    internal fun usesDedicatedUpstreamPool(): Boolean =
+        upstreamClient.connectionPool === Http.proxyUpstreamPool &&
+            playlistClient.connectionPool === Http.proxyUpstreamPool
 
     /**
      * Registers [url] and returns the loopback URL Media3 should open, or

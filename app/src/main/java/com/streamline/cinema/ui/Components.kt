@@ -1,5 +1,10 @@
 package com.streamline.cinema.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -133,6 +138,7 @@ fun TvButton(
     modifier: Modifier = Modifier,
     style: TvButtonStyle = TvButtonStyle.SECONDARY,
     enabled: Boolean = true,
+    icon: AppIcon? = null,
     glyph: String? = null,
     compact: Boolean = false,
     dense: Boolean = false,
@@ -179,7 +185,15 @@ fun TvButton(
                 horizontal = when { compact -> 12.dp; dense -> 14.dp; else -> 22.dp }
             ),
             content = {
-                if (glyph != null) {
+                // Vector icon first; the old text glyph stays as the fallback for
+                // any caller that has no icon assigned yet.
+                if (icon != null) {
+                    AppIconGlyph(
+                        icon = icon,
+                        tint = contentColor,
+                        size = if (compact) 13.dp else 16.dp
+                    )
+                } else if (glyph != null) {
                     Text(
                         text = glyph,
                         color = contentColor,
@@ -697,19 +711,17 @@ fun PosterCard(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = if (favorite) "★" else "☆",
-                        color = if (favorite) Cinema.Ink else Cinema.Gold,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                    AppIconGlyph(
+                        icon = if (favorite) AppIcon.STAR else AppIcon.STAR_OUTLINE,
+                        tint = if (favorite) Cinema.Ink else Cinema.Gold,
+                        size = 15.dp
                     )
                 }
             } else if (favorite) {
-                Text(
-                    text = "★",
-                    color = Cinema.Ink,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
+                AppIconGlyph(
+                    icon = AppIcon.STAR,
+                    tint = Cinema.Ink,
+                    size = 12.dp,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
@@ -739,7 +751,8 @@ fun PosterCard(
             }
             if (rank == null) item.rating?.let { rating ->
                 InfoPill(
-                    text = "★ %.1f".format(rating),
+                    text = "%.1f".format(rating),
+                    icon = AppIcon.STAR,
                     color = Cinema.Gold,
                     background = Color.Black.copy(alpha = 0.55f),
                     modifier = Modifier
@@ -748,11 +761,10 @@ fun PosterCard(
                 )
             }
             if (onRemove != null) {
-                Text(
-                    text = "✕",
-                    color = Cinema.TextPrimary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
+                AppIconGlyph(
+                    icon = AppIcon.CLOSE,
+                    tint = Cinema.TextPrimary,
+                    size = 11.dp,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
@@ -990,18 +1002,17 @@ fun ContinueCard(
                         }
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
-                    Text(
-                        text = "✕",
-                        color = if (removeFocused) Cinema.Ink else Cinema.TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                    AppIconGlyph(
+                        icon = AppIcon.CLOSE,
+                        tint = if (removeFocused) Cinema.Ink else Cinema.TextPrimary,
+                        size = 12.dp
                     )
                 }
             }
-            Text(
-                text = "▶",
-                color = Cinema.Gold,
-                fontSize = 20.sp,
+            AppIconGlyph(
+                icon = AppIcon.PLAY,
+                tint = Cinema.Gold,
+                size = 18.dp,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .clip(CircleShape)
@@ -1129,7 +1140,7 @@ fun EpisodeActionsDialog(
             Spacer(Modifier.height(18.dp))
             TvButton(
                 label = if (watched) "MARK AS UNWATCHED" else "MARK AS WATCHED",
-                glyph = if (watched) "✕" else "✓",
+                icon = if (watched) AppIcon.CLOSE else AppIcon.CHECK,
                 modifier = Modifier.fillMaxWidth(),
                 focusRequester = firstAction,
                 onClick = onMarkWatched
@@ -1137,14 +1148,14 @@ fun EpisodeActionsDialog(
             Spacer(Modifier.height(10.dp))
             TvButton(
                 label = "MARK AS WATCHED UNTIL HERE",
-                glyph = "⏮",
+                icon = AppIcon.CHECK,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onMarkWatchedUntilHere
             )
             Spacer(Modifier.height(10.dp))
             TvButton(
                 label = "REMOVE FROM CONTINUE WATCHING",
-                glyph = "✕",
+                icon = AppIcon.CLOSE,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = canRemoveFromContinue,
                 onClick = onRemoveFromContinue
@@ -1245,8 +1256,9 @@ fun PosterRow(
                 start = 6.dp,
                 // Leave exactly 16 dp of the next card visible as a peek.
                 end = LocalPosterStyle.current.cardWidth - 16.dp,
-                top = 4.dp,
-                bottom = 4.dp
+                // Room for the focused card's 5% growth so the ring is not clipped.
+                top = 10.dp,
+                bottom = 10.dp
             )
         ) {
             itemsIndexed(items, key = { _, item -> item.key + item.source }) { index, item ->
@@ -1304,11 +1316,10 @@ fun PosterRow(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "→",
-                                color = Cinema.Gold,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Bold
+                            AppIconGlyph(
+                                icon = AppIcon.ARROW_RIGHT,
+                                tint = Cinema.Gold,
+                                size = 34.dp
                             )
                         }
                         Spacer(Modifier.height(9.dp))
@@ -1547,26 +1558,45 @@ fun InfoPill(
     color: Color = Cinema.TextSecondary,
     background: Color = Cinema.PanelRaised,
     modifier: Modifier = Modifier,
-    solid: Boolean = false
+    solid: Boolean = false,
+    icon: AppIcon? = null
 ) {
     // Opaque palette colours are eased into the glass opacity band so pills read
     // as layered material instead of painted chips. Solid status pills opt out:
     // their Ink-on-colour pairing only holds at full strength.
     val fill = if (solid || background.alpha < 1f) background else background.copy(alpha = 0.62f)
-    Text(
-        text = text,
-        color = color,
-        style = CinemaType.Pill,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier
-            .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.PillRadius),
-                base = fill,
-                sheen = 0.5f
+    val pillModifier = modifier
+        .glassSurface(
+            shape = RoundedCornerShape(CinemaDimens.PillRadius),
+            base = fill,
+            sheen = 0.5f
+        )
+        .padding(horizontal = 9.dp, vertical = 4.dp)
+    if (icon != null) {
+        Row(
+            modifier = pillModifier,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppIconGlyph(icon = icon, tint = color, size = 11.dp)
+            Text(
+                text = text,
+                color = color,
+                style = CinemaType.Pill,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            .padding(horizontal = 9.dp, vertical = 4.dp)
-    )
+        }
+    } else {
+        Text(
+            text = text,
+            color = color,
+            style = CinemaType.Pill,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = pillModifier
+        )
+    }
 }
 
 /** Two-tone pill: an accent key plus a bright value, e.g. `TMDB 8.1`. */
@@ -1796,7 +1826,7 @@ fun TopTabBar(
                     label = "SEARCH",
                     onClick = onSearchClick,
                     style = TvButtonStyle.GHOST,
-                    glyph = "⌕",
+                    icon = AppIcon.SEARCH,
                     compact = true,
                     focusRequester = searchFocus,
                     modifier = Modifier.focusProperties {
@@ -2015,6 +2045,16 @@ fun SkeletonPoster(
 fun SkeletonRail(title: String, modifier: Modifier = Modifier, cards: Int = 6) {
     Column(modifier.fillMaxWidth().padding(bottom = 26.dp)) {
         SectionHeader(title = title, subtitle = "Loading…")
+        val transition = rememberInfiniteTransition(label = "skeletonPulse")
+        val alpha by transition.animateFloat(
+            initialValue = 0.3f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "skeletonDotAlpha"
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2024,7 +2064,7 @@ fun SkeletonRail(title: String, modifier: Modifier = Modifier, cards: Int = 6) {
                 Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(Cinema.Gold.copy(alpha = 0.6f))
+                    .background(Cinema.Gold.copy(alpha = alpha))
             )
             Text("Loading…", color = Cinema.TextMuted, fontSize = 13.sp)
         }

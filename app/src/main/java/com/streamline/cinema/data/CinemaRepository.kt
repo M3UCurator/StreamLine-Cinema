@@ -238,12 +238,17 @@ class CinemaRepository(
         genres: Set<String>,
         adult: Boolean,
         sort: GenreSort
-    ): List<CatalogItem> = tmdbApi.discoverBrowse(filter, genres, adult, sort)
+    ): List<CatalogItem> =
+        tmdb.keepAvailable(tmdbApi.discoverBrowse(filter, genres, adult, sort))
 
     suspend fun keywordTitles(query: String, filter: MediaType?, adult: Boolean): List<CatalogItem> =
-        tmdbApi.keywordTitles(query, filter, adult)
+        tmdb.keepAvailable(tmdbApi.keywordTitles(query, filter, adult))
 
-    suspend fun discover(presetCategory: String): List<CatalogItem> = tmdb.preset(presetCategory)
+    suspend fun discover(presetCategory: String): List<CatalogItem> =
+        rankByLanguage(
+            tmdb.preset(presetCategory),
+            settingsStore.settings.value.effectiveRankingLanguage()
+        )
 
     suspend fun topMovies(): List<CatalogItem> = tmdb.discover("movie/popular", MediaType.MOVIE)
 

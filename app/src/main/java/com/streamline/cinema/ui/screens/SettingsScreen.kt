@@ -94,6 +94,8 @@ import com.streamline.cinema.data.StreamBadgeCatalog
 import com.streamline.cinema.data.StremioAddons
 import com.streamline.cinema.data.SyncCadence
 import com.streamline.cinema.data.SyncTarget
+import com.streamline.cinema.ui.AppIcon
+import com.streamline.cinema.ui.AppIconGlyph
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
@@ -574,7 +576,8 @@ fun SettingsScreen(
                             description = if (settings.qualityLimit == QualityLimit.OFF) {
                                 "Every source plays, including 4K and 8K"
                             } else {
-                                "Plays ${settings.qualityLimit.label} and below; sources above are skipped"
+                                "Plays ${settings.qualityLimit.label} and below; sources above are skipped. " +
+                                    "Built-in and VLC also cap the stream height; MPV caps HLS bitrate as an approximate height limit"
                             },
                             selected = settings.qualityLimit,
                             options = QualityLimit.entries,
@@ -666,18 +669,21 @@ fun SettingsScreen(
                             label = "Fast-start buffering",
                             checked = settings.lowLatency,
                             onChange = { vm.saveSettings { s -> s.copy(lowLatency = it) } },
-                            description = "Live channels start 1.5 s in and re-buffer at 3 s; " +
-                                "HLS/DASH VOD keeps the 3.5 s / 8 s file gates · no LL-HLS/LL-DASH part loading"
+                            description = "Built-in live channels start 1.5 s in and re-buffer at 3 s; " +
+                                "HLS/DASH VOD keeps the 3.5 s / 8 s file gates · no LL-HLS/LL-DASH part loading · " +
+                                "VLC and MPV use their own live cache"
                         )
                         SettingsToggleRow(
                             label = "Adaptive bitrate (ABR)",
                             checked = settings.abrEnabled,
                             onChange = { vm.saveSettings { s -> s.copy(abrEnabled = it) } },
-                            description = "ExoPlayer steps renditions down as bandwidth shifts"
+                            description = "Built-in and VLC step renditions down as bandwidth shifts. " +
+                                "MPV picks one rendition and does not use ABR"
                         )
                         SettingsSelectRow(
                             title = "Bandwidth cap",
-                            description = settings.bandwidthCap.detail,
+                            description = settings.bandwidthCap.detail +
+                                " Applies to the built-in player and MPV HLS streams; VLC and MPV DASH streams do not use this cap.",
                             selected = settings.bandwidthCap,
                             options = BandwidthCap.entries,
                             optionLabel = { it.display },
@@ -717,9 +723,19 @@ fun SettingsScreen(
                             )
                         }
                         SettingsInfoRow(
-                            title = "VLC / MPV cache",
+                            title = "VLC / MPV cache (MP4 / MKV)",
                             value = describeNativeCache(progressiveProfile)
                         )
+                        SettingsInfoRow(
+                            title = "VLC / MPV cache (HLS / DASH)",
+                            value = describeNativeCache(adaptiveProfile)
+                        )
+                        if (describeNativeCache(adaptiveLiveProfile) != describeNativeCache(adaptiveProfile)) {
+                            SettingsInfoRow(
+                                title = "VLC / MPV cache (live)",
+                                value = describeNativeCache(adaptiveLiveProfile)
+                            )
+                        }
                         SettingsInfoRow(
                             title = "Buffer memory budget",
                             value = describeMemoryBudget(progressiveProfile)
@@ -748,7 +764,7 @@ fun SettingsScreen(
                         ) {
                             TvButton(
                                 label = "CLEAR CACHE NOW",
-                                glyph = "✕",
+                                icon = AppIcon.CLOSE,
                                 style = TvButtonStyle.SECONDARY,
                                 compact = true,
                                 onClick = {
@@ -961,13 +977,13 @@ fun SettingsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TvButton(
                                 label = "PREVIEW HLS",
-                                glyph = "▶",
+                                icon = AppIcon.PLAY,
                                 style = TvButtonStyle.SECONDARY,
                                 onClick = { onPreviewStream(HLS_SAMPLE, "HLS Sample Stream") }
                             )
                             TvButton(
                                 label = "PREVIEW DASH",
-                                glyph = "▶",
+                                icon = AppIcon.PLAY,
                                 style = TvButtonStyle.SECONDARY,
                                 onClick = { onPreviewStream(DASH_SAMPLE, "MPEG-DASH Sample Stream") }
                             )
@@ -1106,14 +1122,14 @@ fun SettingsScreen(
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             TvButton(
                                                 label = if (keyHidden) "REVEAL" else "HIDE",
-                                                glyph = if (keyHidden) "◉" else "◌",
+                                                icon = if (keyHidden) AppIcon.CIRCLE_FILLED else AppIcon.CIRCLE,
                                                 style = TvButtonStyle.GHOST,
                                                 compact = true,
                                                 onClick = { keyHidden = !keyHidden }
                                             )
                                             TvButton(
                                                 label = "CLEAR KEY",
-                                                glyph = "✕",
+                                                icon = AppIcon.CLOSE,
                                                 style = TvButtonStyle.DANGER,
                                                 compact = true,
                                                 onClick = {
@@ -1151,7 +1167,7 @@ fun SettingsScreen(
                             ) {
                                 TvButton(
                                     label = "SAVE ACCESS",
-                                    glyph = "✓",
+                                    icon = AppIcon.CHECK,
                                     style = TvButtonStyle.PRIMARY,
                                     onClick = {
                                         vm.saveSettings {
@@ -1216,7 +1232,7 @@ fun SettingsScreen(
                                 )
                                 TvButton(
                                     label = "CLEAR HISTORY",
-                                    glyph = "✕",
+                                    icon = AppIcon.CLOSE,
                                     style = TvButtonStyle.GHOST,
                                     compact = true,
                                     enabled = settings.recentSearches.isNotEmpty(),
@@ -1375,7 +1391,7 @@ fun SettingsScreen(
                             )
                             TvButton(
                                 label = if (iptvBusy) "LOADING PLAYLIST…" else "ADD SOURCE",
-                                glyph = "＋",
+                                                                        icon = AppIcon.PLUS,
                                 style = TvButtonStyle.PRIMARY,
                                 enabled = !iptvBusy,
                                 onClick = {
@@ -1632,7 +1648,7 @@ fun SettingsScreen(
                         ) {
                             TvButton(
                                 label = "SAVE PIN",
-                                glyph = "✓",
+                                icon = AppIcon.CHECK,
                                 style = TvButtonStyle.PRIMARY,
                                 enabled = ParentalPin.isValid(newPinDraft) &&
                                     newPinDraft == confirmPinDraft,
@@ -1663,7 +1679,7 @@ fun SettingsScreen(
                             if (hasPin) {
                                 TvButton(
                                     label = "REMOVE PIN",
-                                    glyph = "✕",
+                                    icon = AppIcon.CLOSE,
                                     style = TvButtonStyle.DANGER,
                                     compact = true,
                                     onClick = {
@@ -1731,7 +1747,7 @@ fun SettingsScreen(
                             InfoPill("${kidsApproved.size} APPROVED", Cinema.Gold, Cinema.PanelRaised)
                             TvButton(
                                 label = "MANAGE KIDS LIBRARY",
-                                glyph = "⛨",
+                                icon = AppIcon.SHIELD,
                                 style = TvButtonStyle.SECONDARY,
                                 compact = true,
                                 focusRequester = manageKidsFocus,
@@ -1758,7 +1774,7 @@ fun SettingsScreen(
                             )
                             TvButton(
                                 label = if (confirmClearApproved) "CONFIRM CLEAR" else "CLEAR APPROVED",
-                                glyph = "✕",
+                                icon = AppIcon.CLOSE,
                                 style = TvButtonStyle.DANGER,
                                 compact = true,
                                 enabled = kidsApproved.isNotEmpty(),
@@ -1907,7 +1923,8 @@ fun SettingsScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         TvButton(
-                                            label = "✕",
+                                            label = "REMOVE SERVER",
+                                            icon = AppIcon.CLOSE,
                                             style = TvButtonStyle.DANGER,
                                             compact = true,
                                             onClick = { vm.removeCustomDnsServer(server) }
@@ -1929,7 +1946,7 @@ fun SettingsScreen(
                                 }
                                 TvButton(
                                     label = "ADD SERVER",
-                                    glyph = "＋",
+                                                                            icon = AppIcon.PLUS,
                                     style = TvButtonStyle.PRIMARY,
                                     onClick = {
                                         val error = vm.addCustomDnsServer(dnsDraft)
@@ -2060,7 +2077,7 @@ fun SettingsScreen(
                                     )
                                     TvButton(
                                         label = "REMOVE",
-                                        glyph = "✕",
+                                        icon = AppIcon.CLOSE,
                                         style = TvButtonStyle.GHOST,
                                         compact = true,
                                         onClick = { vm.deleteAddon(addon.id) }
@@ -2105,7 +2122,7 @@ fun SettingsScreen(
                         ) {
                             TvButton(
                                 label = if (addonBusy) "CHECKING…" else "VALIDATE + ADD",
-                                glyph = "＋",
+                                                                        icon = AppIcon.PLUS,
                                 style = TvButtonStyle.PRIMARY,
                                 enabled = !addonBusy,
                                 onClick = {
@@ -2215,7 +2232,7 @@ fun SettingsScreen(
                             if (badgeCatalog.badges.isNotEmpty()) {
                                 TvButton(
                                     label = "REFRESH",
-                                    glyph = "⟳",
+                                    icon = AppIcon.REFRESH,
                                     style = TvButtonStyle.SECONDARY,
                                     compact = true,
                                     enabled = !badgeState.busy,
@@ -2225,7 +2242,7 @@ fun SettingsScreen(
                             if (badgeDraft.isNotBlank() || badgeCatalog.badges.isNotEmpty()) {
                                 TvButton(
                                     label = "CLEAR",
-                                    glyph = "✕",
+                                    icon = AppIcon.CLOSE,
                                     style = TvButtonStyle.DANGER,
                                     compact = true,
                                     enabled = !badgeState.busy,
@@ -2356,7 +2373,7 @@ fun SettingsScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TvButton(
                                     label = "CHECK NOW",
-                                    glyph = "↻",
+                                    icon = AppIcon.REFRESH,
                                     style = TvButtonStyle.GHOST,
                                     compact = true,
                                     enabled = !update.checking && !update.downloading,
@@ -2365,7 +2382,7 @@ fun SettingsScreen(
                                 if (release != null && !update.downloading) {
                                     TvButton(
                                         label = "DOWNLOAD & INSTALL",
-                                        glyph = "↓",
+                                        icon = AppIcon.DOWNLOAD,
                                         style = TvButtonStyle.PRIMARY,
                                         compact = true,
                                         onClick = { vm.downloadAndInstallUpdate() }
@@ -2567,7 +2584,7 @@ private fun IptvEditDialog(
                         onClick = onSave,
                         style = TvButtonStyle.PRIMARY,
                         enabled = !busy,
-                        glyph = "✓"
+                        icon = AppIcon.CHECK
                     )
                     TvButton(
                         label = "OPEN LOCAL FILE",
@@ -2692,7 +2709,7 @@ private fun SyncCadenceRow(
             }
             TvButton(
                 label = if (running) "REFRESHING…" else "SYNC NOW",
-                glyph = "⟳",
+                icon = AppIcon.REFRESH,
                 style = TvButtonStyle.GHOST,
                 compact = true,
                 enabled = !running,
@@ -3012,7 +3029,7 @@ private fun IptvSourceCard(
                 ) {
                     TvButton(
                         label = "EDIT",
-                        glyph = "✎",
+                        icon = AppIcon.EDIT,
                         style = TvButtonStyle.GHOST,
                         compact = true,
                         enabled = iptvBusyId == null && !iptvBusy,
@@ -3021,7 +3038,7 @@ private fun IptvSourceCard(
                     )
                     TvButton(
                         label = if (iptvBusyId == source.id) "LOADING…" else "RELOAD",
-                        glyph = "↻",
+                        icon = AppIcon.REFRESH,
                         style = TvButtonStyle.GHOST,
                         compact = true,
                         enabled = iptvBusyId == null && !iptvBusy,
@@ -3030,14 +3047,14 @@ private fun IptvSourceCard(
                     Spacer(Modifier.weight(1f))
                     TvButton(
                         label = if (source.enabled) "PAUSE" else "RESUME",
-                        glyph = if (source.enabled) "❙❙" else "▶",
+                        icon = if (source.enabled) AppIcon.PAUSE else AppIcon.PLAY,
                         style = TvButtonStyle.GHOST,
                         compact = true,
                         onClick = onToggleEnabled
                     )
                     TvButton(
                         label = "REMOVE",
-                        glyph = "✕",
+                                                            icon = AppIcon.CLOSE,
                         style = TvButtonStyle.GHOST,
                         compact = true,
                         onClick = onRemove
@@ -3210,7 +3227,7 @@ private fun SettingsOptionRow(
             modifier = Modifier.weight(1f)
         )
         if (selected) {
-            Text("✓", color = Cinema.Gold, fontSize = 12.sp)
+            AppIconGlyph(icon = AppIcon.CHECK, tint = Cinema.Gold, size = 12.dp)
         }
     }
 }

@@ -44,6 +44,7 @@ import com.streamline.cinema.data.Season
 import com.streamline.cinema.data.newEpisodeCount
 import com.streamline.cinema.data.trackedSeasons
 import com.streamline.cinema.data.watchedEpisodesFor
+import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Chip
@@ -214,7 +215,7 @@ fun FavoritesScreen(
                             label = if (managing) "DONE" else "REMOVE TITLES",
                             style = if (managing) TvButtonStyle.PRIMARY else TvButtonStyle.DANGER,
                             compact = true,
-                            glyph = if (managing) "✓" else "✕",
+                            icon = if (managing) AppIcon.CHECK else AppIcon.CLOSE,
                             onClick = { managing = !managing }
                         )
                     }

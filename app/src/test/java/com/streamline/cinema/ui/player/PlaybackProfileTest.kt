@@ -80,7 +80,7 @@ class PlaybackProfileTest {
     }
 
     @Test
-    fun resolutionCapRebuildsOnlyTheVlcEngine() {
+    fun resolutionCapRebuildsNativeEnginesButNotMedia3() {
         val media3 = profile(settings = settings.copy(qualityLimit = QualityLimit.Q720))
         // Media3 applies the cap through the running selector, so no rebuild.
         assertEquals(profile().rebuildKey, media3.rebuildKey)
@@ -91,12 +91,110 @@ class PlaybackProfileTest {
         )
         assertNotEquals(vlc.rebuildKey, vlcCapped.rebuildKey)
 
-        // MPV has no per-rendition resolution option, so it stays live-class.
+        // MPV maps the quality limit to an approximate HLS bitrate option at
+        // construction, so changing the limit rebuilds MPV too.
         val mpv = profile(engine = PlaybackEngine.MPV)
         val mpvCapped = profile(
             settings = settings.copy(playbackEngine = PlaybackEngine.MPV, qualityLimit = QualityLimit.Q720)
         )
-        assertEquals(mpv.rebuildKey, mpvCapped.rebuildKey)
+        assertNotEquals(mpv.rebuildKey, mpvCapped.rebuildKey)
+    }
+
+    @Test
+    fun nativeRebuildKeysIgnoreSettingsTheirEngineDoesNotRead() {
+        val vlc = profile(engine = PlaybackEngine.VLC)
+        val vlcMedia3Only = profile(
+            engine = PlaybackEngine.VLC,
+            decoder = DecoderType.SW,
+            settings = settings.copy(
+                playbackEngine = PlaybackEngine.VLC,
+                forceStereoDownmix = !settings.forceStereoDownmix,
+                normalizeVolume = !settings.normalizeVolume,
+                lowLatency = !settings.lowLatency
+            )
+        )
+        assertEquals(vlc.rebuildKey, vlcMedia3Only.rebuildKey)
+
+        // VLC reads the ABR mode at construction, so toggling it rebuilds VLC.
+        val vlcOtherAbr = profile(
+            settings = settings.copy(
+                playbackEngine = PlaybackEngine.VLC,
+                abrEnabled = !settings.abrEnabled
+            )
+        )
+        assertNotEquals(vlc.rebuildKey, vlcOtherAbr.rebuildKey)
+
+        val mpv = profile(engine = PlaybackEngine.MPV)
+        val mpvIgnoredChanges = profile(
+            engine = PlaybackEngine.MPV,
+            decoder = DecoderType.SW,
+            settings = settings.copy(
+                playbackEngine = PlaybackEngine.MPV,
+                forceStereoDownmix = !settings.forceStereoDownmix,
+                normalizeVolume = !settings.normalizeVolume,
+                lowLatency = !settings.lowLatency,
+                abrEnabled = !settings.abrEnabled
+            )
+        )
+        assertEquals(mpv.rebuildKey, mpvIgnoredChanges.rebuildKey)
+
+        // MPV's HLS bitrate option is set at construction, so a bandwidth cap
+        // or quality limit that changes it rebuilds MPV.
+        val mpvCapped = profile(
+            settings = settings.copy(
+                playbackEngine = PlaybackEngine.MPV,
+                bandwidthCap = BandwidthCap.MBPS10
+            )
+        )
+        assertNotEquals(mpv.rebuildKey, mpvCapped.rebuildKey)
+        val mpvQuality = profile(
+            settings = settings.copy(
+                playbackEngine = PlaybackEngine.MPV,
+                qualityLimit = QualityLimit.Q720
+            )
+        )
+        assertNotEquals(mpv.rebuildKey, mpvQuality.rebuildKey)
+
+        // The Amlogic fix still reaches Media3, so changing it rebuilds it.
+        val media3 = profile()
+        val media3OtherAmlogic = profile(
+            settings = settings.copy(amlogicFix = !settings.amlogicFix)
+        )
+        assertNotEquals(media3.rebuildKey, media3OtherAmlogic.rebuildKey)
+    }
+
+    @Test
+    fun adaptiveAndLiveProfilesResolveTheirOwnNativeCaches() {
+        val highCapacity = settings.copy(highCapacityBuffer = true)
+        val progressive = playbackProfile(
+            settings = highCapacity,
+            decoder = settings.decoderType,
+            adaptive = false,
+            lowRam = false,
+            headers = headers,
+            maxMemoryBytes = ROOMY_HEAP_BYTES
+        )
+        val adaptive = playbackProfile(
+            settings = highCapacity,
+            decoder = settings.decoderType,
+            adaptive = true,
+            lowRam = false,
+            headers = headers,
+            maxMemoryBytes = ROOMY_HEAP_BYTES
+        )
+        val live = playbackProfile(
+            settings = highCapacity,
+            decoder = settings.decoderType,
+            adaptive = true,
+            lowRam = false,
+            headers = headers,
+            maxMemoryBytes = ROOMY_HEAP_BYTES,
+            live = true
+        )
+        // The high-capacity switch only deepens MP4/MKV, not adaptive streams.
+        assertEquals(nativeCache(settings.bufferTier, highCapacityVod = true), progressive.native)
+        assertEquals(nativeCache(settings.bufferTier), adaptive.native)
+        assertEquals(nativeCache(settings.bufferTier, live = true), live.native)
     }
 
     @Test

@@ -74,6 +74,8 @@ import com.streamline.cinema.data.LiveSourceKind
 import com.streamline.cinema.data.PlaybackOption
 import com.streamline.cinema.data.liveGroupId
 import com.streamline.cinema.ui.Chip
+import com.streamline.cinema.ui.AppIcon
+import com.streamline.cinema.ui.AppIconGlyph
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
@@ -442,7 +444,7 @@ fun LiveScreen(
                                 { vm.forgetDeadChannels(deadKeys) },
                                 style = TvButtonStyle.GHOST,
                                 compact = true,
-                                glyph = "✕"
+                                icon = AppIcon.CLOSE
                             )
                         }
                         if (live.channels.isNotEmpty()) {
@@ -451,7 +453,7 @@ fun LiveScreen(
                                 { arranging = !arranging },
                                 style = if (arranging) TvButtonStyle.PRIMARY else TvButtonStyle.GHOST,
                                 compact = true,
-                                glyph = if (arranging) "✓" else "⇅"
+                                icon = if (arranging) AppIcon.CHECK else AppIcon.SORT
                             )
                         }
                         TvButton(
@@ -468,7 +470,7 @@ fun LiveScreen(
                             { vm.refreshLive(force = true) },
                             style = TvButtonStyle.SECONDARY,
                             compact = true,
-                            glyph = "⟳",
+                            icon = AppIcon.REFRESH,
                             enabled = !live.loading
                         )
                         TvButton(
@@ -567,7 +569,7 @@ fun LiveScreen(
                                 { showHidden = true },
                                 style = TvButtonStyle.GHOST,
                                 compact = true,
-                                glyph = "◌"
+                                icon = AppIcon.CIRCLE
                             )
                         }
                     }
@@ -1048,7 +1050,7 @@ private fun HiddenLiveDialog(
                                 },
                                 style = TvButtonStyle.SECONDARY,
                                 compact = true,
-                                glyph = "↺"
+                                icon = AppIcon.REPLAY
                             )
                         }
                     }
@@ -1061,7 +1063,7 @@ private fun HiddenLiveDialog(
                     onClose,
                     style = TvButtonStyle.SECONDARY,
                     compact = true,
-                    glyph = "✕",
+                    icon = AppIcon.CLOSE,
                     focusRequester = closeFocus
                 )
             }
@@ -1318,10 +1320,10 @@ private fun LiveChannelRow(
             if (dead) LiveRowTag("DEAD", Cinema.Offline)
             if (busy) LiveRowTag("TUNING", Cinema.Pinging)
             if (favorite) {
-                Text(
-                    text = "★",
-                    color = Cinema.Gold,
-                    fontSize = 11.sp,
+                AppIconGlyph(
+                    icon = AppIcon.STAR,
+                    tint = Cinema.Gold,
+                    size = 11.dp,
                     modifier = Modifier.padding(start = 6.dp)
                 )
             }
@@ -1438,7 +1440,7 @@ private fun GuideOverlay(
                 onClose,
                 style = TvButtonStyle.SECONDARY,
                 compact = true,
-                glyph = "✕"
+                icon = AppIcon.CLOSE
             )
         }
         Spacer(Modifier.height(4.dp))
@@ -1528,7 +1530,7 @@ private fun GuideStatusDialog(
                     onClose,
                     style = TvButtonStyle.SECONDARY,
                     compact = true,
-                    glyph = "✕",
+                    icon = AppIcon.CLOSE,
                     focusRequester = closeFocus
                 )
             }

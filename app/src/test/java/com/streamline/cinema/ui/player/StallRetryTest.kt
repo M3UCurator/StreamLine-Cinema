@@ -21,6 +21,17 @@ class StallRetryTest {
     }
 
     @Test
+    fun nativeLiveStopsAndReloadsInsteadOfSeekingInPlace() {
+        val plan = stallRetryPlan(
+            isLive = true,
+            positionMs = 600_000L,
+            isNativeEngine = true
+        )
+        assertEquals(StallRetryMode.LIVE_RELOAD, plan.mode)
+        assertNull(plan.resumePositionMs)
+    }
+
+    @Test
     fun vodStopsAndResumesAtTheSavedPlayhead() {
         val plan = stallRetryPlan(isLive = false, positionMs = 123_456L)
         assertEquals(StallRetryMode.STOP_AND_RESUME, plan.mode)

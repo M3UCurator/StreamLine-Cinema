@@ -507,7 +507,7 @@ private fun ResumePromptDialog(
             ) {
                 TvButton(
                     label = "RESUME",
-                    glyph = "▶",
+                    icon = AppIcon.PLAY,
                     style = TvButtonStyle.PRIMARY,
                     onClick = onResume,
                     focusRequester = primaryFocus
@@ -607,7 +607,7 @@ private fun UpdatePromptDialog(
             ) {
                 TvButton(
                     label = if (downloading) "DOWNLOADING…" else "INSTALL UPDATE",
-                    glyph = "↓",
+                    icon = AppIcon.DOWNLOAD,
                     style = TvButtonStyle.PRIMARY,
                     enabled = !downloading,
                     onClick = onInstall,

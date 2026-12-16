@@ -56,6 +56,8 @@ import com.streamline.cinema.data.CinemaProfile
 import com.streamline.cinema.data.MaturityLevel
 import com.streamline.cinema.data.SubtitleLanguageOption
 import com.streamline.cinema.ui.AvatarPicker
+import com.streamline.cinema.ui.AppIcon
+import com.streamline.cinema.ui.AppIconGlyph
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
@@ -193,7 +195,7 @@ fun ProfileGateScreen(
                         managing -> "DONE MANAGING"
                         else -> "MANAGE PROFILES"
                     },
-                    glyph = if (managing) "✓" else "＋",
+                    icon = if (managing) AppIcon.CHECK else AppIcon.PLUS,
                     style = if (managing) TvButtonStyle.PRIMARY else TvButtonStyle.SECONDARY,
                     compact = true,
                     enabled = !active.isKids,
@@ -334,7 +336,7 @@ private fun AddProfileTile(width: Dp, onClick: () -> Unit) {
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Text("＋", color = Cinema.Gold, fontSize = (avatar.value * 0.36f).sp)
+            AppIconGlyph(icon = AppIcon.PLUS, tint = Cinema.Gold, size = (avatar.value * 0.36f).dp)
         }
         Spacer(Modifier.height(12.dp))
         Text(
@@ -456,7 +458,7 @@ private fun ProfileEditorDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TvButton(
                     label = if (isNew) "CREATE PROFILE" else "SAVE",
-                    glyph = "✓",
+                    icon = AppIcon.CHECK,
                     style = TvButtonStyle.PRIMARY,
                     compact = true,
                     enabled = name.isNotBlank(),
@@ -477,7 +479,7 @@ private fun ProfileEditorDialog(
                     Spacer(Modifier.weight(1f))
                     TvButton(
                         label = "DELETE",
-                        glyph = "✕",
+                        icon = AppIcon.CLOSE,
                         style = TvButtonStyle.DANGER,
                         compact = true,
                         onClick = onDelete

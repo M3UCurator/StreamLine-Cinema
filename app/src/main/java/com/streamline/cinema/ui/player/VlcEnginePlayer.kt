@@ -147,7 +147,7 @@ internal class VlcEnginePlayer(
         if (amlogicFix) "--avcodec-hw=mediacodec" else "--avcodec-hw=any",
         "--network-caching=$cachingMs",
         "--live-caching=$cachingMs",
-        "--file-caching=3000",
+        "--file-caching=$cachingMs",
         // No --http-reconnect: VLC then reopens the source at EOF, so a finite
         // HLS master playlist is re-downloaded forever instead of parsed.
         "--adaptive-logic=" + if (abrEnabled) "predictive" else "highest",
@@ -238,8 +238,6 @@ internal class VlcEnginePlayer(
             ?.value
             ?: userAgent
         val next = Media(libVlc, Uri.parse(url)).apply {
-            addOption(":network-caching=$cachingMs")
-            addOption(":live-caching=$cachingMs")
             addOption(":http-user-agent=$effectiveUserAgent")
             headers.entries
                 .firstOrNull { it.key.equals("Referer", true) }

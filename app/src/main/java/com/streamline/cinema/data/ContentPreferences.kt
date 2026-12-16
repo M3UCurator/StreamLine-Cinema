@@ -28,21 +28,34 @@ internal fun AppSettings.rankingLanguage(): String = contentLanguage
 internal fun AppSettings.effectiveRankingLanguage(): String =
     rankingLanguage().ifBlank { "en" }
 
+/** English-market country order used to break ties after the language band. */
+private val PREFERRED_COUNTRY_ORDER = listOf("ZA", "US", "CA", "GB", "AU", "NZ")
+
+private fun countryRank(item: CatalogItem): Int {
+    val countries = item.originCountries.map { it.uppercase(Locale.US) }
+    val index = PREFERRED_COUNTRY_ORDER.indexOfFirst { it in countries }
+    return if (index >= 0) index else PREFERRED_COUNTRY_ORDER.size
+}
+
 /**
  * Stable partition of a TMDB-ordered list: preferred-language titles first,
  * then records with no language, then everything known to be another
- * language. Items that were already in order stay in order inside each band.
+ * language. Inside each band the list follows ZA (South Africa), US, CA, GB,
+ * AU, NZ origin first, then the remaining titles. Items already in order stay in
+ * order inside a band.
  */
 internal fun rankByLanguage(items: List<CatalogItem>, language: String): List<CatalogItem> {
     if (language.isBlank() || items.size < 2) return items
     val wanted = language.lowercase(Locale.US)
-    return items.sortedBy {
-        when {
-            it.originalLanguage.isBlank() -> 1
-            it.originalLanguage.equals(wanted, ignoreCase = true) -> 0
-            else -> 2
-        }
-    }
+    return items.sortedWith(
+        compareBy<CatalogItem> {
+            when {
+                it.originalLanguage.isBlank() -> 1
+                it.originalLanguage.equals(wanted, ignoreCase = true) -> 0
+                else -> 2
+            }
+        }.thenBy { countryRank(it) }
+    )
 }
 
 /**

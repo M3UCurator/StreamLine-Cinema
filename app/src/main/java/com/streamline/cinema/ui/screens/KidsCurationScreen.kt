@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.streamline.cinema.CinemaViewModel
+import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
@@ -162,7 +163,7 @@ private fun KidsCurationContent(
                     style = CinemaType.BodySmall
                 )
             }
-            TvButton("DONE", onClose, style = TvButtonStyle.PRIMARY, compact = true, glyph = "✓")
+            TvButton("DONE", onClose, style = TvButtonStyle.PRIMARY, compact = true, icon = AppIcon.CHECK)
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

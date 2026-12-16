@@ -15,6 +15,9 @@ internal const val VOD_TUNE_WATCHDOG_MS = 35_000L
 // VLC/mpv discover every rendition of a master playlist through the loopback
 // proxy before the first frame, which takes far longer than ExoPlayer's tune.
 internal const val NATIVE_TUNE_WATCHDOG_MS = 60_000L
+// A live native tune still needs to fit the live stall budget: a stalled
+// VLC/mpv channel retries near 30 s, not after the full film window.
+internal const val NATIVE_LIVE_TUNE_WATCHDOG_MS = 30_000L
 // The same applies mid-stream: a cut connection keeps the loader retrying well
 // past a minute, so watch the playhead instead of waiting for Media3 to give up.
 internal const val PLAYBACK_STALL_WATCHDOG_MS = 15_000L
@@ -35,6 +38,14 @@ internal const val LIVE_BUFFERING_PROGRESS_GRACE_MS = 30_000L
 /** The buffering grace for a stream: shorter for live, longer for a film. */
 internal fun bufferingProgressGraceMs(isLive: Boolean): Long =
     if (isLive) LIVE_BUFFERING_PROGRESS_GRACE_MS else BUFFERING_PROGRESS_GRACE_MS
+
+/** Tune deadline for one attempt, including the native engines' extra work. */
+internal fun tuneWatchdogMs(isLive: Boolean, nativeEngine: Boolean): Long = when {
+    nativeEngine && isLive -> NATIVE_LIVE_TUNE_WATCHDOG_MS
+    nativeEngine -> NATIVE_TUNE_WATCHDOG_MS
+    isLive -> LIVE_TUNE_WATCHDOG_MS
+    else -> VOD_TUNE_WATCHDOG_MS
+}
 
 // A stall is first retried in place, because most are the provider recycling a
 // session rather than a dead source. Live reconnects are cheap (no resume

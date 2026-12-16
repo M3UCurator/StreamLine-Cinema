@@ -121,7 +121,8 @@ fun MediaCard(
             }
             if (media.voteAverage > 0.0) {
                 InfoPill(
-                    text = "★ %.1f".format(media.voteAverage),
+                    text = "%.1f".format(media.voteAverage),
+                    icon = AppIcon.STAR,
                     color = Cinema.Gold,
                     background = Color.Black.copy(alpha = 0.55f),
                     modifier = Modifier

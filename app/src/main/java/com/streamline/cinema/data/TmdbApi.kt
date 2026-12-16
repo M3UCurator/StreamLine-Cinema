@@ -87,7 +87,13 @@ data class TmdbDiscoverItem(
     @SerializedName("vote_count") val voteCount: Int? = null,
     @SerializedName("genre_ids") val genreIds: List<Int>? = null,
     @SerializedName("original_language") val originalLanguage: String? = null,
+    @SerializedName("origin_country") val originCountry: List<String>? = null,
+    @SerializedName("production_countries") val productionCountries: List<TmdbCountry>? = null,
     @SerializedName("popularity") val popularity: Double? = null
+)
+
+data class TmdbCountry(
+    @SerializedName("iso_3166_1") val iso31661: String? = null
 )
 
 data class TmdbDiscoverPage(
@@ -402,6 +408,10 @@ class TmdbApiService(private val settingsStore: SettingsStore) {
             rating = voteAverage?.takeIf { it > 0 },
             voteCount = voteCount,
             originalLanguage = originalLanguage.orEmpty(),
+            originCountries = originCountry.orEmpty()
+                .ifEmpty { productionCountries.orEmpty().mapNotNull { it.iso31661 } }
+                .filter { it.isNotBlank() }
+                .distinct(),
             genres = genreNames,
             source = "TMDB Discover",
             tmdbLoaded = false

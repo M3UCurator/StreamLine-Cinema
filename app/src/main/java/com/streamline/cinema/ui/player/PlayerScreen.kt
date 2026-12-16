@@ -167,6 +167,8 @@ import com.streamline.cinema.data.TransportVerdict
 import com.streamline.cinema.data.WatchProgress
 import com.streamline.cinema.data.awaitText
 import com.streamline.cinema.data.rankSources
+import com.streamline.cinema.ui.AppIcon
+import com.streamline.cinema.ui.AppIconGlyph
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
@@ -252,6 +254,10 @@ private const val CHANNEL_HEALTH_SUCCESS_MS = 20_000L
 // A D-pad sweep through the buffer rows saves several values back-to-back;
 // rebuilding Media3 per step would re-initialise the codec each time.
 private const val BUFFER_SETTLE_MS = 400L
+
+// How often the running playhead is written while a film plays. Pause, stop,
+// lifecycle leave and back save at once; this bounds loss on a force-kill.
+private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
 
 // The three settings the load control is built from. They reach the player
 // only once the selection has settled, so one pick costs one rebuild.
@@ -351,6 +357,10 @@ fun PlayerScreen(
         if (directUrl != null || item == null || repository == null) null
         else repository.playbackPlan(item, activeSeason, activeEpisode, activeEpisodeTitle)
     }
+    // The composition-disposal and lifecycle observers are keyed on the player
+    // instance, so read the current plan and title through these holders.
+    val progressPlan = rememberUpdatedState(plan)
+    val progressEpisodeTitle = rememberUpdatedState(activeEpisodeTitle)
     val isLive = channels.isNotEmpty()
     // Only searched VOD streams can be picked: a live tune and a direct URL
     // already carry their single source.
@@ -668,15 +678,10 @@ fun PlayerScreen(
     val nextSlotLatest = rememberUpdatedState(nextSlot)
 
     // End-of-episode hand-off: a short, cancellable countdown instead of an
-    // abrupt cut, so nobody gets yanked into the next episode unprepared.
-    var nextUpSlot by remember { mutableStateOf<EpisodeSlot?>(null) }
-    var nextUpSeconds by remember { mutableIntStateOf(NEXT_UP_SECONDS) }
-    var nextUpTotal by remember { mutableIntStateOf(NEXT_UP_SECONDS) }
-    // Playhead that should hand off to [nextUpSlot]; null means the eight-second
-    // end-of-file countdown. A credits offer sets it minutes ahead, so pausing
-    // or buffering during the credits holds the hand-off instead of racing a
-    // wall clock.
-    var nextUpDueAtMs by remember { mutableStateOf<Long?>(null) }
+    // abrupt cut, so nobody gets yanked into the next episode unprepared. One
+    // offer holds both the slot and the countdown mode (playhead or wall clock).
+    var nextUpOffer by remember { mutableStateOf<UpNextOffer?>(null) }
+    val nextUpSlot = nextUpOffer?.slot
     // Cancelling the credits-time offer silences it for this episode. The
     // end-of-file offer still appears then: at that point it is the only way
     // forward without a dead frame.
@@ -724,8 +729,7 @@ fun PlayerScreen(
 
     fun dismissNextUp() {
         nextUpCancelled = true
-        nextUpSlot = null
-        nextUpDueAtMs = null
+        nextUpOffer = null
     }
 
     /** Closes the resume card and leaves the player paused on its saved frame. */
@@ -752,34 +756,6 @@ fun PlayerScreen(
         cancelled = true
         showPicker = false
         onExit()
-    }
-
-    BackHandler {
-        when {
-            locked -> osdVisible = true
-            panel != null -> {
-                panel = null
-                if (!osdVisible) wake(OsdFocus.PLAY)
-            }
-            showPicker -> {
-                // Before a source plays the picker is the play trigger, so BACK
-                // cancels back to the title. Mid-playback it is a source switch:
-                // close it and keep the player.
-                if (current == null) {
-                    cancelPrePlay()
-                } else {
-                    showPicker = false
-                    if (!osdVisible) wake(OsdFocus.PLAY)
-                }
-            }
-            current == null -> cancelPrePlay()
-            osdVisible -> hideOsd()
-            // The pill is hidden while the OSD is up, so BACK only reaches it
-            // from the clean video surface.
-            resumeOfferAtMs != null -> dismissResumeOffer()
-            nextUpSlot != null -> dismissNextUp()
-            else -> onExit()
-        }
     }
 
     fun cycleAspect() {
@@ -954,6 +930,44 @@ fun PlayerScreen(
         }
     }
     val playerOrNull: Player? = builtPlayer?.player
+    // Save before leaving so the player is still alive when its position and
+    // duration are read. Waiting for composition disposal can read them after
+    // the instance has already been released.
+    fun leavePlayer() {
+        val target = playerOrNull
+        val activePlan = progressPlan.value
+        if (target != null && activePlan != null && !isLive) {
+            persistProgress(repository, activePlan, progressEpisodeTitle.value, target)
+        }
+        onExit()
+    }
+    BackHandler {
+        when {
+            locked -> osdVisible = true
+            panel != null -> {
+                panel = null
+                if (!osdVisible) wake(OsdFocus.PLAY)
+            }
+            showPicker -> {
+                // Before a source plays the picker is the play trigger, so BACK
+                // cancels back to the title. Mid-playback it is a source switch:
+                // close it and keep the player.
+                if (current == null) {
+                    cancelPrePlay()
+                } else {
+                    showPicker = false
+                    if (!osdVisible) wake(OsdFocus.PLAY)
+                }
+            }
+            current == null -> cancelPrePlay()
+            osdVisible -> hideOsd()
+            // The pill is hidden while the OSD is up, so BACK only reaches it
+            // from the clean video surface.
+            resumeOfferAtMs != null -> dismissResumeOffer()
+            nextUpSlot != null -> dismissNextUp()
+            else -> leavePlayer()
+        }
+    }
     // VLC and Media3 open HTTPS themselves; MPV routes everything through the
     // loopback proxy, so the DIRECT pin cannot change its route.
     val engineCanDirect = playerOrNull?.canBypassProxy() ?: true
@@ -963,6 +977,9 @@ fun PlayerScreen(
         onDispose {
             val leaving = playerOrNull
             if (leaving != null && !isLive) {
+                progressPlan.value?.let {
+                    persistProgress(repository, it, progressEpisodeTitle.value, leaving)
+                }
                 carryOverPositionMs = leaving.currentPosition.coerceAtLeast(0L)
             }
             leaving?.release()
@@ -1198,7 +1215,11 @@ fun PlayerScreen(
         if (target != null && reconnectAttempt < stallRetryLimit(isLive)) {
             reconnectAttempt += 1
             val waitMs = stallRetryDelayMs(reconnectAttempt, isLive)
-            val plan = stallRetryPlan(isLive, resumePosition())
+            val plan = stallRetryPlan(
+                isLive = isLive,
+                positionMs = resumePosition(),
+                isNativeEngine = target is NativeEnginePlayer
+            )
             nativeError = null
             failoverNote = null
             when (plan.mode) {
@@ -1214,6 +1235,18 @@ fun PlayerScreen(
                     )
                     reconnectNotice = "Playback stalled · reconnecting in ${waitMs / 1000}s"
                     liveStallRetryMs = waitMs
+                }
+                StallRetryMode.LIVE_RELOAD -> {
+                    // VLC/mpv need a fresh load to reopen a stalled live stream;
+                    // an in-place prepare/seek leaves their dead socket in place.
+                    runCatching { target.stop() }
+                    Log.i(
+                        "StreamLine:player",
+                        "stall · reloading the live source in $waitMs ms " +
+                            "(attempt $reconnectAttempt/${stallRetryLimit(isLive)})"
+                    )
+                    reconnectNotice = "Playback stalled · reconnecting in ${waitMs / 1000}s"
+                    retryPlanMs = waitMs
                 }
                 StallRetryMode.STOP_AND_RESUME -> {
                     // A film keeps its playhead: stop, then reload and seek
@@ -1267,24 +1300,41 @@ fun PlayerScreen(
     }
 
     fun recoverFromProxyFailure() {
-        if (nativeError != null || directRoute || transportMode == TransportMode.PROXY) return
-        // AUTO already tried the origin on this tune; a second direct attempt
-        // would only re-run a route that just failed. A pinned PROXY never
-        // leaves the proxy.
-        if (directFailed) return
-        val target = playerOrNull ?: return
-        if (!target.canBypassProxy()) return
-        // A provider that refused the configured agent refuses the direct
-        // request too, so the proxy is the only path that can play this one.
-        if (proxyStreamId?.let { NativeStreamProxy.requiresBrowserMask(it) } == true) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastRecoveryAt < RECOVERY_COOLDOWN_MS) return
-        lastRecoveryAt = now
-        pendingSeekMs = if (!isLive) resumePosition().takeIf { it > 5_000 } else null
-        runCatching { target.stop() }
-        reconnectNotice = "Provider unreachable · reconnecting directly"
-        proxyFallback = true
-        reloadToken++
+        val action = proxyRecoveryAction(
+            hasError = nativeError != null,
+            directRoute = directRoute,
+            transportMode = transportMode,
+            retryPending = retryPlanMs != null || liveStallRetryMs != null,
+            directFailed = directFailed,
+            canBypassProxy = playerOrNull?.canBypassProxy() ?: true,
+            requiresBrowserMask = proxyStreamId?.let {
+                NativeStreamProxy.requiresBrowserMask(it)
+            } == true
+        )
+        when (action) {
+            ProxyRecoveryAction.NONE -> return
+            ProxyRecoveryAction.RETRY_SAME_SOURCE -> {
+                // Proxy-only engines (mpv) have no direct fallback. Retry the
+                // same source through the proxy instead of waiting for the
+                // loader to give up on its own.
+                recoverStalledPlayback(
+                    title = if (isLive) "Channel stalled" else "Playback stalled",
+                    detail = "The provider stopped answering through the proxy."
+                )
+                return
+            }
+            ProxyRecoveryAction.SWITCH_DIRECT -> {
+                val target = playerOrNull ?: return
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastRecoveryAt < RECOVERY_COOLDOWN_MS) return
+                lastRecoveryAt = now
+                pendingSeekMs = if (!isLive) resumePosition().takeIf { it > 5_000 } else null
+                runCatching { target.stop() }
+                reconnectNotice = "Provider unreachable · reconnecting directly"
+                proxyFallback = true
+                reloadToken++
+            }
+        }
     }
 
     /**
@@ -1416,8 +1466,7 @@ fun PlayerScreen(
 
     fun playSlot(slot: EpisodeSlot) {
         if (slot.season == activeSeason && slot.number == activeEpisode) return
-        nextUpSlot = null
-        nextUpDueAtMs = null
+        nextUpOffer = null
         activeSeason = slot.season
         activeEpisode = slot.number
         activeEpisodeTitle = slot.title
@@ -1451,44 +1500,72 @@ fun PlayerScreen(
                 ?: if (segmentsResolved) fallbackCreditsStartMs(durationMs) else null
         }
     }
-    LaunchedEffect(
-        creditsStartMs, positionMs, durationMs, nextSlot, nextUpSlot, nextUpCancelled, isLive
-    ) {
-        val start = creditsStartMs ?: return@LaunchedEffect
-        val slot = nextSlot ?: return@LaunchedEffect
-        if (isLive || nextUpCancelled || nextUpSlot != null || positionMs < start) {
-            return@LaunchedEffect
+    val upNextState = when (val offer = nextUpOffer) {
+        null -> UpNextState()
+        else -> when (val countdown = offer.countdown) {
+            is NextUpCountdown.Playhead -> calculateUpNextState(
+                currentPositionMs = positionMs,
+                durationMs = durationMs,
+                creditsStartMs = creditsStartMs,
+                isMovie = item?.isSeries != true,
+                isDismissed = nextUpCancelled
+            )
+            // End-of-file offer: the player is parked on the last frame, so feed
+            // the countdown a synthetic window driven by wall time.
+            is NextUpCountdown.WallClock -> calculateUpNextState(
+                currentPositionMs = countdown.totalMs - countdown.remainingMs,
+                durationMs = countdown.totalMs,
+                creditsStartMs = 0L,
+                isMovie = false,
+                isDismissed = nextUpCancelled
+            )
         }
+    }
+    LaunchedEffect(
+        creditsStartMs, positionMs, durationMs, nextSlot, nextUpSlot, nextUpCancelled, isLive,
+        item?.isSeries
+    ) {
+        val slot = nextSlot ?: return@LaunchedEffect
+        if (isLive || nextUpCancelled || nextUpSlot != null) return@LaunchedEffect
+        val offer = calculateUpNextState(
+            currentPositionMs = positionMs,
+            durationMs = durationMs,
+            creditsStartMs = creditsStartMs,
+            isMovie = item?.isSeries != true,
+            isDismissed = nextUpCancelled
+        )
+        if (!offer.isVisible) return@LaunchedEffect
         val dueAt = durationMs - CREDITS_END_MARGIN_S * 1_000L
         // Seeking into the final seconds should not switch episodes on its own;
         // the offer only arms while there is still something to hand off to.
         if (positionMs >= dueAt) return@LaunchedEffect
-        val seconds = ((dueAt - positionMs) / 1_000L).toInt().coerceAtLeast(1)
-        nextUpTotal = seconds.coerceAtLeast(NEXT_UP_SECONDS)
-        nextUpSeconds = seconds
-        nextUpDueAtMs = dueAt
-        nextUpSlot = slot
+        nextUpOffer = UpNextOffer(slot, NextUpCountdown.Playhead(dueAt))
     }
 
-    LaunchedEffect(nextUpSlot, nextUpDueAtMs) {
-        val slot = nextUpSlot ?: return@LaunchedEffect
-        val dueAt = nextUpDueAtMs
-        if (dueAt == null) {
-            while (nextUpSeconds > 1) {
-                delay(1_000L)
-                nextUpSeconds -= 1
+    LaunchedEffect(nextUpSlot, nextUpOffer?.countdown is NextUpCountdown.WallClock) {
+        val offer = nextUpOffer ?: return@LaunchedEffect
+        when (val countdown = offer.countdown) {
+            is NextUpCountdown.Playhead -> {
+                // Mirror the playhead so pausing keeps the offer pending instead
+                // of switching episodes mid-pause.
+                while (positionMs < countdown.dueAtMs) delay(200L)
             }
-        } else {
-            // The countdown mirrors the playhead, so pausing keeps the offer
-            // pending instead of switching episodes mid-pause.
-            while (positionMs < dueAt) {
-                delay(500L)
-                nextUpSeconds = ((dueAt - positionMs) / 1_000L).toInt().coerceAtLeast(1)
+            is NextUpCountdown.WallClock -> {
+                val deadline = SystemClock.elapsedRealtime() + countdown.remainingMs
+                while (true) {
+                    val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                    val current = nextUpOffer
+                    if (current == null || current.slot != offer.slot) return@LaunchedEffect
+                    nextUpOffer = current.copy(
+                        countdown = NextUpCountdown.WallClock(remaining, countdown.totalMs)
+                    )
+                    if (remaining <= 0L) break
+                    delay(100L)
+                }
             }
         }
-        nextUpSlot = null
-        nextUpDueAtMs = null
-        playSlot(slot)
+        nextUpOffer = null
+        playSlot(offer.slot)
     }
 
     var liveGuide by remember { mutableStateOf(EpgGuide.EMPTY) }
@@ -1542,11 +1619,13 @@ fun PlayerScreen(
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (playing) syncFrameRate()
-                // Pausing is the moment a viewer actually leaves; persist the
-                // playhead here instead of rewriting the whole library state
-                // file every few seconds during playback.
-                if (!playing && target.playbackState == Player.STATE_READY) {
-                    plan?.let { persistProgress(repository, it, activeEpisodeTitle, target) }
+                // Pausing or stopping is the moment a viewer leaves the film;
+                // persist the playhead at once so Continue Watching is current
+                // in the same app session, even while buffering.
+                if (!playing && target.playbackState != Player.STATE_IDLE) {
+                    progressPlan.value?.let {
+                        persistProgress(repository, it, progressEpisodeTitle.value, target)
+                    }
                 }
             }
 
@@ -1564,10 +1643,11 @@ fun PlayerScreen(
                     // countdown so a binge never stalls.
                     val slot = nextSlotLatest.value
                     if (!isLive && slot != null) {
-                        nextUpTotal = NEXT_UP_SECONDS
-                        nextUpSeconds = NEXT_UP_SECONDS
-                        nextUpDueAtMs = null
-                        nextUpSlot = slot
+                        val windowMs = NEXT_UP_SECONDS * 1_000L
+                        nextUpOffer = UpNextOffer(
+                            slot,
+                            NextUpCountdown.WallClock(windowMs, windowMs)
+                        )
                     } else if (isLive) {
                         // A provider that ends its live playlist (placeholder
                         // loops, VOD-style manifests) leaves the player parked on
@@ -1898,6 +1978,9 @@ fun PlayerScreen(
                     if (isLive || target.isCurrentMediaItemLive) {
                         runCatching { target.stop() }
                     } else {
+                        progressPlan.value?.let {
+                            persistProgress(repository, it, progressEpisodeTitle.value, target)
+                        }
                         target.pause()
                     }
                 }
@@ -2036,16 +2119,64 @@ fun PlayerScreen(
             canDirect = canDirect,
             autoDirectFailed = directFailed
         )
-        val proxied = if (!direct &&
-            (resolvedKind == StreamKind.HLS || isHlsUrl(resolvedUrl))
-        ) {
-            NativeStreamProxy.proxyHls(
+        val proxyRoute = proxyRouteFor(
+            direct = direct,
+            canBypassProxy = canDirect,
+            url = resolvedUrl,
+            kind = resolvedKind
+        )
+        if (proxyRoute == ProxyRoute.UNSUPPORTED_MANIFEST) {
+            // MPV cannot open HTTPS itself and the relay cannot rewrite DASH
+            // or SmoothStreaming child URLs. Surface that before the engine
+            // receives a URL it can never play.
+            runCatching { target.stop() }
+            directRoute = false
+            proxyFallback = false
+            proxyStreamId = null
+            liveStallRetryMs = null
+            retryPlanMs = null
+            reconnectNotice = null
+            failoverNote = null
+            nativeError = PlaybackFailure(
+                kind = FailureKind.SOURCE,
+                title = "Not supported on MPV",
+                detail = "MPV needs the local relay for HTTPS streams, but the " +
+                    "relay cannot follow DASH or SmoothStreaming URLs.",
+                action = "Switch to VLC or the built-in player, or choose another source."
+            )
+            return@LaunchedEffect
+        }
+        val proxied = when (proxyRoute) {
+            ProxyRoute.HLS -> NativeStreamProxy.proxyHls(
                 url = resolvedUrl,
                 userAgent = settings.userAgentString,
                 headers = playbackHeaders
             )
-        } else {
-            null
+            ProxyRoute.STREAM -> NativeStreamProxy.proxyStream(
+                url = resolvedUrl,
+                userAgent = settings.userAgentString,
+                headers = playbackHeaders
+            )
+            ProxyRoute.NONE, ProxyRoute.UNSUPPORTED_MANIFEST -> null
+        }
+        if (!canDirect && proxyRoute != ProxyRoute.NONE && proxied == null) {
+            // MPV must never fall back to a direct HTTPS URL when the relay
+            // failed to start; that only produces an opaque TLS failure.
+            runCatching { target.stop() }
+            directRoute = false
+            proxyFallback = false
+            proxyStreamId = null
+            liveStallRetryMs = null
+            retryPlanMs = null
+            reconnectNotice = null
+            failoverNote = null
+            nativeError = PlaybackFailure(
+                kind = FailureKind.NETWORK,
+                title = "Local relay unavailable",
+                detail = "MPV needs the local relay for HTTPS streams, but it could not start.",
+                action = "Reload, or choose another source."
+            )
+            return@LaunchedEffect
         }
         directRoute = proxied == null
         // The forced direct attempt is spent; a later reload follows the
@@ -2191,11 +2322,8 @@ fun PlayerScreen(
         val target = playerOrNull ?: return@LaunchedEffect
         // Native engines probe every rendition through the loopback proxy
         // before the first frame, so they get a wider tune window than Media3.
-        val tuneDeadlineMs = when {
-            target is NativeEnginePlayer -> NATIVE_TUNE_WATCHDOG_MS
-            isLive -> LIVE_TUNE_WATCHDOG_MS
-            else -> VOD_TUNE_WATCHDOG_MS
-        }
+        // Live native tunes keep the 30 s live budget so they retry on time.
+        val tuneDeadlineMs = tuneWatchdogMs(isLive, target is NativeEnginePlayer)
         val watchdog = TuneWatchdog(SystemClock.elapsedRealtime(), tuneDeadlineMs)
         val watched = target.asWatchdogPlayer()
         while (isActive) {
@@ -2383,15 +2511,16 @@ fun PlayerScreen(
         null
     }
 
-    // A progress write serializes the whole library state, so a 4 s cadence
-    // rewrote it hundreds of times per film. Half a minute keeps resume
-    // accurate; pause and dispose cover the moments a viewer actually leaves.
+    // Keep the saved playhead close to the running position so Continue
+    // Watching is current without waiting for a pause or an app restart. The
+    // store writes to disk on the IO dispatcher, so this cadence does not block
+    // playback or the UI.
     LaunchedEffect(playerOrNull, plan?.progressKey) {
         val target = playerOrNull ?: return@LaunchedEffect
         val activePlan = plan ?: return@LaunchedEffect
         try {
             while (true) {
-                delay(30_000)
+                delay(PROGRESS_SAVE_INTERVAL_MS)
                 persistProgress(repository, activePlan, activeEpisodeTitle, target)
             }
         } finally {
@@ -2686,7 +2815,7 @@ fun PlayerScreen(
     val anyDialog = panel != null || showPicker || openWithOpen
     LaunchedEffect(osdVisible, interaction, locked, anyDialog, isScrubbing) {
         if (!osdVisible || locked || anyDialog || isScrubbing) return@LaunchedEffect
-        delay(4_000)
+        delay(3_000)
         hideOsd()
     }
 
@@ -2696,6 +2825,15 @@ fun PlayerScreen(
         while (isActive) {
             clockText = clockFormatter.format(Date())
             delay(10_000)
+        }
+    }
+
+    // Live line speed for the top-right zone and the buffering spinner.
+    var networkBps by remember { mutableStateOf(0L) }
+    LaunchedEffect(playerOrNull, playbackUrl) {
+        while (isActive) {
+            networkBps = runCatching { PlaybackBandwidth.estimateBps() }.getOrDefault(0L)
+            delay(1_000L)
         }
     }
 
@@ -3205,8 +3343,8 @@ fun PlayerScreen(
                 // its CANCEL is reachable, instead of the OSD dock behind it.
                 if (current == null) return@onPreviewKeyEvent false
                 if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
-                    // Remote CH+/CH- surf live channels like LEFT/RIGHT; outside
-                    // live, consume them so they cannot wake the OSD instead.
+                    // Remote CH+/CH- surf live channels like LEFT/RIGHT.
+                    if (!osdVisible) wake(OsdFocus.PLAY)
                     if (isLive) {
                         if (nextUpSlot != null) dismissNextUp()
                         tuneChannel(if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP) 1 else -1)
@@ -3216,8 +3354,8 @@ fun PlayerScreen(
                 if (!osdVisible) {
                     when (keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            // LEFT/RIGHT also retire the pills; the seek itself
-                            // still runs so the remote stays predictable.
+                            // LEFT/RIGHT also retire the pills; any key wakes the OSD.
+                            wake(OsdFocus.PLAY)
                             if (resumeOfferAtMs != null) dismissResumeOffer()
                             if (nextUpSlot != null) dismissNextUp()
                             if (isLive) {
@@ -3229,6 +3367,7 @@ fun PlayerScreen(
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            wake(OsdFocus.PLAY)
                             if (resumeOfferAtMs != null) dismissResumeOffer()
                             if (nextUpSlot != null) dismissNextUp()
                             if (isLive) {
@@ -3248,8 +3387,10 @@ fun PlayerScreen(
                             // failure overlay keeps OK for its own buttons.
                             val offer = nextUpSlot
                             if (resumeOfferAtMs != null && nativeError == null) {
+                                wake(OsdFocus.PLAY)
                                 continueResumeOffer()
                             } else if (offer != null && nativeError == null) {
+                                wake(OsdFocus.PLAY)
                                 playSlot(offer)
                             } else {
                                 wake(OsdFocus.PLAY)
@@ -3450,8 +3591,19 @@ fun PlayerScreen(
         }
 
         if ((buffering || channelResolving) && current != null && !isScrubbing) {
+            // One centered spinner: the current line speed sits under it instead
+            // of a separate toast.
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Cinema.Gold, strokeWidth = 3.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Cinema.Gold, strokeWidth = 3.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = formatKbps(networkBps),
+                        color = Cinema.TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
 
@@ -3509,13 +3661,12 @@ fun PlayerScreen(
 
         // The pill owns the clean video surface; with the OSD up, its transport
         // and NEXT button already cover the same hand-off.
-        if (!osdVisible && !locked) {
-            nextUpSlot?.let { slot ->
+        if (!osdVisible && !locked && upNextState.isVisible) {
+            nextUpOffer?.let { offer ->
                 NextUpCard(
-                    slot = slot,
-                    seconds = nextUpSeconds,
-                    total = nextUpTotal,
-                    onPlayNow = { playSlot(slot) },
+                    slot = offer.slot,
+                    state = upNextState,
+                    onPlayNow = { playSlot(offer.slot) },
                     onDismiss = { dismissNextUp() },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -3571,7 +3722,7 @@ fun PlayerScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TvButton(
                             label = "RELOAD",
-                            glyph = "⟳",
+                            icon = AppIcon.REFRESH,
                             style = TvButtonStyle.PRIMARY,
                             onClick = {
                                 failedIndices = emptySet()
@@ -3591,7 +3742,7 @@ fun PlayerScreen(
                         if (isLive && channels.size > 1) {
                             TvButton(
                                 label = "SKIP TO NEXT",
-                                glyph = "⏭",
+                                icon = AppIcon.NEXT,
                                 style = TvButtonStyle.SECONDARY,
                                 onClick = {
                                     failedIndices = emptySet()
@@ -3607,7 +3758,7 @@ fun PlayerScreen(
                         if (current != null) {
                             TvButton(
                                 label = "OPEN WITH",
-                                glyph = "⤴",
+                                icon = AppIcon.EXTERNAL,
                                 style = TvButtonStyle.SECONDARY,
                                 onClick = { openOpenWith() }
                             )
@@ -3672,8 +3823,9 @@ fun PlayerScreen(
                     status = externalMessage ?: failoverNote ?: skipNotice
                         ?: searchStatus.takeIf { current != null },
                     clock = clockText,
+                    network = formatKbps(networkBps),
                     backFocus = backFocus,
-                    onBack = onExit,
+                    onBack = { leavePlayer() },
                     onBackFocusChange = { focused ->
                         backFocused = focused
                         if (focused) {
@@ -3927,7 +4079,7 @@ fun PlayerScreen(
                         } else {
                             "LOAD .SRT / .VTT FILE"
                         },
-                        glyph = "＋",
+                        icon = AppIcon.PLUS,
                         style = TvButtonStyle.SECONDARY,
                         compact = true,
                         onClick = {
@@ -4890,11 +5042,7 @@ private fun UnlockButton(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "🔒",
-            color = Cinema.Gold,
-            fontSize = 20.sp
-        )
+        AppIconGlyph(icon = AppIcon.LOCK, tint = Cinema.Gold, size = 20.dp)
         Text(
             text = if (holding) "HOLD TO UNLOCK…" else "HOLD OK TO UNLOCK",
             color = Cinema.TextSecondary,
@@ -5033,6 +5181,7 @@ private fun buildPlayer(
                     isLive,
                     profile.native.mpvCacheSeconds,
                     profile.byteBudget,
+                    profile.mpvHlsBitrate,
                     profile.amlogicFix
                 )
             } else {
@@ -5602,16 +5751,11 @@ private fun SourceSearchRow(step: StreamSearchStep, dense: Boolean = false) {
                     strokeWidth = 1.6.dp
                 )
             } else {
-                Text(
-                    when (step.phase) {
-                        StreamSearchPhase.FOUND -> "✓"
-                        StreamSearchPhase.EMPTY -> "–"
-                        else -> "✕"
-                    },
-                    color = phaseColor,
-                    fontSize = if (dense) 11.sp else 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                when (step.phase) {
+                    StreamSearchPhase.FOUND -> AppIconGlyph(AppIcon.CHECK, phaseColor, if (dense) 11.dp else 13.dp)
+                    StreamSearchPhase.EMPTY -> Text("- ", color = phaseColor, fontSize = if (dense) 11.sp else 13.sp)
+                    else -> AppIconGlyph(AppIcon.CLOSE, phaseColor, if (dense) 11.dp else 13.dp)
+                }
             }
         }
         Spacer(Modifier.width(10.dp))
@@ -5679,16 +5823,28 @@ private data class EpisodeSlot(
 
 private const val NEXT_UP_SECONDS = 8
 
+/** How the offered next episode is timed. */
+private sealed interface NextUpCountdown {
+    /** Credits offer: hand off when the playhead reaches [dueAtMs]. */
+    data class Playhead(val dueAtMs: Long) : NextUpCountdown
+
+    /** End-of-file offer: wall-clock countdown while the last frame is parked. */
+    data class WallClock(val remainingMs: Long, val totalMs: Long) : NextUpCountdown
+}
+
+private data class UpNextOffer(
+    val slot: EpisodeSlot,
+    val countdown: NextUpCountdown
+)
+
 @Composable
 private fun NextUpCard(
     slot: EpisodeSlot,
-    seconds: Int,
-    total: Int,
+    state: UpNextState,
     onPlayNow: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val fraction = (seconds.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)
     Column(
         modifier
             .width(240.dp)
@@ -5743,12 +5899,7 @@ private fun NextUpCard(
                     .clickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    "✕",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                AppIconGlyph(icon = AppIcon.CLOSE, tint = Color.White, size = 13.dp)
             }
         }
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -5768,7 +5919,7 @@ private fun NextUpCard(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Playing next in ${seconds}s",
+                "Playing next in ${state.remainingSeconds}s",
                 color = Cinema.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
@@ -5782,7 +5933,7 @@ private fun NextUpCard(
             ) {
                 Box(
                     Modifier
-                        .fillMaxWidth(fraction)
+                        .fillMaxWidth(state.progress)
                         .height(3.dp)
                         .background(Cinema.Gold)
                 )
@@ -5790,7 +5941,7 @@ private fun NextUpCard(
             Spacer(Modifier.height(10.dp))
             TvButton(
                 label = "PLAY NOW",
-                glyph = "▶",
+                icon = AppIcon.PLAY,
                 style = TvButtonStyle.PRIMARY,
                 compact = true,
                 onClick = onPlayNow
@@ -5852,7 +6003,7 @@ private fun ResumeCard(
         Spacer(Modifier.height(10.dp))
         TvButton(
             label = "CONTINUE AT $clock",
-            glyph = "▶",
+            icon = AppIcon.PLAY,
             style = TvButtonStyle.PRIMARY,
             compact = true,
             onClick = onContinue
@@ -5860,7 +6011,7 @@ private fun ResumeCard(
         Spacer(Modifier.height(4.dp))
         TvButton(
             label = "START OVER",
-            glyph = "↺",
+            icon = AppIcon.REPLAY,
             style = TvButtonStyle.SECONDARY,
             compact = true,
             onClick = onStartOver
@@ -6064,6 +6215,9 @@ private fun formatBitrate(bitsPerSecond: Long): String {
     }
     return "${bitsPerSecond / 1_000} kbps"
 }
+
+private fun formatKbps(bitsPerSecond: Long): String =
+    if (bitsPerSecond <= 0) "— kbps" else "${bitsPerSecond / 1_000} kbps"
 
 private fun formatFrameRate(fps: Float): String =
     if (fps >= 10f) "%.0f".format(fps) else "%.2f".format(fps)

@@ -563,4 +563,117 @@ class NativeStreamProxyTest {
         assertTrue(!NativeStreamProxy.isLoopbackHost("127.0.0.1:41234/path", 41234))
         assertTrue(!NativeStreamProxy.isLoopbackHost("[::1]:41234", 41234))
     }
+
+    @Test
+    fun proxyPoolIsSeparateFromPlayerPool() {
+        assertTrue(Http.client.connectionPool !== Http.proxyUpstreamPool)
+        assertTrue(Http.streamingClient.connectionPool !== Http.proxyUpstreamPool)
+        assertTrue(Http.client.connectionPool === Http.streamingClient.connectionPool)
+        assertTrue(NativeStreamProxy.usesDedicatedUpstreamPool())
+    }
+
+    @Test
+    fun proxyWorkerAndIdleLimitsMatchThePlaybackTuning() {
+        assertEquals(24, NativeStreamProxy.MAX_WORKERS)
+        assertEquals(4, NativeStreamProxy.KEEP_ALIVE_SECONDS)
+    }
+
+    @Test
+    fun idleLoopbackSocketsTimeOutAfterFourSeconds() {
+        val handle = NativeStreamProxy.proxyHls(
+            url = "http://localhost:9/live/idle.m3u8",
+            userAgent = "UA"
+        ) ?: error("proxy did not start")
+        val url = java.net.URL(handle.url)
+        val socket = java.net.Socket()
+        try {
+            socket.soTimeout = 8_000
+            val startedAt = System.nanoTime()
+            socket.connect(java.net.InetSocketAddress(url.host, url.port), 2_000)
+            // Send nothing: the worker waits for a request line until the idle timeout.
+            val result = runCatching { socket.getInputStream().read() }
+            val elapsedMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                System.nanoTime() - startedAt
+            )
+            assertTrue(
+                "idle socket was not closed after ~4 s (read=$result, elapsed=$elapsedMs ms)",
+                result.isSuccess && result.getOrNull() == -1
+            )
+            assertTrue(
+                "idle close took $elapsedMs ms, expected about 4 s",
+                elapsedMs in 2_500..8_500
+            )
+        } finally {
+            runCatching { socket.close() }
+        }
+    }
+
+    @Test
+    fun moreIdleSocketsThanOldWorkerCapDoNotStarveNewRequests() {
+        val server = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 10_000
+        val playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg.ts\n"
+        Thread {
+            repeat(2) {
+                runCatching {
+                    server.accept().use { client ->
+                        client.soTimeout = 10_000
+                        client.getInputStream().bufferedReader(Charsets.ISO_8859_1).apply {
+                            readLine()
+                            while (readLine()?.isNotEmpty() == true) Unit
+                        }
+                        val body = playlist.toByteArray()
+                        client.getOutputStream().apply {
+                            write(
+                                ("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\n" +
+                                    "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n")
+                                    .toByteArray(Charsets.US_ASCII)
+                            )
+                            write(body)
+                            flush()
+                        }
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+        try {
+            val handle = NativeStreamProxy.proxyHls(
+                url = "http://localhost:${server.localPort}/live/index.m3u8",
+                userAgent = "UA"
+            ) ?: error("proxy did not start")
+            val url = java.net.URL(handle.url)
+            // More idle sockets than the old 12-worker pool could park (12) while
+            // the new 24-worker pool still has workers left for real requests.
+            val idle = (1..13).map {
+                java.net.Socket().apply {
+                    connect(java.net.InetSocketAddress(url.host, url.port), 2_000)
+                }
+            }
+            try {
+                Thread.sleep(300)
+                val startedAt = System.nanoTime()
+                val connection = java.net.URL(handle.url).openConnection()
+                connection.connectTimeout = 5_000
+                connection.readTimeout = 3_000
+                val body = connection.getInputStream().use {
+                    it.readBytes().toString(Charsets.UTF_8)
+                }
+                val elapsedMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                    System.nanoTime() - startedAt
+                )
+                assertTrue(body.startsWith("#EXTM3U"))
+                assertTrue(
+                    "new request waited $elapsedMs ms behind 13 idle sockets",
+                    elapsedMs < 2_500
+                )
+            } finally {
+                idle.forEach { runCatching { it.close() } }
+            }
+        } finally {
+            server.close()
+        }
+    }
 }

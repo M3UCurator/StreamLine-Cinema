@@ -14,6 +14,40 @@ import java.net.UnknownHostException
 
 class TmdbException(message: String) : IOException(message)
 
+/**
+ * Session-scoped record of titles whose TMDB detail endpoint answered 404/410.
+ * The list filter is local and makes no requests: a gone title is marked when
+ * someone opens it, then disappears from later search and discovery results.
+ */
+internal class UnavailableTitles(private val limit: Int = 5_000) {
+    private val keys = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    private fun key(type: MediaType, tmdbId: Int): String = "${type.name}:$tmdbId"
+
+    fun isUnavailable(type: MediaType, tmdbId: Int): Boolean =
+        keys.containsKey(key(type, tmdbId))
+
+    fun mark(type: MediaType, tmdbId: Int) {
+        if (keys.size >= limit) keys.clear()
+        keys[key(type, tmdbId)] = true
+    }
+
+    fun clear(type: MediaType, tmdbId: Int) {
+        keys.remove(key(type, tmdbId))
+    }
+
+    fun filter(items: List<CatalogItem>): List<CatalogItem> =
+        items.filterNot { isUnavailable(it.type, it.tmdbId) }
+
+    companion object {
+        /** True only for the TMDB errors that mean the title does not exist. */
+        fun isGoneError(t: Throwable): Boolean {
+            val message = t.message.orEmpty()
+            return message.contains("TMDB HTTP 404") || message.contains("TMDB HTTP 410")
+        }
+    }
+}
+
 class TmdbClient(private val settingsStore: SettingsStore) {
 
     private val settings get() = settingsStore.settings.value
@@ -23,6 +57,9 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         const val SEARCH_PAGES = 10
         const val TMDB_PAGE_SIZE = 20
     }
+
+    /** Titles whose detail endpoint answered 404/410 this session. */
+    private val unavailable = UnavailableTitles()
 
     suspend fun search(query: String, filter: MediaType?, adult: Boolean): List<CatalogItem> {
         val path = when (filter) {
@@ -42,26 +79,26 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         // extra pages are best effort and never fail the query as a whole.
         val lastPage = minOf(SEARCH_PAGES, first.optInt("total_pages", 1).coerceAtLeast(1))
         if (lastPage <= 1 || firstPage.size < TMDB_PAGE_SIZE) {
-            return firstPage.distinctBy { it.key }
+            return availableOnly(firstPage.distinctBy { it.key })
         }
         val extra = coroutineScope {
             (2..lastPage).map { page ->
                 async { runCatching { requestJson(path, params(page)) }.getOrNull() }
             }.awaitAll()
         }
-        return (firstPage + extra.filterNotNull().flatMap {
+        return availableOnly((firstPage + extra.filterNotNull().flatMap {
             parseResults(it.optJSONArray("results"), filter, "TMDB Search")
-        }).distinctBy { it.key }
+        }).distinctBy { it.key })
     }
 
     suspend fun trending(): List<CatalogItem> {
         val json = requestJson("trending/all/week", emptyMap())
-        return parseResults(json.optJSONArray("results"), null, "TMDB Trending")
+        return availableOnly(parseResults(json.optJSONArray("results"), null, "TMDB Trending"))
     }
 
     suspend fun discover(path: String, type: MediaType, page: Int = 1): List<CatalogItem> {
         val json = requestJson(path, mapOf("page" to page.toString()))
-        return parseResults(json.optJSONArray("results"), type, "TMDB")
+        return availableOnly(parseResults(json.optJSONArray("results"), type, "TMDB"))
     }
 
     /**
@@ -73,8 +110,10 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         val path = if (type == MediaType.MOVIE) "movie/$tmdbId/recommendations"
         else "tv/$tmdbId/recommendations"
         val json = requestJson(path, mapOf("page" to "1"))
-        return parseResults(json.optJSONArray("results"), type, "TMDB Recommendations")
-            .distinctBy { it.key }
+        return availableOnly(
+            parseResults(json.optJSONArray("results"), type, "TMDB Recommendations")
+                .distinctBy { it.key }
+        )
     }
 
     suspend fun preset(category: String): List<CatalogItem> {
@@ -84,18 +123,30 @@ class TmdbClient(private val settingsStore: SettingsStore) {
     }
 
     suspend fun movieDetail(id: Int): CatalogItem {
-        val o = requestJson(
-            "movie/$id",
-            mapOf("append_to_response" to "release_dates,external_ids,credits,images")
-        )
+        val o = try {
+            requestJson(
+                "movie/$id",
+                mapOf("append_to_response" to "release_dates,external_ids,credits,images")
+            )
+        } catch (t: Throwable) {
+            if (UnavailableTitles.isGoneError(t)) unavailable.mark(MediaType.MOVIE, id)
+            throw t
+        }
+        unavailable.clear(MediaType.MOVIE, id)
         return parseMovieDetail(o)
     }
 
     suspend fun tvDetail(id: Int): CatalogItem {
-        val o = requestJson(
-            "tv/$id",
-            mapOf("append_to_response" to "content_ratings,external_ids,credits,images")
-        )
+        val o = try {
+            requestJson(
+                "tv/$id",
+                mapOf("append_to_response" to "content_ratings,external_ids,credits,images")
+            )
+        } catch (t: Throwable) {
+            if (UnavailableTitles.isGoneError(t)) unavailable.mark(MediaType.TV, id)
+            throw t
+        }
+        unavailable.clear(MediaType.TV, id)
         return parseTvDetail(o)
     }
 
@@ -146,7 +197,7 @@ class TmdbClient(private val settingsStore: SettingsStore) {
             val next = requestJson("list/$listId", mapOf("page" to page.toString()))
             items += parseResults(next.optJSONArray("items"), null, "TMDB List")
         }
-        return items.distinctBy { it.key }
+        return availableOnly(items.distinctBy { it.key })
     }
 
     suspend fun testConnection(): String {
@@ -155,6 +206,15 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         if (imageBase.isBlank()) throw TmdbException("TMDB responded, but the configuration payload was empty")
         return "Connected · TMDB API ready"
     }
+
+    /**
+     * Cheap local filter: drops titles already confirmed gone (404/410) when
+     * their detail was opened in this session. No extra requests are made; the
+     * detail fetch itself marks a title unavailable when TMDB answers 404.
+     */
+    fun keepAvailable(items: List<CatalogItem>): List<CatalogItem> = availableOnly(items)
+
+    private fun availableOnly(items: List<CatalogItem>): List<CatalogItem> = unavailable.filter(items)
 
     private suspend fun requestJson(path: String, params: Map<String, String>): JSONObject {
         val current = settings
@@ -227,7 +287,9 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         while (true) {
             // Plain data: the reply body is read and the response closed on the
             // OkHttp callback thread, never on the caller's dispatcher.
-            val reply = Http.client.awaitText(request, 256 * 1024)
+            // Long-running series carry huge season payloads (1,000+ episodes),
+            // so the cap matches the addon resource limit instead of 256 KiB.
+            val reply = Http.client.awaitText(request, 4 * 1024 * 1024)
             val code = reply.code
             val body = reply.body
             if (code == 429 && attempt < 2) {
@@ -247,6 +309,22 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         }
     }
 
+    /** Origin countries from `origin_country` or the details endpoint's `production_countries`. */
+    private fun originCountries(o: JSONObject): List<String> {
+        val origin = o.optJSONArray("origin_country")
+        if (origin != null) {
+            return (0 until origin.length())
+                .mapNotNull { origin.optString(it).takeIf(String::isNotBlank) }
+                .distinct()
+        }
+        val production = o.optJSONArray("production_countries") ?: return emptyList()
+        return (0 until production.length())
+            .mapNotNull { i ->
+                production.optJSONObject(i)?.optString("iso_3166_1")?.takeIf(String::isNotBlank)
+            }
+            .distinct()
+    }
+
     private fun parseResults(
         results: JSONArray?,
         forcedType: MediaType?,
@@ -259,12 +337,15 @@ class TmdbClient(private val settingsStore: SettingsStore) {
                 when (o.optString("media_type")) {
                     "movie" -> MediaType.MOVIE
                     "tv" -> MediaType.TV
-                    // Some curated lists omit media_type; infer it from the payload shape.
-                    else -> when {
+                    "" -> when {
+                        // Some curated lists omit media_type; infer it from the payload shape.
                         o.has("title") || o.has("release_date") -> MediaType.MOVIE
                         o.has("name") || o.has("first_air_date") -> MediaType.TV
                         else -> return@mapNotNull null
                     }
+                    // A tagged entry that is not a movie or show (for example a
+                    // person from search/multi) must never become a catalog title.
+                    else -> return@mapNotNull null
                 }
             }
             val id = o.optInt("id")
@@ -285,6 +366,7 @@ class TmdbClient(private val settingsStore: SettingsStore) {
                 rating = o.doubleOrNull("vote_average")?.takeIf { it > 0 },
                 voteCount = o.intOrNull("vote_count"),
                 originalLanguage = o.optString("original_language"),
+                originCountries = originCountries(o),
                 genres = Genres.names(mediaType, o.optJSONArray("genre_ids")?.let { arr ->
                     (0 until arr.length()).map { arr.optInt(it) }
                 }.orEmpty()),
@@ -313,6 +395,7 @@ class TmdbClient(private val settingsStore: SettingsStore) {
             voteCount = o.intOrNull("vote_count"),
             certification = cert,
             originalLanguage = o.optString("original_language"),
+            originCountries = originCountries(o),
             genres = genres,
             runtimeMinutes = o.intOrNull("runtime"),
             logoUrl = titleLogo(o),
@@ -358,6 +441,7 @@ class TmdbClient(private val settingsStore: SettingsStore) {
             voteCount = o.intOrNull("vote_count"),
             certification = tvCertification(o),
             originalLanguage = o.optString("original_language"),
+            originCountries = originCountries(o),
             genres = genres,
             runtimeMinutes = runtime,
             logoUrl = titleLogo(o),

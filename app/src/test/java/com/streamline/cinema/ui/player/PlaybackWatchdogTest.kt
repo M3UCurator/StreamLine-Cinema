@@ -95,6 +95,31 @@ class PlaybackWatchdogTest {
     }
 
     @Test
+    fun nativeLiveTuneRetriesNearThirtySecondsNotSixty() {
+        assertEquals(30_000L, NATIVE_LIVE_TUNE_WATCHDOG_MS)
+        assertEquals(NATIVE_LIVE_TUNE_WATCHDOG_MS, tuneWatchdogMs(isLive = true, nativeEngine = true))
+        assertEquals(NATIVE_TUNE_WATCHDOG_MS, tuneWatchdogMs(isLive = false, nativeEngine = true))
+        assertEquals(LIVE_TUNE_WATCHDOG_MS, tuneWatchdogMs(isLive = true, nativeEngine = false))
+        assertEquals(VOD_TUNE_WATCHDOG_MS, tuneWatchdogMs(isLive = false, nativeEngine = false))
+        assertTrue(NATIVE_LIVE_TUNE_WATCHDOG_MS < NATIVE_TUNE_WATCHDOG_MS)
+
+        val watchdog = TuneWatchdog(
+            startedAtMs = 0L,
+            deadlineMs = tuneWatchdogMs(isLive = true, nativeEngine = true)
+        )
+        assertEquals(TuneDecision.Continue, watchdog.tick(FakePlayer(), 29_999L, false, true, true))
+        assertEquals(TuneDecision.TryProxy, watchdog.tick(FakePlayer(), 30_000L, false, true, true))
+    }
+
+    @Test
+    fun nativeLiveStallRetryStartsNearThirtySeconds() {
+        // The live buffering grace ends at 30 s; the first live retry waits 1 s
+        // more, so a stalled native live stream is retried near 30 s.
+        assertEquals(31_000L, LIVE_BUFFERING_PROGRESS_GRACE_MS + stallRetryDelayMs(1, isLive = true))
+        assertTrue(LIVE_BUFFERING_PROGRESS_GRACE_MS + stallRetryDelayMs(1, isLive = true) <= 31_000L)
+    }
+
+    @Test
     fun tuneOnlyFallsBackToTheProxyForHls() {
         val watchdog = TuneWatchdog(startedAtMs = 0L, deadlineMs = 20_000L)
         assertEquals(

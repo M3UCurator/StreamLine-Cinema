@@ -332,6 +332,8 @@ data class CatalogItem(
     val certification: String? = null,
     /** ISO 639-1 from TMDB; empty on records that never carried one. */
     val originalLanguage: String = "",
+    /** ISO 3166-1 origin countries from TMDB; empty when the payload had none. */
+    val originCountries: List<String> = emptyList(),
     val genres: List<String> = emptyList(),
     val runtimeMinutes: Int? = null,
     /** Transparent title logo art, when TMDB publishes one. */
@@ -372,6 +374,7 @@ data class CatalogItem(
         put("voteCount", voteCount ?: JSONObject.NULL)
         put("certification", certification ?: JSONObject.NULL)
         put("originalLanguage", originalLanguage)
+        put("originCountries", JSONArray(originCountries))
         put("genres", JSONArray(genres))
         put("runtimeMinutes", runtimeMinutes ?: JSONObject.NULL)
         put("logoUrl", logoUrl ?: JSONObject.NULL)
@@ -400,6 +403,9 @@ data class CatalogItem(
             voteCount = o.intOrNull("voteCount"),
             certification = o.stringOrNull("certification"),
             originalLanguage = o.optString("originalLanguage"),
+            originCountries = o.optJSONArray("originCountries")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+            }.orEmpty(),
             genres = o.optJSONArray("genres")?.let { arr ->
                 (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
             }.orEmpty(),
@@ -470,8 +476,8 @@ data class AppSettings(
     val bufferTier: BufferTier = BufferTier.BALANCED,
     /**
      * Pins Media3's progressive MP4/MKV window to 15 s fill / 50 s forward
-     * buffer (2.5 s start, 5 s re-buffer) whatever the tier says. Adaptive
-     * streams and low-RAM devices keep their own windows.
+     * buffer (3.5 s start, 8 s re-buffer) whatever the tier says. Adaptive
+     * streams keep their own windows; the byte budget still caps low-RAM memory.
      */
     val highCapacityBuffer: Boolean = false,
     val sortMode: SortMode = SortMode.RECENT,

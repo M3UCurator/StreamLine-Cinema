@@ -77,6 +77,8 @@ import com.streamline.cinema.data.nextUpEpisode
 import com.streamline.cinema.data.todayStamp
 import com.streamline.cinema.data.trackedSeasons
 import com.streamline.cinema.data.watchedEpisodesFor
+import com.streamline.cinema.ui.AppIcon
+import com.streamline.cinema.ui.AppIconGlyph
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
@@ -493,10 +495,10 @@ fun DetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             item.rating?.let {
-                                InfoPill("★ %.1f".format(it), Cinema.Gold, Glass.AccentWash)
+                                InfoPill("%.1f".format(it), Cinema.Gold, Glass.AccentWash, icon = AppIcon.STAR)
                             }
                             item.certification?.takeIf { it.isNotBlank() }?.let {
-                                InfoPill("⛨ $it", Cinema.TextPrimary, Cinema.PanelRaised)
+                                InfoPill(it, Cinema.TextPrimary, Cinema.PanelRaised, icon = AppIcon.SHIELD)
                             }
                             item.yearLabel.takeIf { it.isNotBlank() }?.let {
                                 InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
@@ -597,7 +599,7 @@ fun DetailScreen(
                         ) {
                             TvButton(
                                 label = playLabel,
-                                glyph = "▶",
+                                icon = AppIcon.PLAY,
                                 enabled = playEnabled,
                                 onClick = {
                                     onPlay(
@@ -616,7 +618,7 @@ fun DetailScreen(
                             )
                             TvButton(
                                 label = if (isFavorite) "FAVORITED" else "FAVORITE",
-                                glyph = if (isFavorite) "★" else "☆",
+                                icon = if (isFavorite) AppIcon.STAR else AppIcon.STAR_OUTLINE,
                                 style = TvButtonStyle.SECONDARY,
                                 dense = true,
                                 onClick = { vm.toggleFavorite(item) }
@@ -624,7 +626,7 @@ fun DetailScreen(
                             if (savedItem == null && item.key !in kidsApproved) {
                                 TvButton(
                                     label = if (importingItem) "IMPORTING…" else "ADD TO LIBRARY",
-                                    glyph = "＋",
+                                    icon = AppIcon.PLUS,
                                     style = TvButtonStyle.SECONDARY,
                                     dense = true,
                                     enabled = !importingItem,
@@ -638,7 +640,7 @@ fun DetailScreen(
                                 val inKids = item.key in kidsApproved
                                 TvButton(
                                     label = if (inKids) "IN KIDS LIBRARY" else "ADD TO KIDS",
-                                    glyph = if (inKids) "✓" else "⛨",
+                                    icon = if (inKids) AppIcon.CHECK else AppIcon.SHIELD,
                                     style = TvButtonStyle.SECONDARY,
                                     dense = true,
                                     onClick = {
@@ -681,7 +683,7 @@ fun DetailScreen(
                                     } else {
                                         "MARK S$selectedSeason WATCHED"
                                     },
-                                    glyph = "✓",
+                                    icon = AppIcon.CHECK,
                                     style = TvButtonStyle.SECONDARY,
                                     compact = true,
                                     enabled = trackedSelectedSeason != null,
@@ -1143,13 +1145,22 @@ private fun EpisodeRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        Text(
-            text = if (watched) "✓ WATCHED" else "▶",
-            color = if (watched || focused) Cinema.Gold else Cinema.TextMuted,
-            fontSize = if (watched) 10.sp else 16.sp,
-            letterSpacing = if (watched) 1.2.sp else 0.sp,
-            modifier = Modifier.padding(horizontal = 10.dp)
-        )
+        if (watched) {
+            Text(
+                text = "WATCHED",
+                color = Cinema.Gold,
+                fontSize = 10.sp,
+                letterSpacing = 1.2.sp,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+        } else {
+            AppIconGlyph(
+                icon = AppIcon.PLAY,
+                tint = if (focused) Cinema.Gold else Cinema.TextMuted,
+                size = 15.dp,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+        }
     }
 }
 

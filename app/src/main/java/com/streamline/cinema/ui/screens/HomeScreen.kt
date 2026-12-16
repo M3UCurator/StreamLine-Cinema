@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -69,6 +71,8 @@ import com.streamline.cinema.data.tmdbGenresMap
 import com.streamline.cinema.data.toMediaItem
 import com.streamline.cinema.data.sortedByNewest
 import com.streamline.cinema.ui.AppTab
+import com.streamline.cinema.ui.AppIcon
+import com.streamline.cinema.ui.AppIconGlyph
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
@@ -285,14 +289,15 @@ fun HomeScreen(
                 .background(
                     Brush.verticalGradient(
                         0f to Cinema.Ink.copy(alpha = 0.40f),
-                        0.24f to Color.Transparent,
-                        0.70f to Color.Transparent,
-                        1f to Cinema.Ink.copy(alpha = 0.92f)
+                        0.20f to Color.Transparent,
+                        0.58f to Color.Transparent,
+                        0.72f to Cinema.Ink.copy(alpha = 0.55f),
+                        0.88f to Cinema.Ink.copy(alpha = 0.92f),
+                        1f to Cinema.Ink
                     )
                 )
         )
         Column(Modifier.fillMaxSize()) {
-            Spacer(Modifier.height(CinemaDimens.TopBarHeight + 12.dp))
             HeroCarousel(
                 picks = heroPicks,
                 index = heroIndex,
@@ -324,7 +329,7 @@ fun HomeScreen(
                 columns = GridCells.Adaptive(posterStyle.gridCellWidth),
                 contentPadding = PaddingValues(
                     start = 48.dp,
-                    top = 8.dp,
+                    top = 12.dp,
                     end = 48.dp,
                     bottom = 56.dp
                 ),
@@ -352,7 +357,7 @@ fun HomeScreen(
                 LazyRow(
                     state = rowState,
                     flingBehavior = snap,
-                    contentPadding = PaddingValues(start = 6.dp, end = LocalPosterStyle.current.continueWidth - 16.dp, top = 4.dp, bottom = 4.dp),
+                    contentPadding = PaddingValues(start = 6.dp, end = LocalPosterStyle.current.continueWidth - 16.dp, top = 10.dp, bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     items(continueWatching, key = { it.first.groupKey }) { (entry, item) ->
@@ -400,7 +405,7 @@ fun HomeScreen(
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("→", color = Cinema.Gold, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                                AppIconGlyph(icon = AppIcon.ARROW_RIGHT, tint = Cinema.Gold, size = 34.dp)
                             }
                             Spacer(Modifier.height(9.dp))
                             Text(
@@ -652,11 +657,14 @@ private fun HeroCarousel(
     // Bright artwork sits behind the copy now, so the type carries its own shade
     // instead of the whole backdrop being graded down for it.
     val heroTextShadow = Shadow(Cinema.Ink.copy(alpha = 0.9f), Offset(0f, 1f), 10f)
+    // On a 540 dp-tall TV the hero cannot hold the full artwork sizes, so trim
+    // the logo, spacing and synopsis to keep the copy inside the 58% billboard.
+    val compactHero = LocalConfiguration.current.screenHeightDp <= 600
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(440.dp)
+            .fillMaxHeight(0.58f)
             // Touch devices can swipe the hero; the pagination dashes are the remote path.
             .pointerInput(picks.size) {
                 detectHorizontalDragGestures(
@@ -677,11 +685,16 @@ private fun HeroCarousel(
         Column(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                // The grid's content padding already supplies the screen gutter;
-                // a second one here would knock the hero out of line with the rails.
-                .padding(end = 24.dp)
+                .fillMaxWidth()
+                // Side gutters match the grid so copy never sits on the edge and
+                // the focused button's growth stays on screen.
+                .padding(
+                    start = 48.dp,
+                    end = 48.dp,
+                    top = CinemaDimens.TopBarHeight + if (compactHero) 6.dp else 12.dp,
+                    bottom = 24.dp
+                )
                 .widthIn(max = 760.dp)
-                .padding(bottom = 24.dp)
         ) {
             if (featured != null && !logoUrl.isNullOrBlank()) {
                 // Studio logo art when TMDB has one; the name stays the fallback.
@@ -693,19 +706,27 @@ private fun HeroCarousel(
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.BottomStart,
                     modifier = Modifier
-                        .widthIn(max = 470.dp)
-                        .height(118.dp)
+                        .widthIn(max = if (compactHero) 360.dp else 470.dp)
+                        .height(if (compactHero) 80.dp else 118.dp)
                 )
             } else {
                 Text(
                     text = featured?.title ?: if (kidsMode) "Kids Mode" else "Your cinema. Your remote.",
                     color = Cinema.TextPrimary,
-                    style = CinemaType.HeroTitle.copy(shadow = heroTextShadow),
+                    style = if (compactHero) {
+                        CinemaType.HeroTitle.copy(
+                            fontSize = 32.sp,
+                            lineHeight = 36.sp,
+                            shadow = heroTextShadow
+                        )
+                    } else {
+                        CinemaType.HeroTitle.copy(shadow = heroTextShadow)
+                    },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(if (compactHero) 8.dp else 12.dp))
             if (featured != null) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -715,7 +736,7 @@ private fun HeroCarousel(
                         InfoBadge("TMDB", "%.1f".format(it), Cinema.Tmdb)
                     }
                     featured.certification?.takeIf { it.isNotBlank() }?.let {
-                        InfoPill("⛨ $it", Cinema.TextPrimary, Cinema.PanelRaised)
+                        InfoPill(it, Cinema.TextPrimary, Cinema.PanelRaised, icon = AppIcon.SHIELD)
                     }
                     val runtime = formatRuntime(featured.runtimeMinutes)
                     if (featured.isSeries) {
@@ -740,22 +761,22 @@ private fun HeroCarousel(
                         InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
                     }
                 }
-                Spacer(Modifier.height(11.dp))
+                Spacer(Modifier.height(if (compactHero) 8.dp else 11.dp))
                 Text(
                     text = featured.overview.ifBlank {
                         featured.tagline.ifBlank { "Press play to start streaming." }
                     },
                     color = Cinema.TextSecondary,
                     style = CinemaType.HeroSynopsis.copy(shadow = heroTextShadow),
-                    maxLines = 3,
+                    maxLines = if (compactHero) 2 else 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 640.dp)
                 )
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(if (compactHero) 12.dp else 18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TvButton(
                         label = "PLAY",
-                        glyph = "▶",
+                        icon = AppIcon.PLAY,
                         onClick = { onPlay(featured) },
                         style = TvButtonStyle.PRIMARY,
                         focusRequester = playFocusRequester,
@@ -784,14 +805,14 @@ private fun HeroCarousel(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TvButton(
                         label = if (hasTmdb) "OPEN SETTINGS" else "ADD TMDB KEY",
-                        glyph = "⚙",
+                        icon = AppIcon.SETTINGS,
                         onClick = onSetup,
                         style = TvButtonStyle.PRIMARY,
                         focusRequester = playFocusRequester
                     )
                     TvButton(
                         label = if (kidsMode) "PROFILES" else "IMPORT FROM MOVIES",
-                        glyph = if (kidsMode) "◉" else "↧",
+                        icon = if (kidsMode) AppIcon.CIRCLE_FILLED else AppIcon.DOWNLOAD,
                         onClick = if (kidsMode) onProfiles else onImport,
                         style = TvButtonStyle.SECONDARY
                     )
@@ -853,7 +874,7 @@ private fun KidsLibraryHint(onOpenProfiles: () -> Unit) {
                 .glassSurface(shape = CircleShape, base = Glass.Control)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            Text("⛨", color = Cinema.Gold, fontSize = 18.sp)
+            AppIconGlyph(icon = AppIcon.SHIELD, tint = Cinema.Gold, size = 18.dp)
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
@@ -893,7 +914,7 @@ private fun LibraryHint(onImport: () -> Unit) {
                 .glassSurface(shape = CircleShape, base = Glass.Control)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Text("↧", color = Cinema.Gold, fontSize = 20.sp)
+            AppIconGlyph(icon = AppIcon.DOWNLOAD, tint = Cinema.Gold, size = 20.dp)
         }
         Text(
             "Build your Cinema Hall",

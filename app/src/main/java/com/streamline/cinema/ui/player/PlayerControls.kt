@@ -74,6 +74,7 @@ internal fun PlayerTopHeader(
     meta: String,
     status: String?,
     clock: String,
+    network: String = "",
     backFocus: FocusRequester,
     onBack: () -> Unit,
     onBackFocusChange: (Boolean) -> Unit = {},
@@ -123,12 +124,25 @@ internal fun PlayerTopHeader(
             }
         }
         Spacer(Modifier.width(18.dp))
-        Text(
-            text = clock,
-            color = Cinema.TextPrimary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        // Top-right zone: clock over the live network estimate.
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = clock,
+                color = Cinema.TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (network.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = network,
+                    color = Cinema.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 

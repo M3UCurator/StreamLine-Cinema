@@ -57,11 +57,10 @@ fun BrandMark(
                 .background(Cinema.Gold),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                "▶",
-                color = Cinema.Ink,
-                fontSize = (tileSize.value * 0.44f).sp,
-                fontWeight = FontWeight.Bold
+            AppIconGlyph(
+                icon = AppIcon.PLAY,
+                tint = Cinema.Ink,
+                size = tileSize * 0.44f
             )
         }
         Spacer(Modifier.width(10.dp))

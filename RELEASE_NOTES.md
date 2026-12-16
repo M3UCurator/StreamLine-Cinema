@@ -1,3 +1,34 @@
+# StreamLine Cinema v12.139
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.
+
+## New in 12.139 — playback reliability, native engine parity and UI polish
+
+- **MPV opens HTTPS streams through the relay.** HLS streams use the playlist relay and progressive HTTPS streams use the stream relay. HTTPS DASH and SmoothStreaming fail with a clear message instead of a TLS handshake failure. MPV no longer waits for the tune watchdog on an error `END_FILE`, and cache refills report as buffering.
+- **MPV cache and bitrate controls work as selected.** The demuxer byte cap follows `cache-secs` (about 75 MB for the 30 s high-capacity window) and still respects the low-RAM budget. MPV sets `hls-bitrate` from the bandwidth cap or quality limit, using the lower value when both are set.
+- **VLC and live caches follow the selection.** VLC file cache now follows the buffer tier and high-capacity setting, and duplicate per-media network/live options are removed. Live channels get their own longer native cache values. The MP4/MKV high-capacity switch no longer changes adaptive or live caches, and Settings shows separate cache rows for MP4/MKV, HLS/DASH and live.
+- **Rebuilds and Settings match each engine.** Native rebuild keys now include only settings that engine reads. ABR changes rebuild VLC. Settings states clearly which quality, ABR, fast-start and bandwidth controls apply to built-in, VLC and MPV.
+- **Native live recovery is faster.** A native live tune now retries near 30 s, a stalled native live stream reloads, and a proxy-only engine retries the same source through the proxy.
+- **Continue Watching updates in the same session.** Progress saves every 5 s and at once on pause, stop, back, background and player close, before the player is released. The Home rail reflects the new playhead without closing and reopening the app.
+- **Up Next uses one countdown state.** The card and auto-play share pure playhead and end-of-file wall-clock logic with unit tests.
+- **Vector icons and player OSD.** Drawn vector icons replace text glyphs across the app. The player OSD wakes on any key, shows line speed and the buffering rate, and keeps the clock in the top bar.
+- **Home and Playroom layout.** The Home hero adapts to short TV screens, and Playroom episode lists keep a six-row window for long-running series.
+- **Discovery and library.** Language ranking now breaks ties by origin country (ZA, US, CA, GB, AU, NZ). Titles that answer TMDB 404/410 are removed from search, home and discovery lists after they are opened. Long-running series load larger TMDB payloads.
+
+## Verification
+
+Local JVM unit tests passed all 434 tests, including new tests for proxy routing and recovery, native watchdogs, buffer tuning, MPV HLS bitrate mapping, Up Next, ranking and unavailable-title filtering. The script tests passed 43 tests. No device or emulator was used; playback and UI changes rest on code review and unit tests. The release gate checks package, versionCode 120139, versionName 12.139 and the pinned signing certificate on both APKs.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.139.apk` (armeabi-v7a, for TV boxes) and `Cinema<ddMMyy>v12.139-allabis.apk` (all ABIs). Both are signed with the same Android debug certificate as every earlier release; their sizes and SHA-256 digests are recorded in the attached `.release-manifest.json`.
+
+Install the 32-bit build on Android TV boxes. Install the all-ABI build on emulators and 64-bit devices that cannot take the 32-bit package; the in-app updater picks the matching file automatically.
+
+To update, install the newer APK from Releases over the existing app, or use **Settings → About → DOWNLOAD & INSTALL**. Settings, library, profiles, playlists and watch progress are kept.
+
+---
+
 # StreamLine Cinema v12.138
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.

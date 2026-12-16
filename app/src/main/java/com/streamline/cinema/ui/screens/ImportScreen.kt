@@ -43,6 +43,7 @@ import com.streamline.cinema.ImportPhase
 import com.streamline.cinema.data.ImportPreset
 import com.streamline.cinema.data.ImportPresets
 import com.streamline.cinema.data.ImportSource
+import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
@@ -163,14 +164,14 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TvButton(
                     label = if (busy) "IMPORTING" else "IMPORT CATALOG",
-                    glyph = "↧",
+                    icon = AppIcon.DOWNLOAD,
                     style = TvButtonStyle.PRIMARY,
                     enabled = !busy && url.isNotBlank(),
                     onClick = { vm.importUrl(url) }
                 )
                 TvButton(
                     label = "SYNC ALL SOURCES",
-                    glyph = "⟳",
+                    icon = AppIcon.REFRESH,
                     style = TvButtonStyle.SECONDARY,
                     enabled = !busy && sources.isNotEmpty(),
                     onClick = { vm.syncAllSources() }
@@ -182,7 +183,7 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TvButton(
                     label = "PLAYROOM",
-                    glyph = "⌕",
+                    icon = AppIcon.SEARCH,
                     style = TvButtonStyle.GHOST,
                     onClick = onOpenPlayroom
                 )

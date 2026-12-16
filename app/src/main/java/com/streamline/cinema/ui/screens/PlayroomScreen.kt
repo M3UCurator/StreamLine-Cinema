@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +58,8 @@ import com.streamline.cinema.data.LanguageRule
 import com.streamline.cinema.data.LiveChannel
 import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.PlaybackOption
+import com.streamline.cinema.ui.AppIcon
+import com.streamline.cinema.ui.AppIconGlyph
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
@@ -210,7 +213,7 @@ fun PlayroomScreen(
                     }
                     TvButton(
                         label = if (search.loading) "SEARCHING" else "SEARCH",
-                        glyph = "⌕",
+                        icon = AppIcon.SEARCH,
                         style = TvButtonStyle.PRIMARY,
                         enabled = !search.loading && settings.hasTmdbAccess,
                         onClick = { vm.search(search.query, search.filter, settings.includeAdult) }
@@ -495,6 +498,13 @@ private fun PlayroomModal(
     }
     var episodes by remember(seed.key) { mutableStateOf<List<Episode>>(emptyList()) }
     var episodesLoading by remember(seed.key) { mutableStateOf(false) }
+    val episodeListState = rememberLazyListState()
+    LaunchedEffect(seasonNumber) {
+        try {
+            episodeListState.scrollToItem(0)
+        } catch (_: Exception) {
+        }
+    }
 
     val inLibrary = saved.any { it.key == seed.key }
     val importing = quickImport.busy && quickImport.key == detail.key
@@ -503,6 +513,12 @@ private fun PlayroomModal(
     // while the list is still loading launched the wrong episode.
     val playableEpisode = episodes.firstOrNull { it.number > 0 }
     val playReady = !loading && (!detail.isSeries || (!episodesLoading && playableEpisode != null))
+    val playLabel = when {
+        !detail.isSeries -> "PLAY NOW"
+        playableEpisode == null ->
+            if (loading || episodesLoading) "LOADING EPISODES…" else "NO EPISODES"
+        else -> "PLAY S$seasonNumber E${playableEpisode.number}"
+    }
 
     LaunchedEffect(seed.key, retry) {
         loading = true
@@ -572,7 +588,7 @@ private fun PlayroomModal(
                     Spacer(Modifier.weight(1f))
                     TvButton(
                         label = "CLOSE",
-                        glyph = "✕",
+                        icon = AppIcon.CLOSE,
                         style = TvButtonStyle.GHOST,
                         compact = true,
                         focusRequester = closeFocus,
@@ -605,7 +621,7 @@ private fun PlayroomModal(
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             detail.rating?.let {
-                                InfoPill("★ %.1f".format(it), Cinema.Gold, Glass.AccentWash)
+                                InfoPill("%.1f".format(it), Cinema.Gold, Glass.AccentWash, icon = AppIcon.STAR)
                             }
                             detail.certification?.takeIf { it.isNotBlank() }?.let {
                                 InfoPill(it, Cinema.TextPrimary, Cinema.PanelRaised)
@@ -639,8 +655,8 @@ private fun PlayroomModal(
                         Spacer(Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             TvButton(
-                                label = "PLAY NOW",
-                                glyph = "▶",
+                                label = playLabel,
+                                icon = AppIcon.PLAY,
                                 style = TvButtonStyle.PRIMARY,
                                 enabled = playReady,
                                 onClick = {
@@ -659,7 +675,7 @@ private fun PlayroomModal(
                                     importing -> "IMPORTING…"
                                     else -> "1-CLICK IMPORT"
                                 },
-                                glyph = if (inLibrary) "✓" else "＋",
+                                icon = if (inLibrary) AppIcon.CHECK else AppIcon.PLUS,
                                 style = TvButtonStyle.SECONDARY,
                                 enabled = !inLibrary && !importing,
                                 onClick = { vm.importItem(detail) }
@@ -733,8 +749,20 @@ private fun PlayroomModal(
                             }
                         }
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            episodes.forEach { episode ->
+                        // Long-running soaps can publish 1,000+ episodes in one
+                        // season, so only a six-row window is composed at a time.
+                        val paneHeight = (minOf(episodes.size, 6) * 94).coerceAtLeast(94)
+                        LazyColumn(
+                            state = episodeListState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(paneHeight.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(
+                                episodes,
+                                key = { episode -> "playroom-$seasonNumber-${episode.number}" }
+                            ) { episode ->
                                 EpisodePreviewRow(
                                     episode = episode,
                                     onClick = { onPlay(detail, seasonNumber, episode.number, episode.title) }
@@ -758,7 +786,7 @@ private fun PlayroomModal(
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("▶", color = Cinema.Gold, fontSize = 18.sp)
+                        AppIconGlyph(icon = AppIcon.PLAY, tint = Cinema.Gold, size = 18.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -1060,6 +1088,10 @@ private fun EpisodePreviewRow(episode: Episode, onClick: () -> Unit) {
             }
         }
         Spacer(Modifier.width(12.dp))
-        Text("▶", color = if (focused) Cinema.Gold else Cinema.TextMuted, fontSize = 15.sp)
+        AppIconGlyph(
+            icon = AppIcon.PLAY,
+            tint = if (focused) Cinema.Gold else Cinema.TextMuted,
+            size = 15.dp
+        )
     }
 }

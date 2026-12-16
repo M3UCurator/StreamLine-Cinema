@@ -31,38 +31,52 @@ internal data class PlaybackProfile(
     val native: NativeCache,
     val abr: Boolean,
     val bandwidthCap: BandwidthCap,
+    val qualityLimit: QualityLimit,
     val maxResolution: ResolutionCap,
     val segmentRetries: Int,
     val userAgent: String,
     val headers: Map<String, String>
 ) {
     /**
-     * What a rebuild is allowed to depend on. Buffer settings sit here because
-     * DefaultLoadControl is fixed at construction; UA and headers join them
-     * only for the native engines, which receive both at construction, while
-     * Media3 applies them to the next data source in place. VLC also takes
-     * [maxResolution] at construction (its adaptive module has no runtime
-     * setter); MPV has no per-rendition resolution knob, so a quality change
-     * there costs no rebuild. [adaptive] is derived from the URL, not Settings,
-     * and the window already encodes it.
+     * What a rebuild is allowed to depend on. Each engine lists only the
+     * settings it reads: Media3 takes the decoder, audio chain, load window and
+     * byte budget; VLC takes its adaptive cache, ABR mode and resolution cap;
+     * MPV takes its cache, byte budget, user agent and headers. A setting the
+     * running engine ignores never rebuilds it. [adaptive] is derived from the
+     * URL, not Settings, and the window already encodes it.
      */
     val rebuildKey: List<Any?> = buildList {
         add(engine)
-        add(decoder)
-        add(downmixStereo)
-        add(normalizeVolume)
         add(amlogicFix)
-        add(window)
-        add(byteBudget)
-        add(native)
-        if (engine == PlaybackEngine.VLC || engine == PlaybackEngine.MPV) {
-            add(userAgent)
-            add(headers)
+        when (engine) {
+            PlaybackEngine.VLC -> {
+                add(native)
+                add(abr)
+                add(maxResolution)
+                add(userAgent)
+                add(headers)
+            }
+            PlaybackEngine.MPV -> {
+                add(native)
+                add(byteBudget)
+                add(mpvHlsBitrate)
+                add(userAgent)
+                add(headers)
+            }
+            else -> {
+                add(decoder)
+                add(downmixStereo)
+                add(normalizeVolume)
+                add(window)
+                add(byteBudget)
+            }
         }
-        if (engine == PlaybackEngine.VLC) add(maxResolution)
     }
 
     val memoryBounded: Boolean get() = byteBudget != null
+
+    /** MPV's HLS rendition ceiling, or null to keep MPV's default (max). */
+    val mpvHlsBitrate: String? get() = mpvHlsBitrateCap(bandwidthCap, qualityLimit)
 }
 
 /**
@@ -136,9 +150,10 @@ internal fun playbackProfile(
     amlogicFix = settings.amlogicFix,
     window = bufferWindow(tier, adaptive, lowLatency, lowRam, highCapacityVod, live),
     byteBudget = resolveByteBudget(adaptive, lowRam, maxMemoryBytes),
-    native = nativeCache(tier, highCapacityVod = highCapacityVod && !adaptive),
+    native = nativeCache(tier, highCapacityVod = highCapacityVod && !adaptive, live = live),
     abr = settings.abrEnabled,
     bandwidthCap = settings.bandwidthCap,
+    qualityLimit = settings.qualityLimit,
     maxResolution = resolutionCap(settings.qualityLimit),
     segmentRetries = SEGMENT_RETRIES,
     userAgent = settings.userAgentString,

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
@@ -91,7 +92,7 @@ fun PinDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TvButton(
                     label = "UNLOCK",
-                    glyph = "▶",
+                    icon = AppIcon.PLAY,
                     style = TvButtonStyle.PRIMARY,
                     enabled = pin.length == 4,
                     onClick = {

@@ -39,6 +39,7 @@ import com.streamline.cinema.data.SyncCadence
 import com.streamline.cinema.data.SyncTarget
 import com.streamline.cinema.data.NoPublishedReleaseException
 import com.streamline.cinema.data.UpdateChecker
+import com.streamline.cinema.data.UnavailableTitles
 import com.streamline.cinema.data.UpdateUiState
 import com.streamline.cinema.data.WatchProgress
 import com.streamline.cinema.data.allowedFor
@@ -400,12 +401,12 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             }
             result.onSuccess { (trending, movies, shows) ->
                 homeLoaded = true
-                val language = settings.value.rankingLanguage()
+                val ranking = settings.value.effectiveRankingLanguage()
                 _home.update {
                     it.copy(
-                        trending = rankByLanguage(trending, language),
-                        popularMovies = rankByLanguage(movies, language),
-                        popularShows = rankByLanguage(shows, language),
+                        trending = rankByLanguage(trending, ranking),
+                        popularMovies = rankByLanguage(movies, ranking),
+                        popularShows = rankByLanguage(shows, ranking),
                         loading = false,
                         error = null
                     )
@@ -474,7 +475,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         railsJob = viewModelScope.launch {
             runCatching { repository.recommendations(anchor.tmdbId, anchor.type) }
                 .onSuccess { remote ->
-                    val filtered = rankByLanguage(remote, settings.value.rankingLanguage())
+                    val filtered = rankByLanguage(remote, settings.value.effectiveRankingLanguage())
                         .filter { it.visibleTo(profile, kidsMode.approved.value) }
                         .take(14)
                     _home.update {
@@ -721,7 +722,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                     null -> repository.trending()
                 }
                 val results = mergeWithLibrary(
-                    rankByLanguage(remote, settings.value.rankingLanguage()), "", filter
+                    rankByLanguage(remote, settings.value.effectiveRankingLanguage()), "", filter
                 )
                 _search.update { it.copy(results = results, loading = false, error = null) }
             } catch (t: CancellationException) {
@@ -907,8 +908,37 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         return playroomResults(local + remote.filterNot { it.key in localKeys })
     }
 
-    suspend fun loadDetails(tmdbId: Int, type: MediaType): CatalogItem =
+    suspend fun loadDetails(tmdbId: Int, type: MediaType): CatalogItem = try {
         repository.loadDetails(tmdbId, type)
+    } catch (t: Throwable) {
+        if (UnavailableTitles.isGoneError(t)) dropUnavailableTitle(tmdbId, type)
+        throw t
+    }
+
+    /** A title that TMDB confirms is gone leaves every search and discovery list at once. */
+    private fun dropUnavailableTitle(tmdbId: Int, type: MediaType) {
+        fun List<CatalogItem>.withoutGone() =
+            filterNot { it.tmdbId == tmdbId && it.type == type }
+        _search.update { state ->
+            val kept = state.results.withoutGone()
+            if (kept.size == state.results.size) state else state.copy(results = kept)
+        }
+        _home.update { feed ->
+            val keptBecause = feed.because.withoutGone()
+            feed.copy(
+                trending = feed.trending.withoutGone(),
+                popularMovies = feed.popularMovies.withoutGone(),
+                popularShows = feed.popularShows.withoutGone(),
+                top10 = feed.top10.withoutGone(),
+                newReleases = feed.newReleases.withoutGone(),
+                becauseTitle = feed.becauseTitle.takeIf { keptBecause.isNotEmpty() },
+                because = keptBecause,
+                genreRows = feed.genreRows.mapNotNull { rail ->
+                    rail.items.withoutGone().takeIf { it.isNotEmpty() }?.let { GenreRail(rail.name, it) }
+                }
+            )
+        }
+    }
 
     /** Title logos resolved for hero picks that arrived from list endpoints. */
     private val _heroLogos = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -942,7 +972,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
     suspend fun loadRelated(item: CatalogItem): List<CatalogItem> =
         runCatching { repository.recommendations(item.tmdbId, item.type) }
             .getOrDefault(emptyList())
-            .let { rankByLanguage(it, settings.value.rankingLanguage()) }
+            .let { rankByLanguage(it, settings.value.effectiveRankingLanguage()) }
             .filter { it.key != item.key && it.visibleTo(activeProfile.value, kidsMode.approved.value) }
             .take(14)
 

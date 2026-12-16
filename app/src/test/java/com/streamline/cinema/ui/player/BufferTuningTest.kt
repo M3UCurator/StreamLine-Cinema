@@ -3,7 +3,9 @@ package com.streamline.cinema.ui.player
 import com.streamline.cinema.data.AppSettings
 import com.streamline.cinema.data.BandwidthCap
 import com.streamline.cinema.data.BufferTier
+import com.streamline.cinema.data.QualityLimit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -143,6 +145,19 @@ class BufferTuningTest {
     }
 
     @Test
+    fun mpvHlsBitrateCapMapsBandwidthAndQualityLimit() {
+        assertNull(mpvHlsBitrateCap(BandwidthCap.AUTO, QualityLimit.OFF))
+        assertEquals("10000000", mpvHlsBitrateCap(BandwidthCap.MBPS10, QualityLimit.OFF))
+        assertEquals("2000000", mpvHlsBitrateCap(BandwidthCap.AUTO, QualityLimit.Q480))
+        assertEquals("5000000", mpvHlsBitrateCap(BandwidthCap.AUTO, QualityLimit.Q720))
+        assertEquals("10000000", mpvHlsBitrateCap(BandwidthCap.AUTO, QualityLimit.Q1080))
+        assertEquals("20000000", mpvHlsBitrateCap(BandwidthCap.AUTO, QualityLimit.Q4K))
+        // The lower of the two ceilings wins.
+        assertEquals("5000000", mpvHlsBitrateCap(BandwidthCap.MBPS20, QualityLimit.Q720))
+        assertEquals("2000000", mpvHlsBitrateCap(BandwidthCap.MBPS2, QualityLimit.Q4K))
+    }
+
+    @Test
     fun bandwidthTiersAreOrderedAndAutoIsUncapped() {
         assertEquals(0, BandwidthCap.AUTO.bitsPerSecond)
         val capped = BandwidthCap.entries.filter { it.bitsPerSecond > 0 }
@@ -220,12 +235,47 @@ class BufferTuningTest {
     }
 
     @Test
+    fun mpvDemuxerCapFollowsCacheSecondsAndRespectsBudget() {
+        assertEquals(75_000_000L, mpvDemuxerBytes(30))
+        assertEquals(25_000_000L, mpvDemuxerBytes(10))
+        assertEquals(10_000_000L, mpvDemuxerBytes(4))
+        assertTrue(mpvDemuxerBytes(30) > mpvDemuxerBytes(20))
+        assertTrue(
+            "high-capacity 30 s cache must exceed the old fixed 32 MiB cap",
+            mpvDemuxerBytes(30) > 32L * 1024 * 1024
+        )
+        val budget = byteBudget(presetBytes = 16L * 1024 * 1024, maxMemoryBytes = 1024L * 1024 * 1024)
+        assertEquals(budget.effectiveBytes, mpvDemuxerBytes(30, budget))
+    }
+
+    @Test
     fun highCapacityDeepensTheNativeCaches() {
         val cache = nativeCache(BufferTier.LEAN, highCapacityVod = true)
         assertEquals(30, cache.mpvCacheSeconds)
         assertEquals(5_000, cache.vlcCachingMs)
         // Without the switch the tier still owns the caches.
         assertEquals(4, nativeCache(BufferTier.LEAN).mpvCacheSeconds)
+    }
+
+    @Test
+    fun liveNativeCachesAreLongerAndIgnoreHighCapacityVod() {
+        val lean = nativeCache(BufferTier.LEAN, live = true)
+        val balanced = nativeCache(BufferTier.BALANCED, live = true)
+        val generous = nativeCache(BufferTier.GENEROUS, live = true)
+        assertEquals(8, lean.mpvCacheSeconds)
+        assertEquals(2_000, lean.vlcCachingMs)
+        assertEquals(15, balanced.mpvCacheSeconds)
+        assertEquals(4_000, balanced.vlcCachingMs)
+        assertEquals(25, generous.mpvCacheSeconds)
+        assertEquals(8_000, generous.vlcCachingMs)
+        BufferTier.entries.forEach { tier ->
+            val live = nativeCache(tier, live = true)
+            val vod = nativeCache(tier)
+            assertTrue(live.mpvCacheSeconds > vod.mpvCacheSeconds)
+            assertTrue(live.vlcCachingMs > vod.vlcCachingMs)
+        }
+        assertEquals(balanced, nativeCache(BufferTier.BALANCED, highCapacityVod = true, live = true))
+        assertEquals("15 s MPV · 4 s VLC", describeNativeCache(BufferTier.BALANCED, live = true))
     }
 
     @Test

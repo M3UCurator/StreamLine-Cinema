@@ -1,6 +1,8 @@
 package com.streamline.cinema.ui.player
 
+import com.streamline.cinema.data.BandwidthCap
 import com.streamline.cinema.data.BufferTier
+import com.streamline.cinema.data.QualityLimit
 import java.util.Locale
 
 /**
@@ -163,20 +165,52 @@ internal data class NativeCache(
     val vlcCachingMs: Int
 )
 
-internal fun nativeCache(tier: BufferTier, highCapacityVod: Boolean = false): NativeCache =
-    if (highCapacityVod) {
-        NativeCache(mpvCacheSeconds = 30, vlcCachingMs = 5_000)
-    } else {
-        when (tier) {
-            BufferTier.LEAN -> NativeCache(mpvCacheSeconds = 4, vlcCachingMs = 800)
-            BufferTier.BALANCED -> NativeCache(mpvCacheSeconds = 10, vlcCachingMs = 1_500)
-            BufferTier.GENEROUS -> NativeCache(mpvCacheSeconds = 20, vlcCachingMs = 4_000)
-        }
+internal fun nativeCache(
+    tier: BufferTier,
+    highCapacityVod: Boolean = false,
+    live: Boolean = false
+): NativeCache = when {
+    // Live HLS segments are often 4-10 s long, so the VOD pre-roll can be
+    // shorter than one segment. Live keeps a longer window and ignores the
+    // MP4/MKV-only high-capacity switch.
+    live -> when (tier) {
+        BufferTier.LEAN -> NativeCache(mpvCacheSeconds = 8, vlcCachingMs = 2_000)
+        BufferTier.BALANCED -> NativeCache(mpvCacheSeconds = 15, vlcCachingMs = 4_000)
+        BufferTier.GENEROUS -> NativeCache(mpvCacheSeconds = 25, vlcCachingMs = 8_000)
     }
+    highCapacityVod -> NativeCache(mpvCacheSeconds = 30, vlcCachingMs = 5_000)
+    else -> when (tier) {
+        BufferTier.LEAN -> NativeCache(mpvCacheSeconds = 4, vlcCachingMs = 800)
+        BufferTier.BALANCED -> NativeCache(mpvCacheSeconds = 10, vlcCachingMs = 1_500)
+        BufferTier.GENEROUS -> NativeCache(mpvCacheSeconds = 20, vlcCachingMs = 4_000)
+    }
+}
+
+/**
+ * MPV's `--hls-bitrate` takes the highest HLS rendition at or below a bitrate.
+ * The bandwidth cap is already a bitrate; the quality limit maps to the same
+ * rough bitrate steps Settings shows for the cap. When both are set the lower
+ * wins, and null leaves MPV's default (max).
+ */
+internal fun mpvHlsBitrateCap(bandwidthCap: BandwidthCap, qualityLimit: QualityLimit): String? {
+    val bandwidth = bandwidthCap.bitsPerSecond.takeIf { it > 0 }?.toLong()
+    val quality = when (qualityLimit) {
+        QualityLimit.OFF -> null
+        QualityLimit.Q4K -> 20_000_000L
+        QualityLimit.Q1080 -> 10_000_000L
+        QualityLimit.Q720 -> 5_000_000L
+        QualityLimit.Q480 -> 2_000_000L
+    }
+    return listOfNotNull(bandwidth, quality).minOrNull()?.toString()
+}
 
 /** One-line summary for Settings, e.g. "10 s MPV · 1.5 s VLC". */
-internal fun describeNativeCache(tier: BufferTier, highCapacityVod: Boolean = false): String {
-    val cache = nativeCache(tier, highCapacityVod)
+internal fun describeNativeCache(
+    tier: BufferTier,
+    highCapacityVod: Boolean = false,
+    live: Boolean = false
+): String {
+    val cache = nativeCache(tier, highCapacityVod, live)
     return "${cache.mpvCacheSeconds} s MPV · ${seconds(cache.vlcCachingMs)} s VLC"
 }
 
@@ -220,6 +254,17 @@ internal fun byteBudget(
  * much memory the loader may hold.
  */
 internal const val REFERENCE_BITRATE_BPS = 20_000_000L
+
+/**
+ * MPV's demuxer byte cap for [cacheSeconds]. MPV stops caching at this byte
+ * count, so a cap smaller than the time window can fill leaves cache-secs
+ * unreachable. Uses [REFERENCE_BITRATE_BPS] for the window size, capped by an
+ * explicit byte budget so low-RAM devices still stay inside their heap share.
+ */
+internal fun mpvDemuxerBytes(cacheSeconds: Int, budget: ByteBudget? = null): Long {
+    val windowBytes = cacheSeconds.coerceAtLeast(1).toLong() * (REFERENCE_BITRATE_BPS / 8L)
+    return budget?.let { minOf(windowBytes, it.effectiveBytes) } ?: windowBytes
+}
 
 /**
  * A time window paired with the byte budget that will enforce it.

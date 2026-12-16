@@ -17,6 +17,18 @@ class PreferenceRankingTest {
         originalLanguage = language
     )
 
+    private fun countryItem(
+        id: Int,
+        language: String,
+        countries: List<String>
+    ) = CatalogItem(
+        tmdbId = id,
+        type = MediaType.MOVIE,
+        title = "Title $id",
+        originalLanguage = language,
+        originCountries = countries
+    )
+
     private fun source(name: String, languages: String) = PlaybackOption(
         name = name,
         url = "https://cdn.test/$name.mp4",
@@ -112,5 +124,69 @@ class PreferenceRankingTest {
         assertEquals(items.size, rankByLanguage(items, "hi").size)
         assertEquals(items.map { it.key }.toSet(), rankByLanguage(items, "hi").map { it.key }.toSet())
         assertTrue(rankByLanguage(items, "hi").first().originalLanguage == "hi")
+    }
+
+    @Test
+    fun englishComesFirstThenPreferredCountriesInOrderThenRest() {
+        val items = listOf(
+            countryItem(1, "fr", listOf("FR")),
+            countryItem(2, "fr", listOf("US")),
+            countryItem(3, "en", listOf("US")),
+            countryItem(4, "fr", listOf("ZA")),
+            countryItem(5, "en", listOf("ZA")),
+            countryItem(6, "en", listOf("CA")),
+            countryItem(7, "en", listOf("GB")),
+            countryItem(8, "en", listOf("AU")),
+            countryItem(9, "en", listOf("NZ")),
+            countryItem(10, "en", listOf("FR"))
+        )
+
+        assertEquals(
+            listOf(5, 3, 6, 7, 8, 9, 10, 4, 2, 1),
+            rankByLanguage(items, "en").map { it.tmdbId }
+        )
+    }
+
+    @Test
+    fun southAfricaIsTheFirstCountryAfterTheLanguageBand() {
+        val items = listOf(
+            countryItem(1, "fr", listOf("US")),
+            countryItem(2, "fr", listOf("ZA")),
+            countryItem(3, "fr", listOf("CA"))
+        )
+
+        assertEquals(
+            listOf(2, 1, 3),
+            rankByLanguage(items, "en").map { it.tmdbId }
+        )
+    }
+
+    @Test
+    fun multiCountryTitleUsesItsHighestRankedCountry() {
+        val items = listOf(
+            countryItem(1, "en", listOf("FR", "US")),
+            countryItem(2, "en", listOf("NZ", "ZA")),
+            countryItem(3, "en", listOf("GB", "CA"))
+        )
+
+        assertEquals(
+            listOf(2, 1, 3),
+            rankByLanguage(items, "en").map { it.tmdbId }
+        )
+    }
+
+    @Test
+    fun sameLanguageAndCountryKeepOriginalOrder() {
+        val items = listOf(
+            countryItem(1, "en", listOf("US")),
+            countryItem(2, "en", listOf("US")),
+            countryItem(3, "en", listOf("ZA")),
+            countryItem(4, "en", listOf("GB"))
+        )
+
+        assertEquals(
+            listOf(3, 1, 2, 4),
+            rankByLanguage(items, "en").map { it.tmdbId }
+        )
     }
 }

@@ -361,6 +361,7 @@ fun PlayerScreen(
     // instance, so read the current plan and title through these holders.
     val progressPlan = rememberUpdatedState(plan)
     val progressEpisodeTitle = rememberUpdatedState(activeEpisodeTitle)
+    val progressSaveThrottle = remember(item?.key) { ProgressSaveThrottle() }
     val isLive = channels.isNotEmpty()
     // Only searched VOD streams can be picked: a live tune and a direct URL
     // already carry their single source.
@@ -930,15 +931,18 @@ fun PlayerScreen(
         }
     }
     val playerOrNull: Player? = builtPlayer?.player
+    fun saveProgressThrottled(force: Boolean = false) {
+        if (isLive) return
+        val target = playerOrNull ?: return
+        val activePlan = progressPlan.value ?: return
+        if (!progressSaveThrottle.shouldSave(force)) return
+        persistProgress(repository, activePlan, progressEpisodeTitle.value, target)
+    }
     // Save before leaving so the player is still alive when its position and
     // duration are read. Waiting for composition disposal can read them after
     // the instance has already been released.
     fun leavePlayer() {
-        val target = playerOrNull
-        val activePlan = progressPlan.value
-        if (target != null && activePlan != null && !isLive) {
-            persistProgress(repository, activePlan, progressEpisodeTitle.value, target)
-        }
+        saveProgressThrottled(force = true)
         onExit()
     }
     BackHandler {
@@ -977,9 +981,7 @@ fun PlayerScreen(
         onDispose {
             val leaving = playerOrNull
             if (leaving != null && !isLive) {
-                progressPlan.value?.let {
-                    persistProgress(repository, it, progressEpisodeTitle.value, leaving)
-                }
+                saveProgressThrottled(force = true)
                 carryOverPositionMs = leaving.currentPosition.coerceAtLeast(0L)
             }
             leaving?.release()
@@ -1450,6 +1452,7 @@ fun PlayerScreen(
     }
 
     fun chooseOption(index: Int, resume: Boolean) {
+        saveProgressThrottled(force = true)
         optionIndex = index
         failedIndices = emptySet()
         failoverNote = null
@@ -1466,6 +1469,7 @@ fun PlayerScreen(
 
     fun playSlot(slot: EpisodeSlot) {
         if (slot.season == activeSeason && slot.number == activeEpisode) return
+        saveProgressThrottled(force = true)
         nextUpOffer = null
         activeSeason = slot.season
         activeEpisode = slot.number
@@ -1623,9 +1627,7 @@ fun PlayerScreen(
                 // persist the playhead at once so Continue Watching is current
                 // in the same app session, even while buffering.
                 if (!playing && target.playbackState != Player.STATE_IDLE) {
-                    progressPlan.value?.let {
-                        persistProgress(repository, it, progressEpisodeTitle.value, target)
-                    }
+                    saveProgressThrottled(force = true)
                 }
             }
 
@@ -1971,6 +1973,7 @@ fun PlayerScreen(
                 // proof that the hand-off landed, so a pause counts as well.
                 Lifecycle.Event.ON_PAUSE -> {
                     handoffProof.leaveForeground(SystemClock.elapsedRealtime())
+                    saveProgressThrottled(force = false)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     handoffProof.leaveForeground(SystemClock.elapsedRealtime())
@@ -1978,9 +1981,7 @@ fun PlayerScreen(
                     if (isLive || target.isCurrentMediaItemLive) {
                         runCatching { target.stop() }
                     } else {
-                        progressPlan.value?.let {
-                            persistProgress(repository, it, progressEpisodeTitle.value, target)
-                        }
+                        saveProgressThrottled(force = true)
                         target.pause()
                     }
                 }
@@ -2521,10 +2522,10 @@ fun PlayerScreen(
         try {
             while (true) {
                 delay(PROGRESS_SAVE_INTERVAL_MS)
-                persistProgress(repository, activePlan, activeEpisodeTitle, target)
+                saveProgressThrottled(force = true)
             }
         } finally {
-            runCatching { persistProgress(repository, activePlan, activeEpisodeTitle, target) }
+            runCatching { saveProgressThrottled(force = true) }
         }
     }
 
@@ -2696,6 +2697,7 @@ fun PlayerScreen(
         active.seekTo(target)
         positionMs = target
         notePlayhead(target)
+        saveProgressThrottled()
         interaction++
     }
 
@@ -3915,6 +3917,7 @@ fun PlayerScreen(
                             active.seekTo(target)
                             positionMs = target
                             notePlayhead(target)
+                            saveProgressThrottled()
                         }
                         isScrubbing = false
                         if (wasPlayingBeforeScrub) active?.play()

@@ -208,18 +208,16 @@ private enum class OsdPanel { AUDIO, SUBTITLES, OVERFLOW, TOOLS, TOGGLES, QUALIT
 
 private enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK }
 
-// Live edge policy for HLS and DASH. Media3's default target offset is three
-// target durations (or three times the segment length) clamped to the window,
-// which on a six-second window (2 s segments) pins the playhead to the oldest
-// edge with no slack. Three seconds puts it in the middle of such a window, and
-// the speed range lets the player walk back to the target after a hitch instead
-// of falling out of the window.
+// Live edge policy for HLS and DASH. Keep a practical cushion (4.5 s target)
+// and only nudge speed gently around it. A forward jump happens only when the
+// playhead falls far behind the window or the viewer picks Jump to live,
+// never in a tight speed-up/seek loop.
 private val LIVE_ITEM_CONFIGURATION = MediaItem.LiveConfiguration.Builder()
-    .setTargetOffsetMs(3_000)
-    .setMinOffsetMs(2_000)
-    .setMaxOffsetMs(6_000)
-    .setMinPlaybackSpeed(0.97f)
-    .setMaxPlaybackSpeed(1.03f)
+    .setTargetOffsetMs(LIVE_TARGET_OFFSET_MS)
+    .setMinOffsetMs(LIVE_MIN_OFFSET_MS)
+    .setMaxOffsetMs(LIVE_MAX_OFFSET_MS)
+    .setMinPlaybackSpeed(LIVE_MIN_PLAYBACK_SPEED)
+    .setMaxPlaybackSpeed(LIVE_MAX_PLAYBACK_SPEED)
     .build()
 // Dropped-frame fallback: when the decoder cannot keep up with the selected
 // rendition, cap the video height instead of letting the picture stutter.
@@ -1581,6 +1579,9 @@ fun PlayerScreen(
     var wasPlayingBeforeScrub by remember { mutableStateOf(false) }
     // Throttles the live preview seeks issued while the finger is on the bar.
     var lastScrubSeekAt by remember { mutableLongStateOf(0L) }
+    // Automatic live-edge jumps stay quiet for a while after a manual seek so
+    // a live rewind is not pulled back to the edge on the next drift check.
+    var lastUserSeekAt by remember { mutableLongStateOf(0L) }
 
     // Hold a partial wake lock and a high-performance Wi-Fi lock while media is
     // running or refilling; the OS otherwise lets the radio doze mid-stream.
@@ -1937,6 +1938,10 @@ fun PlayerScreen(
         }
         target.addListener(listener)
         onDispose { target.removeListener(listener) }
+    }
+
+    LiveDriftWatcher(playerOrNull, isLive, isPlaying, lastUserSeekAt) {
+        externalMessage = "Jumped to live"
     }
 
     // A dead mark belongs to a channel that could not play; once a stream has
@@ -2550,11 +2555,13 @@ fun PlayerScreen(
             KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                 val limit = if (active.duration > 0) active.duration else Long.MAX_VALUE
                 active.seekTo((active.currentPosition + 10_000).coerceAtMost(limit))
+                lastUserSeekAt = SystemClock.elapsedRealtime()
                 interaction++
                 true
             }
             KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> {
                 active.seekTo((active.currentPosition - 10_000).coerceAtLeast(0))
+                lastUserSeekAt = SystemClock.elapsedRealtime()
                 interaction++
                 true
             }
@@ -2697,6 +2704,7 @@ fun PlayerScreen(
         active.seekTo(target)
         positionMs = target
         notePlayhead(target)
+        lastUserSeekAt = SystemClock.elapsedRealtime()
         saveProgressThrottled()
         interaction++
     }
@@ -3920,6 +3928,7 @@ fun PlayerScreen(
                             saveProgressThrottled()
                         }
                         isScrubbing = false
+                        lastUserSeekAt = SystemClock.elapsedRealtime()
                         if (wasPlayingBeforeScrub) active?.play()
                         interaction++
                     },
@@ -4243,6 +4252,21 @@ fun PlayerScreen(
                                 },
                                 compact = true,
                                 onClick = { panel = OsdPanel.TRANSPORT }
+                            )
+                        }
+                        if (isLive) {
+                            OsdMenuRow(
+                                glyph = PlayerGlyph.FORWARD,
+                                label = "Jump to live",
+                                value = "Live edge",
+                                compact = true,
+                                onClick = {
+                                    panel = null
+                                    if (jumpToLiveEdge(playerOrNull, isLive, userRequested = true)) {
+                                        externalMessage = "Jumped to live"
+                                    }
+                                    interaction++
+                                }
                             )
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -5170,6 +5194,8 @@ private fun buildPlayer(
                 profile.abr,
                 isLive,
                 profile.native.vlcCachingMs,
+                profile.byteBudget,
+                profile.bandwidthCap.bitsPerSecond.toLong(),
                 profile.amlogicFix,
                 profile.maxResolution.maxWidth,
                 profile.maxResolution.maxHeight
@@ -5262,6 +5288,55 @@ private const val INITIAL_BITRATE_ESTIMATE_BPS = 500_000L
 private const val QUALITY_INCREASE_SETTLE_MS = 15_000
 private const val QUALITY_DECREASE_SETTLE_MS = 10_000
 private const val RETAIN_AFTER_DISCARD_MS = 25_000
+/**
+ * Large drift only: skip the live edge catch-up loop for normal jitter.
+ * Small drift stays with the gentle speed correction in LiveConfiguration.
+ */
+@Composable
+private fun LiveDriftWatcher(
+    player: Player?,
+    isLive: Boolean,
+    isPlaying: Boolean,
+    lastUserSeekAt: Long,
+    onJumped: () -> Unit
+) {
+    val jump by rememberUpdatedState(onJumped)
+    val lastSeek by rememberUpdatedState(lastUserSeekAt)
+    LaunchedEffect(player, isLive, isPlaying) {
+        if (!isLive || !isPlaying) return@LaunchedEffect
+        while (isActive) {
+            delay(LIVE_DRIFT_CHECK_MS)
+            if (SystemClock.elapsedRealtime() - lastSeek < LIVE_AUTO_JUMP_QUIET_MS) continue
+            if (jumpToLiveEdge(player, live = true, userRequested = false)) jump()
+        }
+    }
+}
+
+/**
+ * Explicit Jump to live, or a jump after the playhead slipped far behind the
+ * window. Small drift is left to LiveConfiguration's speed correction so a
+ * hitch never turns into a seek-and-rebuffer loop.
+ */
+internal fun jumpToLiveEdge(target: Player?, live: Boolean, userRequested: Boolean): Boolean {
+    if (target == null || !live) return false
+    val driftMs = (target.bufferedPosition - target.currentPosition).coerceAtLeast(0L)
+    if (!shouldJumpToLive(driftMs, userRequested)) return false
+    runCatching {
+        if (target is NativeEnginePlayer) {
+            // LibVLC/MPV cannot seek to a live edge through SimpleBasePlayer
+            // (their buffered position mirrors the playhead, and the default
+            // position is zero), so reopen the stream at the live edge.
+            target.stop()
+            target.prepare()
+        } else {
+            if (target.playbackState == Player.STATE_IDLE) target.prepare()
+            target.seekToDefaultPosition()
+        }
+        target.playWhenReady = true
+    }
+    return true
+}
+
 private const val ADAPTIVE_BANDWIDTH_FRACTION = 0.7f
 
 /**
@@ -5269,7 +5344,7 @@ private const val ADAPTIVE_BANDWIDTH_FRACTION = 0.7f
  * defaults. Both the initial build and every live update run through this,
  * so a restyle and a fresh build send identical headers.
  */
-private fun requestProperties(
+internal fun requestProperties(
     userAgent: String,
     headers: Map<String, String>
 ): Map<String, String> = BrowserMask.withDefaults(

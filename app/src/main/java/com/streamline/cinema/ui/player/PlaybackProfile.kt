@@ -51,6 +51,8 @@ internal data class PlaybackProfile(
         when (engine) {
             PlaybackEngine.VLC -> {
                 add(native)
+                add(byteBudget)
+                add(bandwidthCap)
                 add(abr)
                 add(maxResolution)
                 add(userAgent)
@@ -76,7 +78,7 @@ internal data class PlaybackProfile(
     val memoryBounded: Boolean get() = byteBudget != null
 
     /** MPV's HLS rendition ceiling, or null to keep MPV's default (max). */
-    val mpvHlsBitrate: String? get() = mpvHlsBitrateCap(bandwidthCap, qualityLimit)
+    val mpvHlsBitrate: String? get() = mpvHlsBitrateCap(bandwidthCap, qualityLimit, amlogicFix)
 }
 
 /**

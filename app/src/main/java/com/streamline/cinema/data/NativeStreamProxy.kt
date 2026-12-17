@@ -211,6 +211,9 @@ object NativeStreamProxy {
     // told once the source is conclusively unreachable.
     private val upstreamFailures = HashMap<String, Int>()
     private val upstreamListeners = CopyOnWriteArrayList<UpstreamFailureListener>()
+    // Live media playlists are paced per stream: early/no-op reloads return
+    // the cached rewrite instead of hitting the provider again.
+    private val playlistGate = PlaylistRefreshGate()
 
     fun addUpstreamFailureListener(listener: UpstreamFailureListener) {
         upstreamListeners.addIfAbsent(listener)
@@ -329,7 +332,8 @@ object NativeStreamProxy {
         if (!clean.startsWith("http://", true) && !clean.startsWith("https://", true)) return null
         if (clean.contains("$HOST:")) return null
         val port = ensureStarted() ?: return null
-        val id = streamId(clean, userAgent, headers)
+        val cleanHeaders = StreamUrls.sanitize(headers)
+        val id = streamId(clean, userAgent, cleanHeaders)
         synchronized(lock) {
             streams[id] = Upstream(
                 url = clean,
@@ -337,10 +341,13 @@ object NativeStreamProxy {
                 // Losing the configured UA here made every proxied request fall
                 // back to a browser UA and come back 403/404.
                 userAgent = userAgent.ifBlank { Http.BROWSER_USER_AGENT },
-                headers = headers.toMap()
+                headers = cleanHeaders
             )
             upstreamFailures.remove(id)
         }
+        // A reconnect reuses the same stream id; drop cached playlists so the
+        // first reload gets fresh segment tokens instead of a stale copy.
+        playlistGate.clear()
         return ProxyHandle("http://$HOST:$port/$token/hls/$id/$tail", id)
     }
 
@@ -550,6 +557,27 @@ object NativeStreamProxy {
             )
         }
 
+        // A playlist reload that arrives before the target-duration window (or
+        // after a no-op poll lengthened it) is answered from the cached rewrite.
+        // The player still gets a valid playlist, and the provider sees fewer
+        // requests, which keeps 429s away during channel surfing and retries.
+        if (isPlaylistTarget(targetUrl.toString())) {
+            playlistGate.cached("$id|${targetUrl.toString()}", System.currentTimeMillis())?.let { body ->
+                Log.d(TAG, "Playlist cache hit · ${targetUrl.encodedPath}")
+                val persistent = !request.headers["connection"].orEmpty().contains("close", true)
+                return writeResponse(
+                    output,
+                    200,
+                    mapOf(
+                        "Content-Type" to "application/vnd.apple.mpegurl",
+                        "Cache-Control" to "no-cache, no-store"
+                    ),
+                    body,
+                    keepAlive = persistent
+                )
+            }
+        }
+
         var headWritten = false
         return try {
             fetch(output, request, id, targetUrl, explicit, entry) { headWritten = true }
@@ -730,6 +758,11 @@ object NativeStreamProxy {
                 // A playlist is rewritten as a whole document, so it always
                 // answers 200. libVLC probes with "Range: bytes=0-" and
                 // rejects a 206 that carries no Content-Range.
+                playlistGate.record(
+                    "$id|${targetUrl.toString()}",
+                    out,
+                    System.currentTimeMillis()
+                )
                 beforePlayerWrite()
                 return writeResponse(
                     output,

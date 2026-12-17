@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.streamline.cinema.data.StreamKind
 import com.streamline.cinema.data.StreamUrls
+import kotlin.random.Random
 
 // Multiplier on the playlist's target duration before a non-advancing live
 // playlist is declared stuck (Media3's own default is 3.5).
@@ -119,8 +120,19 @@ internal class StreamLoadErrorPolicy(private val minRetries: Int) :
 
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val error = loadErrorInfo.exception
-        val status = (error as? HttpDataSource.InvalidResponseCodeException)?.responseCode
-        return streamRetryDelayMs(status, error as? ParserException, loadErrorInfo.errorCount)
+        val http = error as? HttpDataSource.InvalidResponseCodeException
+        val status = http?.responseCode
+        val retryAfter = http?.let { retryAfterMs(it.headerFields, System.currentTimeMillis()) }
+        // Jitter spreads retries from concurrent segment/manifest loads so a
+        // 429 or a brief edge reset does not turn into a synchronised burst.
+        val jitter = 0.8 + Random.nextDouble() * 0.4
+        return streamRetryDelayMs(
+            httpStatusCode = status,
+            parserError = error as? ParserException,
+            errorCount = loadErrorInfo.errorCount,
+            retryAfterMs = retryAfter,
+            jitter = jitter
+        )
     }
 
     // Media segments take the resolved budget; manifests, keys and
@@ -138,13 +150,20 @@ internal class StreamLoadErrorPolicy(private val minRetries: Int) :
 internal fun streamRetryDelayMs(
     httpStatusCode: Int?,
     parserError: ParserException?,
-    errorCount: Int
+    errorCount: Int,
+    retryAfterMs: Long? = null,
+    jitter: Double = 1.0
 ): Long {
-    // A throttled provider wants fewer requests, not faster ones. Retrying
-    // inside the loader every 500 ms only refreshes its negative cache
-    // (Flussonic bans the token for two minutes), so 429 is final here and
-    // the player-level backoff in the OSD waits the limit out.
-    if (httpStatusCode == 429) return C.TIME_UNSET
+    // A throttled provider wants fewer requests, not faster ones. Honour its
+    // Retry-After hint when present, otherwise back off exponentially with
+    // jitter; cap the loader wait so a long ban still reaches the player-level
+    // provider backoff and the OSD countdown.
+    if (httpStatusCode == 429) {
+        val base = retryAfterMs
+            ?: (1_000L shl (errorCount - 1).coerceIn(0, 5)).coerceAtMost(30_000L)
+        val wait = base.coerceIn(1_000L, 30_000L)
+        return jitteredMs(wait, jitter)
+    }
     if (httpStatusCode != null &&
         httpStatusCode in 400..499 &&
         httpStatusCode != 408
@@ -162,6 +181,9 @@ internal fun streamRetryDelayMs(
     val exponent = (errorCount - 1).coerceIn(0, 4)
     return (500L shl exponent).coerceAtMost(8_000L)
 }
+
+private fun jitteredMs(baseMs: Long, jitter: Double): Long =
+    (baseMs * jitter.coerceIn(0.5, 1.5)).toLong().coerceAtLeast(250L)
 
 internal fun adaptiveSourceFactories(
     progressiveDataSource: androidx.media3.datasource.DataSource.Factory,

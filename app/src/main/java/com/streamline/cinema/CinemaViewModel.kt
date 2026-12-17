@@ -1528,7 +1528,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             )
 
     suspend fun refreshIptvSourceNow(id: String): String? =
-        runCatching { repository.refreshIptvSource(id) }
+        runCatching { repository.refreshIptvSource(id, force = true) }
             .fold(
                 onSuccess = {
                     reloadLive(force = true, refreshPlaylists = false)

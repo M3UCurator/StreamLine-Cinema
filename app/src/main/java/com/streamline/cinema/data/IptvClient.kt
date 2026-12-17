@@ -14,6 +14,12 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
 
+/** A provider answered 429; [retryAfterMs] is its unclamped hint when present. */
+internal class RateLimitedException(
+    val retryAfterMs: Long?,
+    message: String = "HTTP 429 · provider is limiting requests"
+) : IOException(message)
+
 /**
  * Downloads and decodes IPTV playlists and XMLTV guides. Local sources are read
  * through the content resolver (SAF `content://` URIs) or the file path, remote
@@ -22,6 +28,7 @@ import java.util.Locale
 class IptvClient(context: Context) {
 
     private val appContext = context.applicationContext
+    private val guideRateLimits = HashMap<String, Long>()
     private val singleGuideCap = DeviceProfile.singleEpgProgramCap(DeviceProfile.isLowRam(appContext))
 
     private class CachedGuide(val parse: GuideParse, val at: Long)
@@ -92,19 +99,39 @@ class IptvClient(context: Context) {
         val key = parsed.url + "|" + parsed.headers.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }
         val now = SystemClock.elapsedRealtime()
         synchronized(guideCache) {
-            if (!force) {
-                guideCache[key]?.takeIf { now - it.at < GUIDE_TTL_MS }?.let { return@withContext it.parse }
+            val cached = guideCache[key]
+            if (cached != null) {
+                val age = now - cached.at
+                val fresh = !force && age < GUIDE_TTL_MS
+                // A forced refresh still has a short floor, so repeated taps
+                // and app-resume paths cannot re-download a large XMLTV guide
+                // back-to-back and trigger a 429.
+                val throttledForce = force && age < FORCE_GUIDE_MIN_INTERVAL_MS
+                if (fresh || throttledForce) return@withContext cached.parse
+            }
+        }
+        synchronized(guideRateLimits) {
+            val until = guideRateLimits[key] ?: 0L
+            if (now < until) {
+                val wait = ((until - now) / 1_000L).coerceAtLeast(1L)
+                throw IOException("HTTP 429 · guide rate-limited; retry in ${wait}s")
             }
         }
         val startedAt = SystemClock.elapsedRealtime()
-        val parse = if (isRemoteGuide(parsed.url)) {
-            parseRemoteGuide(parsed.url, StreamUrls.mergeHeaders(parsed.headers, headers))
-        } else {
-            // Local/SAF guides still need the bytes in memory (the resolver only
-            // exposes streams once); the cap is the compressed size on disk.
-            val bytes = fetchCapped(parsed.url, parsed.headers, MAX_GUIDE_BYTES).bytes
-            if (bytes.isEmpty()) throw IOException("The guide URL returned an empty document")
-            parseLocalGuide(bytes)
+        val parse = try {
+            if (isRemoteGuide(parsed.url)) {
+                parseRemoteGuide(parsed.url, StreamUrls.mergeHeaders(parsed.headers, headers))
+            } else {
+                // Local/SAF guides still need the bytes in memory (the resolver only
+                // exposes streams once); the cap is the compressed size on disk.
+                val bytes = fetchCapped(parsed.url, parsed.headers, MAX_GUIDE_BYTES).bytes
+                if (bytes.isEmpty()) throw IOException("The guide URL returned an empty document")
+                parseLocalGuide(bytes)
+            }
+        } catch (t: RateLimitedException) {
+            val wait = (t.retryAfterMs ?: 60_000L).coerceIn(5_000L, 180_000L)
+            synchronized(guideRateLimits) { guideRateLimits[key] = now + wait }
+            throw t
         }
         Log.i(
             "StreamLine:epg",
@@ -139,7 +166,14 @@ class IptvClient(context: Context) {
         val startedAt = SystemClock.elapsedRealtime()
         return Http.documentClient.awaitRedirects(request).use { resolved ->
             val response = resolved.response
-            if (response.code !in 200..299) throw IOException("HTTP ${response.code}")
+            if (response.code !in 200..299) {
+                if (response.code == 429) {
+                    throw RateLimitedException(
+                        parseRetryAfterMs(response.header("Retry-After"), System.currentTimeMillis())
+                    )
+                }
+                throw IOException("HTTP ${response.code}")
+            }
             if (resolved.redirected) {
                 Log.d(
                     "StreamLine:redirect",
@@ -170,6 +204,7 @@ class IptvClient(context: Context) {
 
     fun clearGuideCache() {
         synchronized(guideCache) { guideCache.clear() }
+        synchronized(guideRateLimits) { guideRateLimits.clear() }
     }
 
     private fun finish(playlist: IptvPlaylist, source: IptvSource): IptvPlaylist {
@@ -247,6 +282,11 @@ class IptvClient(context: Context) {
                 Http.documentClient.awaitRedirects(request).use { resolved ->
                     val response = resolved.response
                     if (response.code !in 200..299) {
+                        if (response.code == 429) {
+                            throw RateLimitedException(
+                                parseRetryAfterMs(response.header("Retry-After"), System.currentTimeMillis())
+                            )
+                        }
                         throw IOException("HTTP ${response.code}")
                     }
                     if (resolved.redirected) {
@@ -339,5 +379,6 @@ class IptvClient(context: Context) {
         const val MAX_GUIDE_DECODED_BYTES = 256L * 1024 * 1024
         const val MAX_CACHED_GUIDES = 4
         const val GUIDE_TTL_MS = 15 * 60 * 1000L
+        const val FORCE_GUIDE_MIN_INTERVAL_MS = 30 * 1000L
     }
 }

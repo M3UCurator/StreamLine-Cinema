@@ -302,6 +302,47 @@ object StreamUrls {
         }.getOrNull()
     }
 
+    /**
+     * The value an Origin header must carry: `scheme://host[:port]`, with the
+     * default HTTP(S) port omitted and no path or query. Providers reject a
+     * path in Origin, so normalising here keeps every engine and proxy honest.
+     */
+    fun originHeaderOf(raw: String?): String? {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return runCatching {
+            val uri = java.net.URI(parse(trimmed).url)
+            val scheme = uri.scheme?.lowercase() ?: return null
+            if (scheme != "http" && scheme != "https") return null
+            var host = uri.host
+            var port = uri.port.takeIf { it in 1..65535 }
+            if (host == null) {
+                // Java URI rejects underscores and some IDN hosts in getHost().
+                val authority = uri.rawAuthority?.substringAfterLast('@') ?: return null
+                if (authority.startsWith("[")) {
+                    val close = authority.indexOf(']')
+                    if (close <= 1) return null
+                    host = authority.substring(0, close + 1)
+                    val rest = authority.substring(close + 1)
+                    if (rest.startsWith(":")) port = rest.substring(1).toIntOrNull()
+                } else {
+                    val colon = authority.lastIndexOf(':')
+                    if (colon > 0) {
+                        host = authority.substring(0, colon)
+                        port = authority.substring(colon + 1).toIntOrNull()
+                    } else {
+                        host = authority
+                    }
+                }
+            }
+            val rawHost = host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+            val bareHost = rawHost.removeSurrounding("[", "]")
+            val bracketed = if (bareHost.contains(':')) "[$bareHost]" else bareHost
+            val defaultPort = if (scheme == "https") 443 else 80
+            val cleanPort = port.takeIf { it in 1..65535 && it != defaultPort }
+            if (cleanPort != null) "$scheme://$bracketed:$cleanPort" else "$scheme://$bracketed"
+        }.getOrNull()
+    }
+
     /** Re-attaches pipe headers to a URL that was resolved elsewhere (redirects). */
     fun withHeaders(url: String, headers: Map<String, String>): String {
         val clean = sanitize(headers)
@@ -338,7 +379,13 @@ object StreamUrls {
         headers.forEach { (rawName, rawValue) ->
             val name = headerName(rawName) ?: return@forEach
             val value = headerValue(rawValue) ?: return@forEach
-            clean[name] = value
+            if (name.equals("Origin", ignoreCase = true)) {
+                // An Origin with a path or a default port is rejected by some
+                // CDNs; drop a value that is not an http(s) origin at all.
+                clean[name] = originHeaderOf(value) ?: return@forEach
+            } else {
+                clean[name] = value
+            }
         }
         return clean
     }

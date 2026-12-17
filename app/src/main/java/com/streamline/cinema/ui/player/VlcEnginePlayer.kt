@@ -17,6 +17,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import com.streamline.cinema.data.StreamUrls
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -50,12 +51,20 @@ internal class VlcEnginePlayer(
     private val abrEnabled: Boolean,
     isLive: Boolean,
     private val cachingMs: Int,
+    private val budget: ByteBudget?,
+    private val bandwidthCapBps: Long,
     private val amlogicFix: Boolean,
     private val maxWidth: Int,
     private val maxHeight: Int
 ) : NativeEnginePlayer(context.applicationContext, isLive) {
 
     private val appContext = context.applicationContext
+    private val requestHeaders = StreamUrls.sanitize(headers)
+    private val effectiveCachingMs = vlcCachingMsForBudget(
+        cachingMs,
+        budget,
+        bandwidthCapBps.takeIf { it > 0L } ?: REFERENCE_BITRATE_BPS
+    )
     private val libVlc = LibVLC(appContext, buildOptions())
     private val player = try {
         MediaPlayer(libVlc)
@@ -103,7 +112,9 @@ internal class VlcEnginePlayer(
         libVlc.setUserAgent("StreamLineCinema", userAgent)
         Log.i(
             "StreamLine:engine",
-            "vlc caching=${cachingMs}ms amlogic=$amlogicFix hw=" +
+            "vlc caching=${effectiveCachingMs}ms requested=${cachingMs}ms " +
+                "byteBudget=${budget?.let(::describeByteBudget) ?: "none"} " +
+                "amlogic=$amlogicFix hw=" +
                 (if (amlogicFix) "mediacodec+mediacodec-dr" else "any")
         )
         renderView.addView(subtitlesView)
@@ -145,9 +156,9 @@ internal class VlcEnginePlayer(
     // the vendor's frame path instead of avcodec-hw's generic "any".
     private fun buildOptions(): MutableList<String> = mutableListOf(
         if (amlogicFix) "--avcodec-hw=mediacodec" else "--avcodec-hw=any",
-        "--network-caching=$cachingMs",
-        "--live-caching=$cachingMs",
-        "--file-caching=$cachingMs",
+        "--network-caching=$effectiveCachingMs",
+        "--live-caching=$effectiveCachingMs",
+        "--file-caching=$effectiveCachingMs",
         // No --http-reconnect: VLC then reopens the source at EOF, so a finite
         // HLS master playlist is re-downloaded forever instead of parsed.
         "--adaptive-logic=" + if (abrEnabled) "predictive" else "highest",
@@ -233,16 +244,22 @@ internal class VlcEnginePlayer(
         val url = item.localConfiguration?.uri?.toString() ?: return
         // An addon pipe UA wins over the app-wide UA, exactly as in the Media3
         // data source; sending both would make the CDN pick the wrong one.
-        val effectiveUserAgent = headers.entries
+        val effectiveUserAgent = requestHeaders.entries
             .firstOrNull { it.key.equals("User-Agent", true) }
             ?.value
             ?: userAgent
         val next = Media(libVlc, Uri.parse(url)).apply {
             addOption(":http-user-agent=$effectiveUserAgent")
-            headers.entries
+            requestHeaders.entries
                 .firstOrNull { it.key.equals("Referer", true) }
                 ?.value
                 ?.let { addOption(":http-referrer=$it") }
+            // libVLC's HTTP access sends Origin only as an explicit input
+            // option; the value is already normalised to scheme://host[:port].
+            requestHeaders.entries
+                .firstOrNull { it.key.equals("Origin", true) }
+                ?.value
+                ?.let { addOption(":http-origin=$it") }
             item.localConfiguration?.subtitleConfigurations?.forEachIndexed { index, subtitle ->
                 runCatching {
                     addSlave(

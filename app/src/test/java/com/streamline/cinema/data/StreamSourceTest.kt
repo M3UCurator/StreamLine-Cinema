@@ -245,6 +245,24 @@ class StreamSourceTest {
     }
 
     @Test
+    fun originHeaderIsCleanSchemeHostAndPort() {
+        assertEquals("https://cdn.example", StreamUrls.originHeaderOf("https://CDN.Example:443/live/index.m3u8?t=1"))
+        assertEquals("http://cdn.example", StreamUrls.originHeaderOf("http://cdn.example/page"))
+        assertEquals("https://cdn.example:8443", StreamUrls.originHeaderOf("https://cdn.example:8443/a"))
+        assertEquals("https://[2001:db8::1]", StreamUrls.originHeaderOf("https://[2001:db8::1]:443/a"))
+        assertNull(StreamUrls.originHeaderOf("ftp://cdn.example/a"))
+        assertNull(StreamUrls.originHeaderOf("not a url"))
+        // Header sanitising applies the same rule to Origin for every engine.
+        val merged = StreamUrls.mergeHeaders(
+            emptyMap(),
+            mapOf("Origin" to "https://site.example:443/watch?x=1", "Referer" to "https://site.example/watch")
+        )
+        assertEquals("https://site.example", merged["Origin"])
+        assertEquals("https://site.example/watch", merged["Referer"])
+        assertTrue(StreamUrls.mergeHeaders(emptyMap(), mapOf("Origin" to "bad")).isEmpty())
+    }
+
+    @Test
     fun kindDiscoveryIsLimitedToHttpSources() {
         // A UDP/RTP feed is typed by the player, and an HTTP probe would reject
         // the scheme instead of returning a container.

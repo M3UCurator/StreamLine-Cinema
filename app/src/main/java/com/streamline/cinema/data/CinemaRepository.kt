@@ -78,6 +78,9 @@ private const val MAX_LIVE_PAGES = 2
 private const val LIVE_RESOLVE_TIMEOUT_MS = 20_000L
 private const val LIVE_PREFETCH_TTL_MS = 90_000L
 private const val MAX_CACHED_LIVE_STREAMS = 6
+/** A full M3U refresh is reused inside this window; 429s park it longer. */
+private const val IPTV_PLAYLIST_MIN_REFRESH_MS = 60_000L
+private const val IPTV_PLAYLIST_MAX_BACKOFF_MS = 30 * 60_000L
 
 class CinemaRepository(
     context: Context,
@@ -107,6 +110,10 @@ class CinemaRepository(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, LiveStreamResult>>?): Boolean =
             size > MAX_CACHED_LIVE_STREAMS
     }
+    private val iptvRefreshPacer = RefreshPacer(
+        IPTV_PLAYLIST_MIN_REFRESH_MS,
+        IPTV_PLAYLIST_MAX_BACKOFF_MS
+    )
 
     private val _enrichingTitle = MutableStateFlow<String?>(null)
     val enrichingTitle: StateFlow<String?> = _enrichingTitle.asStateFlow()
@@ -904,9 +911,35 @@ class CinemaRepository(
         fetchAndStoreIptv(updated)
     }
 
-    suspend fun refreshIptvSource(id: String): IptvSource? = withContext(Dispatchers.IO) {
+    suspend fun refreshIptvSource(id: String, force: Boolean = false): IptvSource? = withContext(Dispatchers.IO) {
         val source = iptvStore.source(id) ?: throw IOException("This IPTV source was removed")
-        fetchAndStoreIptv(source)
+        val now = System.currentTimeMillis()
+        // Channel selection and app resume call this repeatedly; a full M3U
+        // download inside the cooldown reuses the stored channel list. A 429
+        // parks the source for its Retry-After window instead of hammering it.
+        // An explicit user refresh bypasses the normal window, but not a 429.
+        val limitedWaitMs = iptvRefreshPacer.rateLimitedWaitMs(id, now)
+        if (limitedWaitMs > 0L) {
+            val wait = ((limitedWaitMs + 999L) / 1_000L).coerceAtLeast(1L)
+            throw IOException("HTTP 429 · playlist rate-limited; retry in ${wait}s")
+        }
+        if (!force && iptvRefreshPacer.shouldSkip(id, now, source.lastLoadedAt)) {
+            return@withContext source
+        }
+        try {
+            val updated = fetchAndStoreIptv(source)
+            iptvRefreshPacer.noteSuccess(id)
+            updated
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            val failedAt = System.currentTimeMillis()
+            if (t is RateLimitedException) {
+                iptvRefreshPacer.noteRateLimited(id, failedAt, t.retryAfterMs)
+            } else {
+                iptvRefreshPacer.noteFailure(id, failedAt)
+            }
+            throw t
+        }
     }
 
     private fun validateIptvLocation(location: String): String {
@@ -993,7 +1026,9 @@ class CinemaRepository(
                 listOf(it.url, it.headers.toString(), it.source.epgShiftAuto, it.source.epgShiftMinutes)
             }
         if (requests.isEmpty()) return@withContext EpgLoad()
-        if (force) iptvClient.clearGuideCache()
+        // Forced refreshes go through loadGuide(force = true), which keeps a
+        // short floor and the 429 cooldown. Clearing the cache here would
+        // bypass both and re-download the full XMLTV guide on every tap.
         coroutineScope {
             val results = requests.map { request ->
                 async(Dispatchers.IO) {

@@ -43,6 +43,8 @@ import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.PlaybackOption
 import com.streamline.cinema.data.UpdateRelease
 import com.streamline.cinema.data.WatchProgress
+import com.streamline.cinema.ui.RESUME_CONFIRM_MIN_POSITION_MS
+import com.streamline.cinema.ui.shouldConfirmResume
 import com.streamline.cinema.ui.screens.DetailScreen
 import com.streamline.cinema.ui.screens.FavoritesScreen
 import com.streamline.cinema.ui.screens.HomeScreen
@@ -177,10 +179,13 @@ fun AppRoot(vm: CinemaViewModel) {
 
     val openPlayer: (CatalogItem, Int?, Int?, String?) -> Unit = { item, season, episode, title ->
         val entry = vm.resumeEntryFor(item, season, episode)
-        if (entry != null && entry.isResumable && entry.positionMs > 5_000) {
-            pendingPlay = PlayRequest(item, season, episode, title, entry)
-        } else {
-            launchPlayer(item, season, episode, title, null)
+        when {
+            entry == null -> launchPlayer(item, season, episode, title, null)
+            shouldConfirmResume(entry, System.currentTimeMillis()) ->
+                pendingPlay = PlayRequest(item, season, episode, title, entry)
+            entry.isResumable && entry.positionMs > RESUME_CONFIRM_MIN_POSITION_MS ->
+                launchPlayer(item, season, episode, title, entry.positionMs)
+            else -> launchPlayer(item, season, episode, title, null)
         }
     }
 

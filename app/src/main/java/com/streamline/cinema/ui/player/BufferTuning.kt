@@ -27,11 +27,11 @@ internal data class BufferWindow(
 private const val START_MS = 3_500
 private const val REBUFFER_MS = 8_000
 
-// Live adaptive streams keep lower gates: long enough to survive one missed
-// segment fetch, short enough that a zap or a stall recovery is not left
-// waiting. The 8 s VOD gate would add 5 s to every channel recovery.
-private const val LIVE_START_MS = 1_500
-private const val LIVE_REBUFFER_MS = 3_000
+// Live adaptive streams keep lower gates than VOD, but not a razor-thin one:
+// 2.5 s of pre-roll and a 5 s re-buffer gate absorb one short network jitter
+// without adding a VOD-sized delay to every channel switch or recovery.
+private const val LIVE_START_MS = 2_500
+private const val LIVE_REBUFFER_MS = 5_000
 
 // Hard RAM ceilings for the low-RAM load control. Seconds are not a memory
 // bound: the same window holds four times the bytes at 4K, so the loader is
@@ -131,7 +131,7 @@ internal fun bufferWindow(
                 if (live) {
                     // Live keeps the fast-start trade: one missed segment fetch
                     // must not cost five extra seconds on every zap.
-                    BufferWindow(3_000, 30_000, LIVE_START_MS, LIVE_REBUFFER_MS, 60_000)
+                    BufferWindow(5_000, 30_000, LIVE_START_MS, LIVE_REBUFFER_MS, 60_000)
                 } else {
                     // HLS/DASH VOD opens with the file-class gates. The window
                     // floor is raised to 8 s because DefaultLoadControl rejects
@@ -192,7 +192,11 @@ internal fun nativeCache(
  * rough bitrate steps Settings shows for the cap. When both are set the lower
  * wins, and null leaves MPV's default (max).
  */
-internal fun mpvHlsBitrateCap(bandwidthCap: BandwidthCap, qualityLimit: QualityLimit): String? {
+internal fun mpvHlsBitrateCap(
+    bandwidthCap: BandwidthCap,
+    qualityLimit: QualityLimit,
+    amlogicFix: Boolean = false
+): String? {
     val bandwidth = bandwidthCap.bitsPerSecond.takeIf { it > 0 }?.toLong()
     val quality = when (qualityLimit) {
         QualityLimit.OFF -> null
@@ -201,7 +205,28 @@ internal fun mpvHlsBitrateCap(bandwidthCap: BandwidthCap, qualityLimit: QualityL
         QualityLimit.Q720 -> 5_000_000L
         QualityLimit.Q480 -> 2_000_000L
     }
-    return listOfNotNull(bandwidth, quality).minOrNull()?.toString()
+    // MPV has no ABR loop; hls-bitrate picks one rendition from the ladder.
+    // Amlogic TV boxes can saturate decoder/network throughput on a 4K stream,
+    // so the hardware fix also applies a conservative 1080p-class ceiling.
+    val amlogic = if (amlogicFix) 10_000_000L else null
+    return listOfNotNull(bandwidth, quality, amlogic).minOrNull()?.toString()
+}
+
+/**
+ * LibVLC has no native byte-cache limit. Its time-based network cache is
+ * therefore clamped to the bytes a ByteBudget can hold at [bitrateBps] (or the
+ * 20 Mbps reference when no cap is set), so a 4K feed cannot hold several times
+ * more RAM than a 480p feed for the same cache setting.
+ */
+internal fun vlcCachingMsForBudget(
+    cachingMs: Int,
+    budget: ByteBudget?,
+    bitrateBps: Long = REFERENCE_BITRATE_BPS
+): Int {
+    if (budget == null) return cachingMs
+    val bps = bitrateBps.takeIf { it > 0L } ?: REFERENCE_BITRATE_BPS
+    val fittingMs = (budget.effectiveBytes * 8_000L / bps).coerceAtLeast(250L)
+    return minOf(cachingMs.toLong(), fittingMs).toInt()
 }
 
 /** One-line summary for Settings, e.g. "10 s MPV · 1.5 s VLC". */

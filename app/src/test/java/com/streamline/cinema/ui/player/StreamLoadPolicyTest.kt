@@ -7,8 +7,13 @@ import org.junit.Test
 
 class StreamLoadPolicyTest {
 
-    private fun retry(status: Int? = null, parser: ParserException? = null, count: Int = 1) =
-        streamRetryDelayMs(status, parser, count)
+    private fun retry(
+        status: Int? = null,
+        parser: ParserException? = null,
+        count: Int = 1,
+        retryAfterMs: Long? = null,
+        jitter: Double = 1.0
+    ) = streamRetryDelayMs(status, parser, count, retryAfterMs, jitter)
 
     @Test
     fun transportFailuresBackOffExponentiallyAndCap() {
@@ -25,12 +30,28 @@ class StreamLoadPolicyTest {
         assertEquals(C.TIME_UNSET, retry(status = 401))
         assertEquals(C.TIME_UNSET, retry(status = 403))
         assertEquals(C.TIME_UNSET, retry(status = 404))
-        // 429 leaves the loader untouched: the player-level backoff owns it.
-        assertEquals(C.TIME_UNSET, retry(status = 429))
+        // 429 backs off instead of hammering the provider; Retry-After wins.
+        assertEquals(1_000L, retry(status = 429, count = 1))
+        assertEquals(2_000L, retry(status = 429, count = 2))
+        assertEquals(4_000L, retry(status = 429, count = 3))
+        assertEquals(30_000L, retry(status = 429, count = 20))
+        assertEquals(12_000L, retry(status = 429, count = 1, retryAfterMs = 12_000L))
+        assertEquals(30_000L, retry(status = 429, count = 1, retryAfterMs = 120_000L))
+        assertEquals(1_000L, retry(status = 429, count = 1, retryAfterMs = 1L))
         assertEquals(500L, retry(status = 408, count = 1))
         assertEquals(1_000L, retry(status = 408, count = 2))
         assertEquals(500L, retry(status = 500, count = 1))
         assertEquals(1_000L, retry(status = 503, count = 2))
+    }
+
+    @Test
+    fun throttlingBackoffIsJitteredWithinSafeBounds() {
+        val low = retry(status = 429, count = 1, retryAfterMs = 10_000L, jitter = 0.8)
+        val high = retry(status = 429, count = 1, retryAfterMs = 10_000L, jitter = 1.2)
+        assertEquals(8_000L, low)
+        assertEquals(12_000L, high)
+        // Jitter cannot collapse the wait to a tight retry loop.
+        assertEquals(500L, retry(status = 429, count = 1, jitter = 0.1))
     }
 
     @Test

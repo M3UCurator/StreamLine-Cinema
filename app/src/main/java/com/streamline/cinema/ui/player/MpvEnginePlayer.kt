@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import com.streamline.cinema.data.StreamUrls
 import dev.jdtech.mpv.MPVLib
 import kotlin.math.roundToLong
 
@@ -36,6 +37,7 @@ internal class MpvEnginePlayer(
     // TLS handshake; every secure stream has to arrive through the loopback proxy.
     override val canPlayDirectHttps: Boolean get() = false
 
+    private val requestHeaders = StreamUrls.sanitize(headers)
     private val mpv = requireNotNull(MPVLib.create(context.applicationContext)) {
         "libmpv could not create a player"
     }
@@ -139,8 +141,8 @@ internal class MpvEnginePlayer(
         mpv.setOptionString("demuxer-lavf-probesize", "131072")
         mpv.setOptionString("demuxer-lavf-analyzeduration", "2")
         mpv.setOptionString("network-timeout", "15")
-        mpv.setOptionString("user-agent", effectiveUserAgent(headers, userAgent))
-        headerFields(userAgent, headers)?.let { mpv.setOptionString("http-header-fields", it) }
+        mpv.setOptionString("user-agent", effectiveUserAgent(requestHeaders, userAgent))
+        headerFields(userAgent, requestHeaders)?.let { mpv.setOptionString("http-header-fields", it) }
         mpv.setOptionString("ytdl", "no")
         mpv.addObserver(observer)
         mpv.init()

@@ -45,10 +45,10 @@ class BufferTuningTest {
             lowRam = false,
             live = true
         )
-        assertEquals(3_000, live.minBufferMs)
+        assertEquals(5_000, live.minBufferMs)
         assertEquals(30_000, live.maxBufferMs)
-        assertEquals(1_500, live.bufferForPlaybackMs)
-        assertEquals(3_000, live.bufferForPlaybackAfterRebufferMs)
+        assertEquals(2_500, live.bufferForPlaybackMs)
+        assertEquals(5_000, live.bufferForPlaybackAfterRebufferMs)
         assertEquals(60_000, live.backBufferMs)
 
         assertTrue(live.bufferForPlaybackMs < vod.bufferForPlaybackMs)
@@ -147,6 +147,11 @@ class BufferTuningTest {
     @Test
     fun mpvHlsBitrateCapMapsBandwidthAndQualityLimit() {
         assertNull(mpvHlsBitrateCap(BandwidthCap.AUTO, QualityLimit.OFF))
+        // The Amlogic fix adds a 1080p-class ceiling so a 4K stream cannot
+        // saturate decoder or network throughput on those TV boxes.
+        assertEquals("10000000", mpvHlsBitrateCap(BandwidthCap.AUTO, QualityLimit.OFF, amlogicFix = true))
+        assertEquals("5000000", mpvHlsBitrateCap(BandwidthCap.MBPS5, QualityLimit.OFF, amlogicFix = true))
+        assertEquals("5000000", mpvHlsBitrateCap(BandwidthCap.AUTO, QualityLimit.Q720, amlogicFix = true))
         assertEquals("10000000", mpvHlsBitrateCap(BandwidthCap.MBPS10, QualityLimit.OFF))
         assertEquals("2000000", mpvHlsBitrateCap(BandwidthCap.AUTO, QualityLimit.Q480))
         assertEquals("5000000", mpvHlsBitrateCap(BandwidthCap.AUTO, QualityLimit.Q720))
@@ -232,6 +237,18 @@ class BufferTuningTest {
             highCapacityVod = true
         )
         assertEquals(HIGH_CAPACITY_VOD_WINDOW, lowRam)
+    }
+
+    @Test
+    fun vlcTimeCacheIsBoundedByTheByteBudget() {
+        val budget = byteBudget(presetBytes = 16L * 1024 * 1024, maxMemoryBytes = 1024L * 1024 * 1024)
+        // 16 MiB holds 6.71 s at the 20 Mbps reference, so an 8 s live cache
+        // is shortened while a short VOD cache stays untouched.
+        assertEquals(6_710, vlcCachingMsForBudget(8_000, budget))
+        assertEquals(1_500, vlcCachingMsForBudget(1_500, budget))
+        assertEquals(8_000, vlcCachingMsForBudget(8_000, budget = null))
+        // A 2 Mbps cap lets the same bytes cover far more time.
+        assertEquals(8_000, vlcCachingMsForBudget(8_000, budget, bitrateBps = 2_000_000L))
     }
 
     @Test

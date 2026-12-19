@@ -1,89 +1,37 @@
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3799:23 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3800:5 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3800:10 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3800:11 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3800:30 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3800:32 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3801:5 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3801:10 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3801:11 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3801:31 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3801:33 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3802:5 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3802:10 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3802:11 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3802:21 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3802:23 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3803:5 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3803:10 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3803:11 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3803:20 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3803:22 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3804:5 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3804:10 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3804:11 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3804:24 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3804:26 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3805:5 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3805:10 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3805:11 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3805:25 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3805:27 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3806:5 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3806:10 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3806:11 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3806:27 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3806:29 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3807:5 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3807:10 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3807:11 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3807:21 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3807:23 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3808:1 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3810:20 'public' function exposes its 'internal' parameter type 'PlayerScreenState'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3997:9 Conflicting declarations:
-local val wake: (OsdFocus) -> Unit
-local val wake: (OsdFocus) -> Unit
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3999:38 Unresolved reference 'AppSettings'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4020:40 Unresolved reference 'SkipOffer'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4066:9 Conflicting declarations:
-local val wake: (OsdFocus) -> Unit
-local val wake: (OsdFocus) -> Unit
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4102:42 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4113:33 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4125:33 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4145:37 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4148:37 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4151:37 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4156:33 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4218:33 Unresolved reference 'applySkip'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4380:49 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4419:50 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'UpNextState?'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4423:29 Argument type mismatch: actual type is 'UpNextState?', but 'UpNextState' was expected.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4577:28 Argument type mismatch: actual type is 'List<String>', but 'String' was expected.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4580:21 No parameter with name 'clock' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4581:21 No parameter with name 'network' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4596:21 No parameter with name 'positionMs' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4597:21 No parameter with name 'bufferedMs' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4688:78 References to variables aren't supported yet
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4691:73 References to variables aren't supported yet
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4695:39 Unresolved reference 'applySkip'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4710:21 No parameter with name 'liveProgram' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4712:21 No parameter with name 'nowMs' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4713:21 No value passed for parameter 'player'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4785:38 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4843:43 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'ActivityResultLauncher<Intent>?'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4844:33 Argument type mismatch: actual type is 'Array<String>', but 'Intent' was expected.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4975:50 Unresolved reference 'forceStereoDownmix'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5147:49 Unresolved reference 'normalizeVolume'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5454:38 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5466:38 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5467:78 Named arguments are prohibited for function types.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5467:78 No parameter with name 'resume' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5467:78 No value passed for parameter 'p2'.
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.6.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig FROM-CACHE
+> Task :app:generateDebugResources FROM-CACHE
+> Task :app:packageDebugResources FROM-CACHE
+> Task :app:processDebugNavigationResources FROM-CACHE
+> Task :app:parseDebugLocalResources FROM-CACHE
+> Task :app:generateDebugRFile FROM-CACHE
+> Task :app:javaPreCompileDebug FROM-CACHE
+> Task :app:checkDebugAarMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:compileDebugNavigationResources FROM-CACHE
+> Task :app:mergeDebugResources FROM-CACHE
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug FROM-CACHE
+> Task :app:processDebugMainManifest FROM-CACHE
+> Task :app:processDebugManifest FROM-CACHE
+> Task :app:processDebugManifestForPackage FROM-CACHE
+> Task :app:processDebugResources FROM-CACHE
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :app:compileDebugKotlin
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3835:21 No parameter with name 'clock' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3836:21 No parameter with name 'network' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3851:21 No parameter with name 'positionMs' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3852:21 No parameter with name 'bufferedMs' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3965:21 No parameter with name 'liveProgram' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3967:21 No parameter with name 'nowMs' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3968:21 No value passed for parameter 'player'.
 
 > Task :app:compileDebugKotlin FAILED
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797669278917.json
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797669837014.json
 
 [Incubating] Problems report is available at: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/build/reports/problems/problems-report.html
 
@@ -132,6 +80,37 @@ org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:com
 	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:328)
 	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
 	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
+	at org.gradle.execution.plan.DefaultPlanExecutor.process(DefaultPlanExecutor.java:111)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph.executeWithServices(DefaultTaskExecutionGraph.java:146)
+	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph.execute(DefaultTaskExecutionGraph.java:131)
+	at org.gradle.execution.SelectedTaskExecutionAction.execute(SelectedTaskExecutionAction.java:35)
+	at org.gradle.execution.BuildOperationFiringBuildWorkerExecutor$ExecuteTasks.call(BuildOperationFiringBuildWorkerExecutor.java:54)
+	at org.gradle.execution.BuildOperationFiringBuildWorkerExecutor$ExecuteTasks.call(BuildOperationFiringBuildWorkerExecutor.java:43)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+	at org.gradle.execution.BuildOperationFiringBuildWorkerExecutor.execute(BuildOperationFiringBuildWorkerExecutor.java:40)
+	at org.gradle.internal.build.DefaultBuildLifecycleController.lambda$executeTasks$11(DefaultBuildLifecycleController.java:323)
+	at org.gradle.internal.model.StateTransitionController.doTransition(StateTransitionController.java:304)
+	at org.gradle.internal.model.StateTransitionController.lambda$tryTransition$9(StateTransitionController.java:215)
+	at org.gradle.internal.work.DefaultSynchronizer.withLock(DefaultSynchronizer.java:45)
+	at org.gradle.internal.model.StateTransitionController.tryTransition(StateTransitionController.java:215)
+	at org.gradle.internal.build.DefaultBuildLifecycleController.executeTasks(DefaultBuildLifecycleController.java:314)
+	at org.gradle.internal.build.DefaultBuildWorkGraphController$DefaultBuildWorkGraph.runWork(DefaultBuildWorkGraphController.java:220)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.lambda$runAndReleaseLocks$0(DefaultWorkerLeaseService.java:300)
+	at org.gradle.internal.work.ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAndReleaseLocks(DefaultWorkerLeaseService.java:298)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:294)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:286)
+	at org.gradle.internal.work.DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:130)
+	at org.gradle.composite.internal.DefaultBuildController.doRun(DefaultBuildController.java:182)
+	at org.gradle.composite.internal.DefaultBuildController$BuildOpRunnable.lambda$run$0(DefaultBuildController.java:199)
+	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:84)
+	at org.gradle.composite.internal.DefaultBuildController$BuildOpRunnable.run(DefaultBuildController.java:199)
 	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
 	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
 Caused by: org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionException: A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
@@ -252,7 +231,7 @@ Caused by: org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionExcept
 	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:38)
 	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:68)
 	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:132)
-	... 30 more
+	... 61 more
 Caused by: org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Compilation error. See log for more details
 	at org.jetbrains.kotlin.gradle.tasks.TasksUtilsKt.throwExceptionIfCompilationFailed(tasksUtils.kt:21)
 	at org.jetbrains.kotlin.compilerRunner.GradleKotlinCompilerWork.run(GradleKotlinCompilerWork.kt:119)
@@ -296,5 +275,5 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/9.6.0/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 4m 43s
+BUILD FAILED in 32m 51s
 19 actionable tasks: 4 executed, 15 from cache

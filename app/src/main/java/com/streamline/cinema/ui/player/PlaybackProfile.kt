@@ -23,6 +23,7 @@ internal data class PlaybackProfile(
     val engine: PlaybackEngine,
     val decoder: DecoderType,
     val adaptive: Boolean,
+    val live: Boolean,
     val downmixStereo: Boolean,
     val normalizeVolume: Boolean,
     val amlogicFix: Boolean,
@@ -69,6 +70,7 @@ internal data class PlaybackProfile(
                 add(decoder)
                 add(downmixStereo)
                 add(normalizeVolume)
+                add(live)
                 add(window)
                 add(byteBudget)
             }
@@ -147,6 +149,7 @@ internal fun playbackProfile(
     },
     decoder = decoder,
     adaptive = adaptive,
+    live = live,
     downmixStereo = settings.forceStereoDownmix,
     normalizeVolume = settings.normalizeVolume,
     amlogicFix = settings.amlogicFix,

@@ -14,7 +14,9 @@ internal data class BufferWindow(
     val maxBufferMs: Int,
     val bufferForPlaybackMs: Int,
     val bufferForPlaybackAfterRebufferMs: Int,
-    val backBufferMs: Int
+    val backBufferMs: Int,
+    val retainBackBufferFromKeyframe: Boolean = false,
+    val prioritizeTimeOverSizeThresholds: Boolean = true
 )
 
 // Playback gates. The start gate waits for 3.5 s of media before the first
@@ -33,6 +35,15 @@ private const val REBUFFER_MS = 8_000
 private const val LIVE_START_MS = 2_500
 private const val LIVE_REBUFFER_MS = 5_000
 
+// VOD-tuned DefaultLoadControl: a deeper forward window and longer re-buffer
+// cushion than live, with a short rewind tail kept from keyframes for smooth
+// short seeks. These values are the BALANCED VOD default.
+internal const val VOD_MIN_BUFFER_MS = 30_000
+internal const val VOD_MAX_BUFFER_MS = 60_000
+internal const val VOD_START_MS = 2_500
+internal const val VOD_REBUFFER_MS = 8_000
+internal const val VOD_BACK_BUFFER_MS = 15_000
+
 // Hard RAM ceilings for the low-RAM load control. Seconds are not a memory
 // bound: the same window holds four times the bytes at 4K, so the loader is
 // capped by bytes and the resolver below clamps the preset to the device heap.
@@ -50,17 +61,29 @@ internal const val NORMAL_PROGRESSIVE_BUFFER_BYTES = 192L * 1024 * 1024
 internal const val LOW_RAM_HEAP_DIVISOR = 16
 internal const val NORMAL_HEAP_DIVISOR = 4
 
+internal val VOD_TUNED_WINDOW = BufferWindow(
+    minBufferMs = VOD_MIN_BUFFER_MS,
+    maxBufferMs = VOD_MAX_BUFFER_MS,
+    bufferForPlaybackMs = VOD_START_MS,
+    bufferForPlaybackAfterRebufferMs = VOD_REBUFFER_MS,
+    backBufferMs = VOD_BACK_BUFFER_MS,
+    retainBackBufferFromKeyframe = true,
+    prioritizeTimeOverSizeThresholds = true
+)
+
 /**
- * The window the "High-capacity buffering" switch requests on MP4/MKV: a 15 s
- * fill before playback may start, 50 s of forward buffer to ride out a line
- * that dips, and the shared 3.5 s / 8 s start and re-buffer gates.
+ * The window the "High-capacity buffering" switch requests on MP4/MKV: a 30 s
+ * fill before playback may start, 90 s of forward buffer to ride out a line
+ * that dips, and the shared 2.5 s / 8 s start and re-buffer gates.
  */
 internal val HIGH_CAPACITY_VOD_WINDOW = BufferWindow(
-    minBufferMs = 15_000,
-    maxBufferMs = 50_000,
-    bufferForPlaybackMs = START_MS,
-    bufferForPlaybackAfterRebufferMs = REBUFFER_MS,
-    backBufferMs = 120_000
+    minBufferMs = VOD_MIN_BUFFER_MS,
+    maxBufferMs = 90_000,
+    bufferForPlaybackMs = VOD_START_MS,
+    bufferForPlaybackAfterRebufferMs = VOD_REBUFFER_MS,
+    backBufferMs = 30_000,
+    retainBackBufferFromKeyframe = true,
+    prioritizeTimeOverSizeThresholds = true
 )
 
 /**
@@ -68,9 +91,9 @@ internal val HIGH_CAPACITY_VOD_WINDOW = BufferWindow(
  * re-buffer gates come from [START_MS] and [REBUFFER_MS], except on the live
  * fast-start window, where recovery latency matters more than headroom.
  *
- * [live] splits the adaptive fast-start branch: HLS/DASH VOD opens with the
- * file-class gates and the 8 s window that carries them, while live keeps the
- * low-latency pair so a zap does not pay the VOD start delay.
+ * [live] keeps the shorter live window: with fast start live uses the
+ * low-latency pair, while BALANCED VOD uses [VOD_TUNED_WINDOW] so a film gets
+ * the deeper forward and re-buffer cushion and a zap does not pay that delay.
  *
  * [highCapacityVod] requests the progressive MP4/MKV window
  * [HIGH_CAPACITY_VOD_WINDOW] whatever the tier says, including on the low-RAM
@@ -121,44 +144,57 @@ internal fun bufferWindow(
             fixed,
             minOf(START_MS, fixed),
             minOf(REBUFFER_MS, fixed),
-            back
+            back,
+            retainBackBufferFromKeyframe = false,
+            prioritizeTimeOverSizeThresholds = false
         )
     }
     if (adaptive) {
         return when (tier) {
-            BufferTier.LEAN -> BufferWindow(2_000, 15_000, 1_000, 2_000, 30_000)
-            BufferTier.BALANCED -> if (lowLatency) {
-                if (live) {
+            BufferTier.LEAN -> BufferWindow(2_000, 15_000, 1_000, 2_000, 10_000)
+            BufferTier.BALANCED -> when {
+                live && lowLatency ->
                     // Live keeps the fast-start trade: one missed segment fetch
                     // must not cost five extra seconds on every zap.
                     BufferWindow(5_000, 30_000, LIVE_START_MS, LIVE_REBUFFER_MS, 60_000)
-                } else {
-                    // HLS/DASH VOD opens with the file-class gates. The window
-                    // floor is raised to 8 s because DefaultLoadControl rejects
-                    // a re-buffer gate above minBufferMs.
-                    BufferWindow(8_000, 30_000, START_MS, REBUFFER_MS, 60_000)
-                }
-            } else {
-                // Relaxed adaptive gets the same class of headroom as files.
-                // minBufferMs is raised too: it may not sit below the gate.
-                BufferWindow(6_000, 30_000, START_MS, 6_000, 60_000)
+                live ->
+                    // Relaxed live keeps the smaller live window, not the VOD one.
+                    BufferWindow(6_000, 30_000, START_MS, 6_000, 60_000)
+                else -> VOD_TUNED_WINDOW
             }
-            BufferTier.GENEROUS -> BufferWindow(8_000, 60_000, START_MS, REBUFFER_MS, 90_000)
+            BufferTier.GENEROUS -> if (live) {
+                BufferWindow(8_000, 60_000, LIVE_START_MS, LIVE_REBUFFER_MS, 90_000)
+            } else {
+                BufferWindow(
+                    45_000,
+                    90_000,
+                    VOD_START_MS,
+                    VOD_REBUFFER_MS,
+                    30_000,
+                    retainBackBufferFromKeyframe = true
+                )
+            }
         }
     }
     return when (tier) {
-        BufferTier.LEAN -> BufferWindow(10_000, 30_000, 3_000, 6_000, 60_000)
-        BufferTier.BALANCED -> BufferWindow(15_000, 50_000, START_MS, REBUFFER_MS, 120_000)
-        BufferTier.GENEROUS -> BufferWindow(20_000, 90_000, START_MS, REBUFFER_MS, 180_000)
+        BufferTier.LEAN -> BufferWindow(10_000, 30_000, 3_000, 6_000, 10_000)
+        BufferTier.BALANCED -> VOD_TUNED_WINDOW
+        BufferTier.GENEROUS -> BufferWindow(
+            45_000,
+            90_000,
+            VOD_START_MS,
+            VOD_REBUFFER_MS,
+            30_000,
+            retainBackBufferFromKeyframe = true
+        )
     }
 }
 
 /**
  * The native engines keep their own caches instead of DefaultLoadControl, so
  * the tier has to be mapped onto them as well: MPV holds `cache-secs`, libVLC
- * its network/live pre-roll. BALANCED keeps the values both engines shipped
- * with before the tier existed, so existing installs play exactly as before.
- * The high-capacity switch deepens both caches for progressive VOD too.
+ * its network/file/live pre-roll. VOD is deeper than live on every tier, and
+ * the high-capacity switch deepens both caches for progressive VOD too.
  */
 internal data class NativeCache(
     val mpvCacheSeconds: Int,
@@ -170,19 +206,19 @@ internal fun nativeCache(
     highCapacityVod: Boolean = false,
     live: Boolean = false
 ): NativeCache = when {
-    // Live HLS segments are often 4-10 s long, so the VOD pre-roll can be
-    // shorter than one segment. Live keeps a longer window and ignores the
-    // MP4/MKV-only high-capacity switch.
+    // VOD keeps a longer cache than live on both native engines, matching the
+    // deeper Media3 VOD window. Live ignores the MP4/MKV-only high-capacity
+    // switch and keeps its shorter live cache.
     live -> when (tier) {
         BufferTier.LEAN -> NativeCache(mpvCacheSeconds = 8, vlcCachingMs = 2_000)
         BufferTier.BALANCED -> NativeCache(mpvCacheSeconds = 15, vlcCachingMs = 4_000)
         BufferTier.GENEROUS -> NativeCache(mpvCacheSeconds = 25, vlcCachingMs = 8_000)
     }
-    highCapacityVod -> NativeCache(mpvCacheSeconds = 30, vlcCachingMs = 5_000)
+    highCapacityVod -> NativeCache(mpvCacheSeconds = 60, vlcCachingMs = 12_000)
     else -> when (tier) {
-        BufferTier.LEAN -> NativeCache(mpvCacheSeconds = 4, vlcCachingMs = 800)
-        BufferTier.BALANCED -> NativeCache(mpvCacheSeconds = 10, vlcCachingMs = 1_500)
-        BufferTier.GENEROUS -> NativeCache(mpvCacheSeconds = 20, vlcCachingMs = 4_000)
+        BufferTier.LEAN -> NativeCache(mpvCacheSeconds = 12, vlcCachingMs = 2_500)
+        BufferTier.BALANCED -> NativeCache(mpvCacheSeconds = 30, vlcCachingMs = 8_000)
+        BufferTier.GENEROUS -> NativeCache(mpvCacheSeconds = 45, vlcCachingMs = 12_000)
     }
 }
 
@@ -286,9 +322,26 @@ internal const val REFERENCE_BITRATE_BPS = 20_000_000L
  * unreachable. Uses [REFERENCE_BITRATE_BPS] for the window size, capped by an
  * explicit byte budget so low-RAM devices still stay inside their heap share.
  */
-internal fun mpvDemuxerBytes(cacheSeconds: Int, budget: ByteBudget? = null): Long {
-    val windowBytes = cacheSeconds.coerceAtLeast(1).toLong() * (REFERENCE_BITRATE_BPS / 8L)
+internal fun mpvDemuxerBytes(cacheSeconds: Int, budget: ByteBudget? = null): Long =
+    mpvDemuxerBytesForMs(cacheSeconds.coerceAtLeast(1) * 1_000, budget)
+
+/** Byte cap for a rewind tail, paired with the forward cache by [mpvBackBufferBytes]. */
+private fun mpvDemuxerBytesForMs(durationMs: Int, budget: ByteBudget? = null): Long {
+    val windowBytes = durationMs.coerceAtLeast(1).toLong() * (REFERENCE_BITRATE_BPS / 8_000)
     return budget?.let { minOf(windowBytes, it.effectiveBytes) } ?: windowBytes
+}
+
+/**
+ * MPV's VOD rewind tail. Kept to [backBufferMs] when it fits, but never more
+ * than half of the forward cache, so the tail cannot starve live playback.
+ */
+internal fun mpvBackBufferBytes(
+    cacheSeconds: Int,
+    backBufferMs: Int,
+    budget: ByteBudget? = null
+): Long {
+    val forward = mpvDemuxerBytes(cacheSeconds, budget)
+    return minOf(mpvDemuxerBytesForMs(backBufferMs, budget), forward / 2)
 }
 
 /**

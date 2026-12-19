@@ -150,8 +150,8 @@ internal class VlcEnginePlayer(
     // LibVLC appends its own defaults to this list, so it must stay mutable.
     // Late frames are dropped and the decoder is allowed to skip: refusing both
     // Makes a slow frame queue grow until the picture lags the audio instead of
-    // simply losing the frame. Network and live pre-roll follow Settings →
-    // Video buffer size; BALANCED maps to the 1.5 s both used before the tier.
+    // simply losing the frame. Network, file and live pre-roll follow Settings → Video buffer size;
+    // BALANCED maps VOD to the deeper 8 s cache and live to 4 s.
     // The Amlogic fix pins the MediaCodec module and its direct output, which is
     // the vendor's frame path instead of avcodec-hw's generic "any".
     private fun buildOptions(): MutableList<String> = mutableListOf(

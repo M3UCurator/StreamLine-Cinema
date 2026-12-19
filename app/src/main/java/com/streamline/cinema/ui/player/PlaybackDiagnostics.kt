@@ -1,5 +1,7 @@
 package com.streamline.cinema.ui.player
 
+import android.media.MediaCodecList
+import android.os.Build
 import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -24,6 +26,10 @@ internal class DecoderProbe : AnalyticsListener {
     @Volatile var audioDecoder: String? = null
         private set
 
+    /** True when the opened video decoder is hardware-backed; null before init. */
+    @Volatile var videoDecoderIsHardware: Boolean? = null
+        private set
+
     override fun onVideoDecoderInitialized(
         eventTime: AnalyticsListener.EventTime,
         decoderName: String,
@@ -31,7 +37,13 @@ internal class DecoderProbe : AnalyticsListener {
         initializationDurationMs: Long
     ) {
         videoDecoder = decoderName
-        Log.i(TAG, "Video decoder · $decoderName · init ${initializationDurationMs} ms")
+        val software = isSoftwareVideoDecoder(decoderName)
+        videoDecoderIsHardware = !software
+        Log.i(
+            TAG,
+            "Video decoder · $decoderName · ${if (software) "software" else "hardware"} · " +
+                "init ${initializationDurationMs} ms"
+        )
     }
 
     override fun onAudioDecoderInitialized(
@@ -87,6 +99,25 @@ internal class DecoderProbe : AnalyticsListener {
 
     companion object {
         private const val TAG = "StreamLine:codec"
+
+        internal fun isSoftwareVideoDecoder(decoderName: String?): Boolean {
+            if (decoderName.isNullOrBlank()) return false
+            val name = decoderName.lowercase(Locale.US)
+            if (name.startsWith("c2.android.") || name.startsWith("omx.google.") ||
+                name.contains("ffmpeg") || name.contains("software")
+            ) {
+                return true
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val info = runCatching {
+                    MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull {
+                        it.name.equals(decoderName, ignoreCase = true)
+                    }
+                }.getOrNull()
+                if (info != null) return info.isSoftwareOnly
+            }
+            return false
+        }
 
         fun describeVideo(format: Format): String = buildString {
             append(format.codecs ?: format.sampleMimeType ?: "unknown codec")

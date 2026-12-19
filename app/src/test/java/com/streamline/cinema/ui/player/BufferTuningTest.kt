@@ -11,27 +11,23 @@ import org.junit.Test
 
 class BufferTuningTest {
 
-    /** BALANCED is the default window: a 3.5 s start and an 8 s re-buffer headroom. */
+    /** BALANCED VOD uses the VOD-tuned window: 30 s / 60 s, 2.5 s start and 8 s re-buffer. */
     @Test
-    fun balancedCarriesTheDefaultGates() {
+    fun balancedCarriesTheVodTunedDefaultGates() {
         val adaptive = bufferWindow(BufferTier.BALANCED, adaptive = true, lowLatency = true, lowRam = false)
-        assertEquals(8_000, adaptive.minBufferMs)
-        assertEquals(30_000, adaptive.maxBufferMs)
-        assertEquals(3_500, adaptive.bufferForPlaybackMs)
+        assertEquals(30_000, adaptive.minBufferMs)
+        assertEquals(60_000, adaptive.maxBufferMs)
+        assertEquals(2_500, adaptive.bufferForPlaybackMs)
         assertEquals(8_000, adaptive.bufferForPlaybackAfterRebufferMs)
-        assertEquals(60_000, adaptive.backBufferMs)
+        assertEquals(15_000, adaptive.backBufferMs)
+        assertTrue(adaptive.retainBackBufferFromKeyframe)
+        assertTrue(adaptive.prioritizeTimeOverSizeThresholds)
 
         val relaxed = bufferWindow(BufferTier.BALANCED, adaptive = true, lowLatency = false, lowRam = false)
-        assertEquals(6_000, relaxed.minBufferMs)
-        assertEquals(3_500, relaxed.bufferForPlaybackMs)
-        assertEquals(6_000, relaxed.bufferForPlaybackAfterRebufferMs)
+        assertEquals(VOD_TUNED_WINDOW, relaxed)
 
         val progressive = bufferWindow(BufferTier.BALANCED, adaptive = false, lowLatency = true, lowRam = false)
-        assertEquals(15_000, progressive.minBufferMs)
-        assertEquals(50_000, progressive.maxBufferMs)
-        assertEquals(3_500, progressive.bufferForPlaybackMs)
-        assertEquals(8_000, progressive.bufferForPlaybackAfterRebufferMs)
-        assertEquals(120_000, progressive.backBufferMs)
+        assertEquals(VOD_TUNED_WINDOW, progressive)
     }
 
     /** Fast start must mean fast for live only; HLS/DASH VOD gets the file gates. */
@@ -51,10 +47,12 @@ class BufferTuningTest {
         assertEquals(5_000, live.bufferForPlaybackAfterRebufferMs)
         assertEquals(60_000, live.backBufferMs)
 
-        assertTrue(live.bufferForPlaybackMs < vod.bufferForPlaybackMs)
+        assertTrue(live.minBufferMs < vod.minBufferMs)
+        assertTrue(live.maxBufferMs < vod.maxBufferMs)
+        assertEquals(live.bufferForPlaybackMs, vod.bufferForPlaybackMs)
         assertTrue(live.bufferForPlaybackAfterRebufferMs < vod.bufferForPlaybackAfterRebufferMs)
 
-        // Without fast start both land on the relaxed window.
+        // Fast start off relaxes live, but VOD keeps the VOD-tuned window.
         val relaxedVod = bufferWindow(BufferTier.BALANCED, adaptive = true, lowLatency = false, lowRam = false)
         val relaxedLive = bufferWindow(
             BufferTier.BALANCED,
@@ -63,9 +61,11 @@ class BufferTuningTest {
             lowRam = false,
             live = true
         )
-        assertEquals(relaxedVod, relaxedLive)
+        assertEquals(VOD_TUNED_WINDOW, relaxedVod)
+        assertTrue(relaxedVod.minBufferMs > relaxedLive.minBufferMs)
+        assertTrue(relaxedVod.bufferForPlaybackAfterRebufferMs > relaxedLive.bufferForPlaybackAfterRebufferMs)
 
-        // Live only redirects the adaptive fast-start branch.
+        // Progressive files keep the VOD-tuned window even when marked live.
         val fileLive = bufferWindow(
             BufferTier.BALANCED,
             adaptive = false,
@@ -73,9 +73,7 @@ class BufferTuningTest {
             lowRam = false,
             live = true
         )
-        assertEquals(15_000, fileLive.minBufferMs)
-        assertEquals(3_500, fileLive.bufferForPlaybackMs)
-        assertEquals(8_000, fileLive.bufferForPlaybackAfterRebufferMs)
+        assertEquals(VOD_TUNED_WINDOW, fileLive)
     }
 
     /** Progressive files, including the high-capacity pin, get the full headroom. */
@@ -83,11 +81,11 @@ class BufferTuningTest {
     fun progressiveWindowsKeepTheRebufferGate() {
         listOf(BufferTier.LEAN, BufferTier.BALANCED, BufferTier.GENEROUS).forEach { tier ->
             val window = bufferWindow(tier, adaptive = false, lowLatency = true, lowRam = false)
-            assertTrue(window.bufferForPlaybackMs >= 3_000)
+            assertTrue(window.bufferForPlaybackMs >= 2_500)
             assertTrue(window.bufferForPlaybackAfterRebufferMs >= 6_000)
         }
         val balanced = bufferWindow(BufferTier.BALANCED, adaptive = false, lowLatency = true, lowRam = false)
-        assertEquals(3_500, balanced.bufferForPlaybackMs)
+        assertEquals(2_500, balanced.bufferForPlaybackMs)
         assertEquals(8_000, balanced.bufferForPlaybackAfterRebufferMs)
     }
 
@@ -128,10 +126,10 @@ class BufferTuningTest {
 
     @Test
     fun nativeCachesFollowTheTierAndKeepTheShippedDefaults() {
-        // BALANCED must reproduce cache-secs=10 and the 1.5 s VLC pre-roll.
+        // BALANCED VOD maps to 30 s MPV and 8 s VLC, deeper than the live cache.
         val balanced = nativeCache(BufferTier.BALANCED)
-        assertEquals(10, balanced.mpvCacheSeconds)
-        assertEquals(1_500, balanced.vlcCachingMs)
+        assertEquals(30, balanced.mpvCacheSeconds)
+        assertEquals(8_000, balanced.vlcCachingMs)
 
         val lean = nativeCache(BufferTier.LEAN)
         val generous = nativeCache(BufferTier.GENEROUS)
@@ -140,8 +138,8 @@ class BufferTuningTest {
         assertTrue(lean.vlcCachingMs < balanced.vlcCachingMs)
         assertTrue(balanced.vlcCachingMs < generous.vlcCachingMs)
 
-        assertEquals("10 s MPV · 1.5 s VLC", describeNativeCache(BufferTier.BALANCED))
-        assertEquals("0.8 s VLC", describeNativeCache(BufferTier.LEAN).substringAfter("· "))
+        assertEquals("30 s MPV · 8 s VLC", describeNativeCache(BufferTier.BALANCED))
+        assertEquals("2.5 s VLC", describeNativeCache(BufferTier.LEAN).substringAfter("· "))
     }
 
     @Test
@@ -185,8 +183,8 @@ class BufferTuningTest {
         assertTrue(!weak.lowLatency)
         assertTrue(weak.weakNetworkPreset)
         // The tier carries the preset onto the native caches as well.
-        assertEquals(4, nativeCache(weak.bufferTier).mpvCacheSeconds)
-        assertEquals(800, nativeCache(weak.bufferTier).vlcCachingMs)
+        assertEquals(12, nativeCache(weak.bufferTier).mpvCacheSeconds)
+        assertEquals(2_500, nativeCache(weak.bufferTier).vlcCachingMs)
 
         val restored = weak.withWeakNetworkPreset(false)
         assertEquals(BufferTier.BALANCED, restored.bufferTier)
@@ -213,10 +211,12 @@ class BufferTuningTest {
             )
             assertEquals(HIGH_CAPACITY_VOD_WINDOW, window)
         }
-        assertEquals(15_000, HIGH_CAPACITY_VOD_WINDOW.minBufferMs)
-        assertEquals(50_000, HIGH_CAPACITY_VOD_WINDOW.maxBufferMs)
-        assertEquals(3_500, HIGH_CAPACITY_VOD_WINDOW.bufferForPlaybackMs)
+        assertEquals(30_000, HIGH_CAPACITY_VOD_WINDOW.minBufferMs)
+        assertEquals(90_000, HIGH_CAPACITY_VOD_WINDOW.maxBufferMs)
+        assertEquals(2_500, HIGH_CAPACITY_VOD_WINDOW.bufferForPlaybackMs)
         assertEquals(8_000, HIGH_CAPACITY_VOD_WINDOW.bufferForPlaybackAfterRebufferMs)
+        assertEquals(30_000, HIGH_CAPACITY_VOD_WINDOW.backBufferMs)
+        assertTrue(HIGH_CAPACITY_VOD_WINDOW.retainBackBufferFromKeyframe)
 
         // Adaptive streams keep their own windows.
         val adaptive = bufferWindow(
@@ -266,16 +266,25 @@ class BufferTuningTest {
     }
 
     @Test
-    fun highCapacityDeepensTheNativeCaches() {
-        val cache = nativeCache(BufferTier.LEAN, highCapacityVod = true)
-        assertEquals(30, cache.mpvCacheSeconds)
-        assertEquals(5_000, cache.vlcCachingMs)
-        // Without the switch the tier still owns the caches.
-        assertEquals(4, nativeCache(BufferTier.LEAN).mpvCacheSeconds)
+    fun mpvBackBufferKeepsFifteenSecondsWithinHalfTheCache() {
+        // 30 s forward holds a 15 s tail; a 12 s forward cache caps the tail at 6 s.
+        assertEquals(37_500_000L, mpvBackBufferBytes(30, VOD_BACK_BUFFER_MS))
+        assertEquals(15_000_000L, mpvBackBufferBytes(12, VOD_BACK_BUFFER_MS))
+        val budget = byteBudget(presetBytes = 16L * 1024 * 1024, maxMemoryBytes = 1024L * 1024 * 1024)
+        assertEquals(8L * 1024 * 1024, mpvBackBufferBytes(30, VOD_BACK_BUFFER_MS, budget))
     }
 
     @Test
-    fun liveNativeCachesAreLongerAndIgnoreHighCapacityVod() {
+    fun highCapacityDeepensTheNativeCaches() {
+        val cache = nativeCache(BufferTier.LEAN, highCapacityVod = true)
+        assertEquals(60, cache.mpvCacheSeconds)
+        assertEquals(12_000, cache.vlcCachingMs)
+        // Without the switch the tier still owns the caches.
+        assertEquals(12, nativeCache(BufferTier.LEAN).mpvCacheSeconds)
+    }
+
+    @Test
+    fun vodNativeCachesAreLongerAndLiveIgnoresHighCapacityVod() {
         val lean = nativeCache(BufferTier.LEAN, live = true)
         val balanced = nativeCache(BufferTier.BALANCED, live = true)
         val generous = nativeCache(BufferTier.GENEROUS, live = true)
@@ -288,8 +297,8 @@ class BufferTuningTest {
         BufferTier.entries.forEach { tier ->
             val live = nativeCache(tier, live = true)
             val vod = nativeCache(tier)
-            assertTrue(live.mpvCacheSeconds > vod.mpvCacheSeconds)
-            assertTrue(live.vlcCachingMs > vod.vlcCachingMs)
+            assertTrue(vod.mpvCacheSeconds > live.mpvCacheSeconds)
+            assertTrue(vod.vlcCachingMs > live.vlcCachingMs)
         }
         assertEquals(balanced, nativeCache(BufferTier.BALANCED, highCapacityVod = true, live = true))
         assertEquals("15 s MPV · 4 s VLC", describeNativeCache(BufferTier.BALANCED, live = true))
@@ -345,7 +354,7 @@ class BufferTuningTest {
         assertEquals(pinned.backBufferMs, plan.trimmedBackBufferMs)
         assertEquals(6_710, plan.window.minBufferMs)
         assertEquals(6_710, plan.window.maxBufferMs)
-        assertEquals(3_500, plan.window.bufferForPlaybackMs)
+        assertEquals(2_500, plan.window.bufferForPlaybackMs)
         // The 8 s gate does not fit the 6.7 s the budget holds, so it is
         // clamped to the same ceiling as the window instead of being rejected
         // by DefaultLoadControl.

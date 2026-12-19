@@ -28,7 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,6 +64,8 @@ import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.FocusScale
 import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.glassSurface
+import androidx.media3.common.Player
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -73,8 +77,7 @@ internal fun PlayerTopHeader(
     title: String,
     meta: String,
     status: String?,
-    clock: String,
-    network: String = "",
+    networkBps: () -> Long = { 0L },
     backFocus: FocusRequester,
     onBack: () -> Unit,
     onBackFocusChange: (Boolean) -> Unit = {},
@@ -124,24 +127,43 @@ internal fun PlayerTopHeader(
             }
         }
         Spacer(Modifier.width(18.dp))
-        // Top-right zone: clock over the live network estimate.
-        Column(horizontalAlignment = Alignment.End) {
+        // Top-right zone: clock over the live network estimate. This leaf owns
+        // its own timers so the player root does not recompose every second.
+        PlayerHeaderStatus(networkBps)
+    }
+}
+
+@Composable
+private fun PlayerHeaderStatus(networkBps: () -> Long) {
+    val formatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val clock by produceState(formatter.format(Date())) {
+        while (true) {
+            value = formatter.format(Date())
+            delay(10_000L)
+        }
+    }
+    val bps by produceState(0L) {
+        while (true) {
+            value = networkBps()
+            delay(1_000L)
+        }
+    }
+    Column(horizontalAlignment = Alignment.End) {
+        Text(
+            text = clock,
+            color = Cinema.TextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (bps > 0L) {
+            Spacer(Modifier.height(3.dp))
             Text(
-                text = clock,
-                color = Cinema.TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
+                text = formatKbps(bps),
+                color = Cinema.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
             )
-            if (network.isNotBlank()) {
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = network,
-                    color = Cinema.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
-                )
-            }
         }
     }
 }
@@ -198,8 +220,7 @@ internal data class LiveProgramInfo(
 
 @Composable
 internal fun PlayerDock(
-    positionMs: Long,
-    bufferedMs: Long,
+    player: Player?,
     durationMs: Long,
     isPlaying: Boolean,
     controlsEnabled: Boolean,
@@ -241,9 +262,10 @@ internal fun PlayerDock(
     onExternal: () -> Unit,
     onOverflow: () -> Unit,
     isLive: Boolean = false,
-    liveProgram: LiveProgramInfo? = null,
+    liveProgramAt: (Long) -> LiveProgramInfo? = { null },
     liveChannelName: String = "",
-    nowMs: Long = System.currentTimeMillis(),
+    isScrubbing: Boolean = false,
+    scrubFraction: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val previousFocus = remember { FocusRequester() }
@@ -302,51 +324,32 @@ internal fun PlayerDock(
     ) {
         if (isLive) {
             LiveProgramRow(
-                program = liveProgram,
-                channelName = liveChannelName,
-                nowMs = nowMs
+                programAt = liveProgramAt,
+                channelName = liveChannelName
             )
         } else {
             Box(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = formatTime(positionMs),
-                        color = Cinema.TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    PlayerSeekBar(
-                        positionMs = positionMs,
-                        bufferedMs = bufferedMs,
-                        durationMs = durationMs,
-                        enabled = seekEnabled,
-                        focusRequester = seekFocus,
-                        onFocusChange = { focused ->
-                            onSeekFocusChange(focused)
-                            if (focused) {
-                                hintToken = null
-                                hint = "Seek · ←/→ skip 10 s"
-                            } else if (hint == "Seek · ←/→ skip 10 s") {
-                                hint = null
-                            }
-                        },
-                        onScrubStart = onScrubStart,
-                        onScrub = onScrub,
-                        onScrubEnd = onScrubEnd,
-                        onSeekRelative = onSeekRelative,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Text(
-                        // A VOD row with nothing loaded yet is not live; claiming so
-                        // reads as a channel when the search simply found no source.
-                        text = if (durationMs > 0) formatTime(durationMs) else "",
-                        color = Cinema.TextSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                PlayerVodProgressRow(
+                    player = player,
+                    durationMs = durationMs,
+                    isScrubbing = isScrubbing,
+                    scrubFraction = scrubFraction,
+                    enabled = seekEnabled,
+                    focusRequester = seekFocus,
+                    onFocusChange = { focused ->
+                        onSeekFocusChange(focused)
+                        if (focused) {
+                            hintToken = null
+                            hint = "Seek · ←/→ skip 10 s"
+                        } else if (hint == "Seek · ←/→ skip 10 s") {
+                            hint = null
+                        }
+                    },
+                    onScrubStart = onScrubStart,
+                    onScrub = onScrub,
+                    onScrubEnd = onScrubEnd,
+                    onSeekRelative = onSeekRelative
+                )
                 // Skip offer floats clear of the transport row, right-aligned
                 // over the end of the bar it relates to.
                 skipLabel?.let { label ->
@@ -681,6 +684,69 @@ private fun SkipPill(
 }
 
 @Composable
+private fun PlayerVodProgressRow(
+    player: Player?,
+    durationMs: Long,
+    isScrubbing: Boolean,
+    scrubFraction: Float,
+    enabled: Boolean,
+    focusRequester: FocusRequester,
+    onFocusChange: (Boolean) -> Unit,
+    onScrubStart: () -> Unit,
+    onScrub: (Float) -> Unit,
+    onScrubEnd: (Float) -> Unit,
+    onSeekRelative: (Long) -> Unit
+) {
+    var positionMs by remember(player) { mutableLongStateOf(0L) }
+    var bufferedMs by remember(player) { mutableLongStateOf(0L) }
+    LaunchedEffect(player, isScrubbing) {
+        while (true) {
+            if (player != null && !isScrubbing) {
+                positionMs = player.currentPosition.coerceAtLeast(0L)
+                bufferedMs = player.bufferedPosition.coerceAtLeast(0L)
+            }
+            delay(500L)
+        }
+    }
+    val displayPosition = if (isScrubbing && durationMs > 0L) {
+        (scrubFraction * durationMs).toLong()
+    } else {
+        positionMs
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = formatTime(displayPosition),
+            color = Cinema.TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.width(16.dp))
+        PlayerSeekBar(
+            positionMs = displayPosition,
+            bufferedMs = bufferedMs,
+            durationMs = durationMs,
+            enabled = enabled,
+            focusRequester = focusRequester,
+            onFocusChange = onFocusChange,
+            onScrubStart = onScrubStart,
+            onScrub = onScrub,
+            onScrubEnd = onScrubEnd,
+            onSeekRelative = onSeekRelative,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            // A VOD row with nothing loaded yet is not live; claiming so
+            // reads as a channel when the search simply found no source.
+            text = if (durationMs > 0) formatTime(durationMs) else "",
+            color = Cinema.TextSecondary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
 internal fun PlayerSeekBar(
     positionMs: Long,
     durationMs: Long,
@@ -811,10 +877,16 @@ internal fun PlayerSeekBar(
  */
 @Composable
 private fun LiveProgramRow(
-    program: LiveProgramInfo?,
-    channelName: String,
-    nowMs: Long
+    programAt: (Long) -> LiveProgramInfo?,
+    channelName: String
 ) {
+    val nowMs by produceState(System.currentTimeMillis()) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+    val program = programAt(nowMs)
     val hasWindow = program != null && program.stopMs > program.startMs
     // The guide publishes absolute timestamps, so these are wall-clock labels
     // rather than the elapsed-time format used for the VOD seek bar.
@@ -1012,3 +1084,6 @@ internal fun formatDurationLabel(ms: Long): String {
     val hours = minutes / 60
     return if (hours > 0) "${hours}h ${minutes % 60}m" else "${minutes}m"
 }
+
+private fun formatKbps(bitsPerSecond: Long): String =
+    if (bitsPerSecond <= 0) "— kbps" else "${bitsPerSecond / 1_000} kbps"

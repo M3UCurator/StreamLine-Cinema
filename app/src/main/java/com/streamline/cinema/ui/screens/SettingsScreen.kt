@@ -669,9 +669,9 @@ fun SettingsScreen(
                             label = "Fast-start buffering",
                             checked = settings.lowLatency,
                             onChange = { vm.saveSettings { s -> s.copy(lowLatency = it) } },
-                            description = "Built-in live channels start 1.5 s in and re-buffer at 3 s; " +
-                                "HLS/DASH VOD keeps the 3.5 s / 8 s file gates · no LL-HLS/LL-DASH part loading · " +
-                                "VLC and MPV use their own live cache"
+                            description = "Live channels keep the smaller live window (2.5 s start, 5 s re-buffer); " +
+                                "HLS/DASH VOD uses the VOD window (30 s / 60 s, 2.5 s start, 8 s re-buffer) · " +
+                                "no LL-HLS/LL-DASH part loading · VLC and MPV use their own live cache"
                         )
                         SettingsToggleRow(
                             label = "Adaptive bitrate (ABR)",
@@ -705,7 +705,7 @@ fun SettingsScreen(
                             label = "High-capacity buffering (MP4 / MKV)",
                             checked = settings.highCapacityBuffer,
                             onChange = { vm.saveSettings { s -> s.copy(highCapacityBuffer = it) } },
-                            description = "15 s fill · 50 s forward · 3.5 s start · 8 s re-buffer; " +
+                            description = "30 s fill · 90 s forward · 2.5 s start · 8 s re-buffer; " +
                                 "wins over the buffer tier for MP4/MKV, shortened to what the byte budget holds"
                         )
                         SettingsInfoRow(

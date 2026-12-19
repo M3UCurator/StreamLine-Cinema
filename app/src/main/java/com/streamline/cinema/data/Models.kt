@@ -191,8 +191,8 @@ enum class BufferTier(val label: String, val detail: String) {
 }
 
 enum class DecoderType(val label: String, val detail: String) {
-    AUTO("AUTO", "Android picks the decoder, with automatic software fallback"),
-    HW("HW", "Standard MediaCodec hardware decoding"),
+    AUTO("AUTO", "Hardware-first when available, with automatic software fallback"),
+    HW("HW", "Standard MediaCodec hardware decoding, no software fallback"),
     HW_PLUS("HW+", "Aggressive hardware-first decoding with automatic software fallback"),
     SW("SW", "Software MediaCodec decoding for stubborn files");
 
@@ -475,8 +475,8 @@ data class AppSettings(
     val bandwidthCap: BandwidthCap = BandwidthCap.AUTO,
     val bufferTier: BufferTier = BufferTier.BALANCED,
     /**
-     * Pins Media3's progressive MP4/MKV window to 15 s fill / 50 s forward
-     * buffer (3.5 s start, 8 s re-buffer) whatever the tier says. Adaptive
+     * Pins Media3's progressive MP4/MKV window to 30 s fill / 90 s forward
+     * buffer (2.5 s start, 8 s re-buffer) whatever the tier says. Adaptive
      * streams keep their own windows; the byte budget still caps low-RAM memory.
      */
     val highCapacityBuffer: Boolean = false,

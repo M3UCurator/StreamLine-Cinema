@@ -1,3 +1,34 @@
+# StreamLine Cinema v12.141
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.
+
+## New in 12.141 — one-press player exit, full-page detail and deeper buffers
+
+Follow-up to 12.140 focused on navigation, player exit and playback buffers.
+
+- **BACK leaves the player in one press when the OSD is up.** The resume and next-up cards can close first only while they are visible with the OSD hidden. The search overlay and manual source picker still cancel before a source starts. Playback now leaves through one exit request instead of separate exit paths.
+- **Detail is a full page.** The tab shell and top bar are not composed under the detail page, so hidden tab controls cannot take focus and returning from playback lands on the detail page only. Related titles open directly in the detail page, and the extra `displayedDetail` holder is gone. The root BACK handlers are disabled while the profile gate is open, so the gate owns BACK.
+- **The player exits cleanly.** Leaving closes the source picker, saves progress, waits one frame for the dialog window to detach, then exits. Player error callbacks and the failure panel are ignored after the exit request, so teardown noise cannot paint an error over the return to detail. One `exitRequested` flag replaces the earlier duplicate `exiting` flag.
+- **Detail cancellation is handled.** Focus restore and related-title loading in `DetailScreen` now pass cancellation through. A canceled request no longer finishes as an empty result or reports an error while the page is leaving.
+- **VOD buffers are deeper by default.** Media3 VOD uses a 30 s / 60 s window with a 2.5 s start, an 8 s re-buffer gate and a 15 s rewind tail kept from keyframes. Progressive files and HLS/DASH VOD share this window. In the Balanced tier, live keeps a smaller 5 s / 30 s window with a 2.5 s start and 5 s re-buffer with fast start, or a 6 s / 30 s window with a 3.5 s start and 6 s re-buffer without it. High-capacity MP4/MKV buffering now fills 30 s, buffers up to 90 s forward, starts at 2.5 s, re-buffers at 8 s and keeps a 30 s tail. Settings and README descriptions show the new values.
+- **Native caches follow the same tiers.** Balanced VOD maps to a 30 s MPV cache and an 8 s VLC cache; Lean maps to 12 s / 2.5 s and Generous to 45 s / 12 s. High-capacity buffering maps to 60 s / 12 s. Live keeps its shorter caches. MPV's VOD rewind tail is 15 s, capped at half the forward cache and by the byte budget; live keeps no rewind tail. The playback profile key now includes live/VOD, so a stream-type change rebuilds the matching window.
+- **The OSD updates in smaller parts.** The header clock and network estimate, the VOD seek row and the live guide clock each own their timers. The player root no longer recomposes every second for these updates. The seek row reads the player twice a second and shows the scrub position while the viewer drags.
+- **Decoder labels and health checks are clearer.** AUTO now reads "Hardware-first when available, with automatic software fallback" and HW reads "Standard MediaCodec hardware decoding, no software fallback". The decoder probe records whether the opened video decoder is hardware or software and checks the MediaCodec list on Android 10 and newer. A new playback-health monitor detects A/V clock drift, segment-boundary jumps and software decoder use. Unit tests cover steady playback, drift, forward and backward jumps, paused playback, frame offsets, one-time software reports and reset.
+
+## Verification
+
+The JVM unit suite includes the new playback-health tests and the updated buffer-window tests in `BufferTuningTest`. The release gate checks package `com.streamline.cinema`, versionCode 120141, versionName 12.141 and the pinned signing certificate on both APKs. CI passed compile and unit tests for the navigation and exit commits. No device or emulator was used; the navigation, exit and OSD changes rest on code review and unit tests.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.141.apk` (armeabi-v7a, for TV boxes) and `Cinema<ddMMyy>v12.141-allabis.apk` (all ABIs). Both are signed with the same Android debug certificate as every earlier release; their sizes and SHA-256 digests are recorded in the attached `.release-manifest.json`.
+
+Install the 32-bit build on Android TV boxes. Install the all-ABI build on emulators and 64-bit devices that cannot take the 32-bit package; the in-app updater picks the matching file automatically.
+
+To update, install the newer APK from Releases over the existing app, or use **Settings → About → DOWNLOAD & INSTALL**. Settings, library, profiles, playlists and watch progress are kept.
+
+---
+
 # StreamLine Cinema v12.139
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.

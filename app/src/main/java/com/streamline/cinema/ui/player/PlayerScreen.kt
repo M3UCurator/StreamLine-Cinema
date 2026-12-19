@@ -1984,8 +1984,6 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     state.rootFocus = rootFocus
     state.unlockFocus = unlockFocus
     state.seekEnabled = seekEnabled
-    state.displayPosition = displayPosition
-    state.anyDialog = anyDialog
     state.clockFormatter = clockFormatter
     state.headerTitleText = headerTitleText
     state.episodeRuntimeMinutes = episodeRuntimeMinutes
@@ -3304,10 +3302,15 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
         runCatching { seekFocus.requestFocus() }
     }
 
+    val displayPosition = if (isScrubbing && durationMs > 0) {
         (scrubFraction * durationMs).toLong()
     } else {
         positionMs
     }
+
+    val anyDialog = panel != null || showPicker || openWithOpen
+
+
 
     LaunchedEffect(osdVisible, interaction, locked, anyDialog, isScrubbing) {
         if (!osdVisible || locked || anyDialog || isScrubbing) return@LaunchedEffect
@@ -3800,6 +3803,8 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
     state.skipHint = skipHint
     state.skipTargetMs = skipTargetMs
     state.nextHighlight = nextHighlight
+    state.displayPosition = displayPosition
+    state.anyDialog = anyDialog
 }
 @Composable
 fun PlayerScreenUi(state: PlayerScreenState) {

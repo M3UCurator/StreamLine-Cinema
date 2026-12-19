@@ -88,13 +88,6 @@ fun AppRoot(vm: CinemaViewModel) {
     // both need to reach it.
     val homeEntryFocus = remember { FocusRequester() }
     var homeFocusTick by remember { mutableIntStateOf(0) }
-    // The exiting detail page keeps its content during the close animation.
-    val displayedDetail = remember { mutableStateOf<CatalogItem?>(null) }
-
-    LaunchedEffect(detail) {
-        if (detail != null) displayedDetail.value = detail
-    }
-
     fun closeDetail() {
         detail = null
         focusMemory.requestRestore()
@@ -162,12 +155,12 @@ fun AppRoot(vm: CinemaViewModel) {
     BackHandler(enabled = profileGateOpen) {
         if (profileChosen) closeProfileGate()
     }
-    BackHandler(enabled = detail != null) { closeDetail() }
-    BackHandler(enabled = detail == null && tab in hiddenTabs) { tab = hiddenReturnTab }
-    BackHandler(enabled = detail == null && tab !in hiddenTabs && tab != AppTab.HOME) {
+    BackHandler(enabled = !profileGateOpen && detail != null) { closeDetail() }
+    BackHandler(enabled = !profileGateOpen && detail == null && tab in hiddenTabs) { tab = hiddenReturnTab }
+    BackHandler(enabled = !profileGateOpen && detail == null && tab !in hiddenTabs && tab != AppTab.HOME) {
         tab = AppTab.HOME
     }
-    BackHandler(enabled = detail == null && tab == AppTab.HOME) {
+    BackHandler(enabled = !profileGateOpen && detail == null && tab == AppTab.HOME) {
         val now = System.currentTimeMillis()
         if (now - lastBackAt <= 2_000L) {
             (context as? Activity)?.finish()
@@ -220,6 +213,11 @@ fun AppRoot(vm: CinemaViewModel) {
             // restoring focus while the gate is up (the D-pad would navigate
             // an invisible page), and skips the ambient blur until it closes.
             if (!profileGateOpen) {
+                // Detail is a full page, not an overlay: the tab shell is not
+                // composed while it is open. That keeps hidden tab controls and
+                // the top bar out of the D-pad focus path, and makes returning
+                // from the player land on the detail page only.
+                if (detail == null) {
                 AmbientGlassBackdrop()
                 // Tabs swap instantly: a crossfade delays the first frame of the
                 // new page, and on a TV the only thing the user asked for is the
@@ -317,22 +315,19 @@ fun AppRoot(vm: CinemaViewModel) {
                 modifier = Modifier.align(Alignment.TopCenter)
             )
 
-            if (detail != null) {
-                displayedDetail.value?.let { item ->
-                    Box(Modifier.fillMaxSize().background(Cinema.Ink)) {
-                        DetailScreen(
-                            vm = vm,
-                            seed = item,
-                            onBack = { closeDetail() },
-                            onPlay = openPlayer,
-                            onOpenRelated = { related ->
-                                displayedDetail.value = related
-                                detail = related
-                            }
-                        )
+                } else {
+                    detail?.let { item ->
+                        Box(Modifier.fillMaxSize().background(Cinema.Ink)) {
+                            DetailScreen(
+                                vm = vm,
+                                seed = item,
+                                onBack = { closeDetail() },
+                                onPlay = openPlayer,
+                                onOpenRelated = { related -> detail = related }
+                            )
+                        }
                     }
                 }
-            }
             }
 
             if (profileGateOpen) {

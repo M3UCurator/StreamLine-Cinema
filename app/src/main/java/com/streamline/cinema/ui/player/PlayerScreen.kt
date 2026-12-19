@@ -63,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -496,6 +497,10 @@ fun PlayerScreen(
     var cancelled by remember(item?.key, directUrl, activeSeason, activeEpisode) {
         mutableStateOf(false)
     }
+    // The activity close waits one frame after a dialog or picker is removed so
+    // the window can detach cleanly before the activity finishes.
+    var exitRequested by remember { mutableStateOf(false) }
+    var exiting by remember { mutableStateOf(false) }
     LaunchedEffect(manualSourcePick, awaitingPick, searchInProgress, searchCompleted, options, cancelled) {
         if (!manualSourcePick || !awaitingPick || cancelled) return@LaunchedEffect
         if (searchInProgress || !searchCompleted || options.isEmpty()) return@LaunchedEffect
@@ -751,10 +756,20 @@ fun PlayerScreen(
      * refused play returns to the title instead of picking a source for the
      * viewer.
      */
+    fun requestExit() {
+        if (exitRequested) return
+        exiting = true
+        // Close every transient surface before the activity leaves, so no
+        // dialog window or error panel survives into the return to details.
+        showPicker = false
+        awaitingPick = false
+        openWithOpen = false
+        exitRequested = true
+    }
+
     fun cancelPrePlay() {
         cancelled = true
-        showPicker = false
-        onExit()
+        requestExit()
     }
 
     fun cycleAspect() {
@@ -940,7 +955,13 @@ fun PlayerScreen(
     // duration are read. Waiting for composition disposal can read them after
     // the instance has already been released.
     fun leavePlayer() {
+        if (exitRequested) return
         saveProgressThrottled(force = true)
+        requestExit()
+    }
+    LaunchedEffect(exitRequested) {
+        if (!exitRequested) return@LaunchedEffect
+        withFrameNanos { }
         onExit()
     }
     BackHandler {
@@ -962,7 +983,9 @@ fun PlayerScreen(
                 }
             }
             current == null -> cancelPrePlay()
-            osdVisible -> hideOsd()
+            // BACK leaves in one press from the live video and the OSD alike.
+            // Panels, the picker and the resume/next-up cards were handled first.
+            osdVisible -> leavePlayer()
             // The pill is hidden while the OSD is up, so BACK only reaches it
             // from the clean video surface.
             resumeOfferAtMs != null -> dismissResumeOffer()
@@ -1671,6 +1694,9 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // Once the viewer has left, teardown noise must not paint the
+                // error panel over the exit transition.
+                if (exiting || exitRequested) return
                 // Snapshot the playhead before the failure tears the player down;
                 // the failover source resumes from it.
                 notePlayhead(maxOf(lastKnownPositionMs, target.currentPosition))
@@ -3685,7 +3711,7 @@ fun PlayerScreen(
             }
         }
 
-        val failure = nativeError
+        val failure = if (exitRequested) null else nativeError
         if (failure != null) {
             Box(
                 Modifier
@@ -3778,7 +3804,7 @@ fun PlayerScreen(
             }
         }
 
-        val reconnectLabel = reconnectNotice
+        val reconnectLabel = if (exitRequested) null else reconnectNotice
         if (failure == null && reconnectLabel != null) {
             Box(
                 Modifier

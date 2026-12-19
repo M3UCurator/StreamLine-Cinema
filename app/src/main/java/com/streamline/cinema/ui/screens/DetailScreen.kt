@@ -198,8 +198,13 @@ fun DetailScreen(
         if (lastDetailFocus.startsWith("episode-") && seasonNumber != null && episodeNumber != null && seasonNumber == selectedSeason) {
             val idx = episodes.indexOfFirst { it.number == episodeNumber }
             if (idx >= 0) {
-                try { episodeListState.scrollToItem(idx) } catch (_: Exception) { }
-                delay(80)
+                try {
+                    episodeListState.scrollToItem(idx)
+                    delay(80)
+                } catch (t: CancellationException) {
+                    throw t
+                } catch (_: Throwable) {
+                }
             }
         }
         val restored = lastDetailFocus.startsWith("episode-") && seasonNumber != null && episodeNumber != null &&
@@ -302,7 +307,13 @@ fun DetailScreen(
     LaunchedEffect(seed.key, settings.hasTmdbAccess) {
         if (!settings.hasTmdbAccess) return@LaunchedEffect
         relatedLoading = true
-        related = vm.loadRelated(seed)
+        related = try {
+            vm.loadRelated(seed)
+        } catch (t: CancellationException) {
+            throw t
+        } catch (_: Throwable) {
+            emptyList()
+        }
         relatedLoading = false
     }
 

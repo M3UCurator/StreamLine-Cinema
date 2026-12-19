@@ -500,7 +500,6 @@ fun PlayerScreen(
     // The activity close waits one frame after a dialog or picker is removed so
     // the window can detach cleanly before the activity finishes.
     var exitRequested by remember { mutableStateOf(false) }
-    var exiting by remember { mutableStateOf(false) }
     LaunchedEffect(manualSourcePick, awaitingPick, searchInProgress, searchCompleted, options, cancelled) {
         if (!manualSourcePick || !awaitingPick || cancelled) return@LaunchedEffect
         if (searchInProgress || !searchCompleted || options.isEmpty()) return@LaunchedEffect
@@ -750,23 +749,15 @@ fun PlayerScreen(
         interaction++
     }
 
-    /**
-     * Leaves the player before a source ever starts. Both pre-play surfaces —
-     * the search overlay and the manual picker — and BACK land here, so a
-     * refused play returns to the title instead of picking a source for the
-     * viewer.
-     */
+    /** Closes any open picker and leaves the player after one frame. */
     fun requestExit() {
         if (exitRequested) return
-        exiting = true
-        // Close every transient surface before the activity leaves, so no
-        // dialog window or error panel survives into the return to details.
+        // Drop the picker before the frame wait so its dialog window can detach.
         showPicker = false
-        awaitingPick = false
-        openWithOpen = false
         exitRequested = true
     }
 
+    /** Leaves before a source starts, so a refused play returns to the title. */
     fun cancelPrePlay() {
         cancelled = true
         requestExit()
@@ -983,13 +974,10 @@ fun PlayerScreen(
                 }
             }
             current == null -> cancelPrePlay()
-            // BACK leaves in one press from the live video and the OSD alike.
-            // Panels, the picker and the resume/next-up cards were handled first.
-            osdVisible -> leavePlayer()
-            // The pill is hidden while the OSD is up, so BACK only reaches it
-            // from the clean video surface.
-            resumeOfferAtMs != null -> dismissResumeOffer()
-            nextUpSlot != null -> dismissNextUp()
+            // The cards are hidden while the OSD is up, so BACK leaves in one
+            // press unless a visible card can close first.
+            !osdVisible && resumeOfferAtMs != null -> dismissResumeOffer()
+            !osdVisible && nextUpSlot != null -> dismissNextUp()
             else -> leavePlayer()
         }
     }
@@ -1696,7 +1684,7 @@ fun PlayerScreen(
             override fun onPlayerError(error: PlaybackException) {
                 // Once the viewer has left, teardown noise must not paint the
                 // error panel over the exit transition.
-                if (exiting || exitRequested) return
+                if (exitRequested) return
                 // Snapshot the playhead before the failure tears the player down;
                 // the failover source resumes from it.
                 notePlayhead(maxOf(lastKnownPositionMs, target.currentPosition))
@@ -3804,7 +3792,7 @@ fun PlayerScreen(
             }
         }
 
-        val reconnectLabel = if (exitRequested) null else reconnectNotice
+        val reconnectLabel = reconnectNotice
         if (failure == null && reconnectLabel != null) {
             Box(
                 Modifier

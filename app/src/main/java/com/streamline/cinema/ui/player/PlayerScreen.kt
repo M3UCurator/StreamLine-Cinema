@@ -3832,8 +3832,7 @@ fun PlayerScreen(
                     meta = headerMeta,
                     status = externalMessage ?: failoverNote ?: skipNotice
                         ?: searchStatus.takeIf { current != null },
-                    clock = clockText,
-                    network = formatKbps(networkBps),
+                    networkBps = { networkBps },
                     backFocus = backFocus,
                     onBack = { leavePlayer() },
                     onBackFocusChange = { focused ->
@@ -3848,8 +3847,7 @@ fun PlayerScreen(
                 )
 
                 PlayerDock(
-                    positionMs = displayPosition,
-                    bufferedMs = bufferedMs,
+                    player = playerOrNull,
                     durationMs = durationMs,
                     isPlaying = isPlaying,
                     controlsEnabled = playerOrNull != null,
@@ -3962,9 +3960,8 @@ fun PlayerScreen(
                     onExternal = { openOpenWith() },
                     onOverflow = { panel = OsdPanel.OVERFLOW },
                     isLive = isLive,
-                    liveProgram = liveProgram,
+                    liveProgramAt = { liveProgram },
                     liveChannelName = liveChannel?.name.orEmpty(),
-                    nowMs = liveNowMs,
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }

@@ -191,7 +191,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
-internal enum class AspectMode(
+private enum class AspectMode(
     val label: String,
     val resizeMode: Int,
     val ratio: Float? = null
@@ -204,9 +204,9 @@ internal enum class AspectMode(
     CROP("Crop", AspectRatioFrameLayout.RESIZE_MODE_ZOOM)
 }
 
-internal enum class OsdPanel { AUDIO, SUBTITLES, OVERFLOW, TOOLS, TOGGLES, QUALITY, TRANSPORT, INFO, STATS }
+private enum class OsdPanel { AUDIO, SUBTITLES, OVERFLOW, TOOLS, TOGGLES, QUALITY, TRANSPORT, INFO, STATS }
 
-internal enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK }
+private enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK }
 
 // Live edge policy for HLS and DASH. Keep a practical cushion (4.5 s target)
 // and only nudge speed gently around it. A forward jump happens only when the
@@ -259,13 +259,13 @@ private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
 
 // The three settings the load control is built from. They reach the player
 // only once the selection has settled, so one pick costs one rebuild.
-internal data class BufferSelection(
+private data class BufferSelection(
     val tier: BufferTier,
     val lowLatency: Boolean,
     val highCapacity: Boolean
 )
 
-internal data class TrackChoice(
+private data class TrackChoice(
     val group: TrackGroup,
     val index: Int,
     val label: String,
@@ -278,7 +278,7 @@ internal data class TrackChoice(
  * [TrackChoice] holds a [TrackGroup] from one player's snapshot; a rebuild
  * parses fresh groups, so the pick is re-resolved by its label instead.
  */
-internal data class SavedTrackPick(
+private data class SavedTrackPick(
     val label: String,
     val language: String
 )
@@ -323,40 +323,6 @@ fun PlayerScreen(
     // A series launched without episode context starts at its first real slot.
     // Blindly falling back to S1E1 is what made the player search (and play) an
     // episode the viewer was not on; with no slot at all, 0/0 means "not chosen".
-    val state = remember { PlayerScreenState() }.also {
-        it.item = item
-        it.season = season
-        it.episode = episode
-        it.episodeTitle = episodeTitle
-        it.directUrl = directUrl
-        it.directHeaders = directHeaders
-        it.directDrm = directDrm
-        it.directMeta = directMeta
-        it.startPositionOverrideMs = startPositionOverrideMs
-        it.fallbackTitle = fallbackTitle
-        it.channels = channels
-        it.channelIndex = channelIndex
-    }
-
-    PlayerScreenEffects(state)
-    PlayerScreenUi(state)
-}
-
-
-@Composable
-fun PlayerScreenEffects(state: PlayerScreenState) {
-    val item = state.item
-    val season = state.season
-    val episode = state.episode
-    val episodeTitle = state.episodeTitle
-    val directUrl = state.directUrl
-    val directHeaders = state.directHeaders
-    val directDrm = state.directDrm
-    val directMeta = state.directMeta
-    val startPositionOverrideMs = state.startPositionOverrideMs
-    val fallbackTitle = state.fallbackTitle
-    val channels = state.channels
-    val channelIndex = state.channelIndex
     val firstEpisodeSlot = remember(item?.key) {
         item?.takeIf { it.isSeries }?.let(::buildEpisodeSlots)?.firstOrNull()
     }
@@ -370,10 +336,10 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
         mutableIntStateOf(
             season ?: firstEpisodeSlot?.season ?: firstSeasonNumber ?: 0
         )
-    }.also { state.activeSeason = it }
+    }
     var activeEpisode by remember(item?.key) {
         mutableIntStateOf(episode ?: firstEpisodeSlot?.number ?: 0)
-    }.also { state.activeEpisode = it }
+    }
     var activeEpisodeTitle by remember(item?.key) {
         // Name the episode we actually start on, never a different slot's title.
         mutableStateOf(
@@ -383,7 +349,7 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
                 ?.firstOrNull { it.number == activeEpisode }
                 ?.title
         )
-    }.also { state.activeEpisodeTitle = it }
+    }
 
     val plan: PlaybackPlan? = remember(item?.key, activeSeason, activeEpisode, activeEpisodeTitle, directUrl) {
         if (directUrl != null || item == null || repository == null) null
@@ -401,7 +367,7 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
         !settings.autoPlaySearchedStream && !isLive && item != null && directUrl == null
     var liveIndex by remember(channels) {
         mutableIntStateOf(channelIndex.takeIf { it in channels.indices } ?: 0)
-    }.also { state.liveIndex = it }
+    }
     // The Live screen already tuned the first channel before opening the player.
     var channelOption by remember(channels, directDrm) {
         mutableStateOf(
@@ -417,11 +383,11 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
                 null
             }
         )
-    }.also { state.channelOption = it }
+    }
     var tunedIndex by remember(channels) {
         mutableIntStateOf(if (isLive && directUrl != null) liveIndex else -1)
-    }.also { state.tunedIndex = it }
-    var channelResolving by remember { mutableStateOf(false) }.also { state.channelResolving = it }
+    }
+    var channelResolving by remember { mutableStateOf(false) }
     val baseOptions: List<PlaybackOption> = remember(
         plan,
         directUrl,
@@ -448,16 +414,16 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     }
     var addonOptions by remember(item?.key, activeSeason, activeEpisode, directUrl) {
         mutableStateOf<List<PlaybackOption>>(emptyList())
-    }.also { state.addonOptions = it }
+    }
     var searchSteps by remember(item?.key, activeSeason, activeEpisode, directUrl) {
         mutableStateOf<List<StreamSearchStep>>(emptyList())
-    }.also { state.searchSteps = it }
+    }
     var searchInProgress by remember(item?.key, activeSeason, activeEpisode, directUrl) {
         mutableStateOf(false)
-    }.also { state.searchInProgress = it }
+    }
     var searchCompleted by remember(item?.key, activeSeason, activeEpisode, directUrl) {
         mutableStateOf(false)
-    }.also { state.searchCompleted = it }
+    }
     val addonsEnabled = settings.addons.any { it.enabled }
     LaunchedEffect(item?.key, activeSeason, activeEpisode, directUrl, addonsEnabled) {
         val target = item
@@ -516,59 +482,59 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     }
     val sourcesHiddenByLimits = offeredOptions.size - options.size
 
-    var optionIndex by remember { mutableIntStateOf(0) }.also { state.optionIndex = it }
-    var reloadToken by remember { mutableIntStateOf(0) }.also { state.reloadToken = it }
-    var showPicker by remember { mutableStateOf(false) }.also { state.showPicker = it }
+    var optionIndex by remember { mutableIntStateOf(0) }
+    var reloadToken by remember { mutableIntStateOf(0) }
+    var showPicker by remember { mutableStateOf(false) }
     // In manual mode the player holds no source until the search ends and the
     // viewer picks one, so nothing starts underneath the picker.
     var awaitingPick by remember(item?.key, directUrl, activeSeason, activeEpisode) {
         mutableStateOf(manualSourcePick)
-    }.also { state.awaitingPick = it }
+    }
     // Dismissing the picker releases the source it was holding back, so a
     // cancellation cannot just clear [awaitingPick]: it latches here and the
     // screen leaves instead of starting the best source.
     var cancelled by remember(item?.key, directUrl, activeSeason, activeEpisode) {
         mutableStateOf(false)
-    }.also { state.cancelled = it }
+    }
     LaunchedEffect(manualSourcePick, awaitingPick, searchInProgress, searchCompleted, options, cancelled) {
         if (!manualSourcePick || !awaitingPick || cancelled) return@LaunchedEffect
         if (searchInProgress || !searchCompleted || options.isEmpty()) return@LaunchedEffect
         showPicker = true
     }
-    var externalMessage by remember { mutableStateOf<String?>(null) }.also { state.externalMessage = it }
-    var autoHandoff by remember { mutableStateOf(false) }.also { state.autoHandoff = it }
+    var externalMessage by remember { mutableStateOf<String?>(null) }
+    var autoHandoff by remember { mutableStateOf(false) }
     // Hand-off window. The local player is paused, never torn down, while this
     // is open, and a launched app never closes it either: returning from that
     // app resumes the same instance. The window only tracks whether a target
     // has been picked so the OSD can say where the stream went.
-    var openWithOpen by remember { mutableStateOf(false) }.also { state.openWithOpen = it }
-    var openWithPlayers by remember { mutableStateOf<List<ExternalPlayerInfo>>(emptyList()) }.also { state.openWithPlayers = it }
-    var openWithError by remember { mutableStateOf<String?>(null) }.also { state.openWithError = it }
-    var openWithTarget by remember { mutableStateOf<PlaybackOption?>(null) }.also { state.openWithTarget = it }
-    var handoffLabel by remember { mutableStateOf<String?>(null) }.also { state.handoffLabel = it }
-    var resumeAfterOpenWith by remember { mutableStateOf(false) }.also { state.resumeAfterOpenWith = it }
+    var openWithOpen by remember { mutableStateOf(false) }
+    var openWithPlayers by remember { mutableStateOf<List<ExternalPlayerInfo>>(emptyList()) }
+    var openWithError by remember { mutableStateOf<String?>(null) }
+    var openWithTarget by remember { mutableStateOf<PlaybackOption?>(null) }
+    var handoffLabel by remember { mutableStateOf<String?>(null) }
+    var resumeAfterOpenWith by remember { mutableStateOf(false) }
     // The chain the launch walks when a player does not come to the front: the
     // pick first, then every other installed player, then the system chooser.
-    var handoffQueue by remember { mutableStateOf<List<String?>>(emptyList()) }.also { state.handoffQueue = it }
-    var handoffStep by remember { mutableIntStateOf(0) }.also { state.handoffStep = it }
-    var handoffTarget by remember { mutableStateOf<PlaybackOption?>(null) }.also { state.handoffTarget = it }
+    var handoffQueue by remember { mutableStateOf<List<String?>>(emptyList()) }
+    var handoffStep by remember { mutableIntStateOf(0) }
+    var handoffTarget by remember { mutableStateOf<PlaybackOption?>(null) }
     // Plain fields, not Compose state: the lifecycle observer must see the very
     // first pause that follows startActivity, before a recomposition delivers
     // the new label.
     val handoffProof = remember { HandoffProof() }
     // Saved spot offered after a return from an external player. Null means no
     // card is open; the player stays paused until the viewer picks an action.
-    var resumeOfferAtMs by remember { mutableStateOf<Long?>(null) }.also { state.resumeOfferAtMs = it }
+    var resumeOfferAtMs by remember { mutableStateOf<Long?>(null) }
 
-    var osdVisible by remember { mutableStateOf(true) }.also { state.osdVisible = it }
-    var interaction by remember { mutableIntStateOf(0) }.also { state.interaction = it }
-    var locked by remember { mutableStateOf(false) }.also { state.locked = it }
-    var panel by remember { mutableStateOf<OsdPanel?>(null) }.also { state.panel = it }
-    var osdFocusTarget by remember { mutableStateOf(OsdFocus.PLAY) }.also { state.osdFocusTarget = it }
-    var timelineFocused by remember { mutableStateOf(false) }.also { state.timelineFocused = it }
-    var skipFocused by remember { mutableStateOf(false) }.also { state.skipFocused = it }
-    var backFocused by remember { mutableStateOf(false) }.also { state.backFocused = it }
-    var dockFocused by remember { mutableStateOf(false) }.also { state.dockFocused = it }
+    var osdVisible by remember { mutableStateOf(true) }
+    var interaction by remember { mutableIntStateOf(0) }
+    var locked by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<OsdPanel?>(null) }
+    var osdFocusTarget by remember { mutableStateOf(OsdFocus.PLAY) }
+    var timelineFocused by remember { mutableStateOf(false) }
+    var skipFocused by remember { mutableStateOf(false) }
+    var backFocused by remember { mutableStateOf(false) }
+    var dockFocused by remember { mutableStateOf(false) }
 
     fun hideOsd() {
         osdVisible = false
@@ -578,30 +544,30 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
         backFocused = false
     }
 
-    var decoderMode by remember { mutableStateOf(settings.decoderType) }.also { state.decoderMode = it }
-    var aspectMode by remember { mutableStateOf(AspectMode.FIT) }.also { state.aspectMode = it }
-    var pendingSeekMs by remember { mutableStateOf<Long?>(null) }.also { state.pendingSeekMs = it }
+    var decoderMode by remember { mutableStateOf(settings.decoderType) }
+    var aspectMode by remember { mutableStateOf(AspectMode.FIT) }
+    var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
     // Media3 reports position 0 once a fatal error drops the player to IDLE, so
     // the playhead is mirrored while it runs; failover, reloads and player
     // rebuilds resume from here instead of restarting the title.
     var lastKnownPositionMs by remember(item?.key, directUrl, activeSeason, activeEpisode) {
         mutableLongStateOf(0L)
-    }.also { state.lastKnownPositionMs = it }.also { state.lastKnownPositionMs = it }
+    }
     // Resume / start-over choice made in the app shell. It wins over the plan's
     // own resume point and is consumed once so reloads do not jump again.
-    var startOverrideMs by remember(item?.key, directUrl) { mutableStateOf(startPositionOverrideMs) }.also { state.startOverrideMs = it }
-    var startOverrideApplied by remember(item?.key, directUrl) { mutableStateOf(false) }.also { state.startOverrideApplied = it }
+    var startOverrideMs by remember(item?.key, directUrl) { mutableStateOf(startPositionOverrideMs) }
+    var startOverrideApplied by remember(item?.key, directUrl) { mutableStateOf(false) }
 
-    var brightness by remember { mutableFloatStateOf(1f) }.also { state.brightness = it }
-    var contrast by remember { mutableFloatStateOf(1f) }.also { state.contrast = it }
-    var saturation by remember { mutableFloatStateOf(1f) }.also { state.saturation = it }
-    var volumePercent by remember { mutableIntStateOf(100) }.also { state.volumePercent = it }
-    var nightMode by remember { mutableStateOf(false) }.also { state.nightMode = it }
-    var eqPreset by remember { mutableIntStateOf(0) }.also { state.eqPreset = it }
+    var brightness by remember { mutableFloatStateOf(1f) }
+    var contrast by remember { mutableFloatStateOf(1f) }
+    var saturation by remember { mutableFloatStateOf(1f) }
+    var volumePercent by remember { mutableIntStateOf(100) }
+    var nightMode by remember { mutableStateOf(false) }
+    var eqPreset by remember { mutableIntStateOf(0) }
     // Ten fixed bands in the 0–63 preset scale. Loading a preset rewrites the
     // list; nudging a band marks the curve custom.
-    var eqLevels by remember { mutableStateOf(presetLevels(WinampEqPreset.AllPresets.first())) }.also { state.eqLevels = it }
-    var eqCustom by remember { mutableStateOf(false) }.also { state.eqCustom = it }
+    var eqLevels by remember { mutableStateOf(presetLevels(WinampEqPreset.AllPresets.first())) }
+    var eqCustom by remember { mutableStateOf(false) }
     // The audio sink reads these snapshots on every buffer, so tone and boost
     // edits never re-create an effect, a player, or an audio session.
     val eqState = remember { EqState() }
@@ -610,10 +576,10 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     // first embedded text track and burns it over the opening frame. The
     // profile's subtitle language only biases which track a later caption
     // switch picks (see preferredSubtitleLanguage).
-    var dropSubtitles by remember { mutableStateOf(true) }.also { state.dropSubtitles = it }
-    var gesturesEnabled by remember { mutableStateOf(true) }.also { state.gesturesEnabled = it }
-    var subtitleScale by remember { mutableFloatStateOf(settings.subtitleScale) }.also { state.subtitleScale = it }
-    var subtitleBackground by remember { mutableIntStateOf(settings.subtitleBackdrop) }.also { state.subtitleBackground = it }
+    var dropSubtitles by remember { mutableStateOf(true) }
+    var gesturesEnabled by remember { mutableStateOf(true) }
+    var subtitleScale by remember { mutableFloatStateOf(settings.subtitleScale) }
+    var subtitleBackground by remember { mutableIntStateOf(settings.subtitleBackdrop) }
 
     fun setSubtitleScale(value: Float) {
         subtitleScale = value
@@ -625,13 +591,13 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
         settingsStore?.update { it.copy(subtitleBackdrop = value) }
     }
 
-    var externalSubtitleUri by remember { mutableStateOf<Uri?>(null) }.also { state.externalSubtitleUri = it }
-    var externalSubtitleName by remember { mutableStateOf<String?>(null) }.also { state.externalSubtitleName = it }
-    var externalSubtitleMime by remember { mutableStateOf(MimeTypes.APPLICATION_SUBRIP) }.also { state.externalSubtitleMime = it }
+    var externalSubtitleUri by remember { mutableStateOf<Uri?>(null) }
+    var externalSubtitleName by remember { mutableStateOf<String?>(null) }
+    var externalSubtitleMime by remember { mutableStateOf(MimeTypes.APPLICATION_SUBRIP) }
 
     var addonSubtitles by remember(item?.key, activeSeason, activeEpisode) {
         mutableStateOf<List<AddonSubtitle>>(emptyList())
-    }.also { state.addonSubtitles = it }
+    }
 
     LaunchedEffect(item?.key, activeSeason, activeEpisode) {
         val target = item
@@ -650,7 +616,7 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     // Holding the source back keeps the engine from starting the first result
     // while the manual picker is open; a dismiss lifts the hold below.
     val current = if (awaitingPick || cancelled) null else options.getOrNull(optionIndex)
-    var tracks by remember { mutableStateOf<Tracks?>(null) }.also { state.tracks = it }
+    var tracks by remember { mutableStateOf<Tracks?>(null) }
     val currentQuality = remember(current) { current?.let(::qualityOf) }
     // Only source sets with two or more distinct resolutions get a quality switcher.
     val qualityChoices: List<Pair<String, Int>> = remember(options) {
@@ -679,27 +645,27 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
             emptyList()
         }
     }
-    var qualityCap by remember(current?.url) { mutableIntStateOf(0) }.also { state.qualityCap = it }
+    var qualityCap by remember(current?.url) { mutableIntStateOf(0) }
     val qualityCapLabel = liveQualityChoices.firstOrNull { it.second == qualityCap }?.first
     val qualityLabel = if (liveQualityChoices.isNotEmpty()) qualityCapLabel ?: "AUTO" else currentQuality
     val qualityVisible = qualityChoices.size >= 2 || liveQualityChoices.isNotEmpty()
-    var onlineSubtitlesOn by remember(current?.url, item?.key) { mutableStateOf(false) }.also { state.onlineSubtitlesOn = it }
+    var onlineSubtitlesOn by remember(current?.url, item?.key) { mutableStateOf(false) }
     // ON · auto is a standing request: a live tune (or a zap on the retained
     // engine) can publish its text groups after the viewer pressed it, and a
     // one-shot press would otherwise do nothing until they opened the panel
     // again. Armed requests are bound to the first suitable track.
-    var autoCaptionsArmed by remember(current?.url, item?.key) { mutableStateOf(false) }.also { state.autoCaptionsArmed = it }
+    var autoCaptionsArmed by remember(current?.url, item?.key) { mutableStateOf(false) }
     // Which addon track the reload should mark as default; null means the
     // first English entry of the fetched list.
-    var preferredAddonSubtitle by remember(current?.url, item?.key) { mutableStateOf<String?>(null) }.also { state.preferredAddonSubtitle = it }
+    var preferredAddonSubtitle by remember(current?.url, item?.key) { mutableStateOf<String?>(null) }
 
     val title = when {
         isLive -> channels.getOrNull(liveIndex)?.name ?: fallbackTitle
         else -> plan?.title ?: item?.title ?: fallbackTitle
     }
 
-    var failedIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }.also { state.failedIndices = it }
-    var failoverNote by remember { mutableStateOf<String?>(null) }.also { state.failoverNote = it }
+    var failedIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var failoverNote by remember { mutableStateOf<String?>(null) }
 
     val playbackUrl = current?.url
     val fileName = remember(playbackUrl, title) { mediaFileName(playbackUrl, title) }
@@ -713,14 +679,14 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     // End-of-episode hand-off: a short, cancellable countdown instead of an
     // abrupt cut, so nobody gets yanked into the next episode unprepared. One
     // offer holds both the slot and the countdown mode (playhead or wall clock).
-    var nextUpOffer by remember { mutableStateOf<UpNextOffer?>(null) }.also { state.nextUpOffer = it }
+    var nextUpOffer by remember { mutableStateOf<UpNextOffer?>(null) }
     val nextUpSlot = nextUpOffer?.slot
     // Cancelling the credits-time offer silences it for this episode. The
     // end-of-file offer still appears then: at that point it is the only way
     // forward without a dead frame.
     var nextUpCancelled by remember(item?.key, activeSeason, activeEpisode) {
         mutableStateOf(false)
-    }.also { state.nextUpCancelled = it }
+    }
 
     // TheIntroDB gives real recap/intro/credits boundaries per episode (anime
     // included, through its TMDB id); the lookup is cached, so a rewatch or the
@@ -728,10 +694,10 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     val introDb = app?.container?.introDb
     var skipSegments by remember(item?.key, activeSeason, activeEpisode) {
         mutableStateOf<SkipSegments?>(null)
-    }.also { state.skipSegments = it }
+    }
     var segmentsResolved by remember(item?.key, activeSeason, activeEpisode) {
         mutableStateOf(false)
-    }.also { state.segmentsResolved = it }
+    }
     LaunchedEffect(item?.key, activeSeason, activeEpisode, isLive, introDb) {
         val target = item
         val lookup = introDb
@@ -757,8 +723,8 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     // Explicit audio/caption picks outlive a player rebuild (buffer settings,
     // decoder cycle, native fallback) but not a change of source, whose track
     // list is unrelated.
-    var audioPick by remember(playbackUrl, item?.key) { mutableStateOf<SavedTrackPick?>(null) }.also { state.audioPick = it }
-    var textPick by remember(playbackUrl, item?.key) { mutableStateOf<SavedTrackPick?>(null) }.also { state.textPick = it }
+    var audioPick by remember(playbackUrl, item?.key) { mutableStateOf<SavedTrackPick?>(null) }
+    var textPick by remember(playbackUrl, item?.key) { mutableStateOf<SavedTrackPick?>(null) }
 
     fun dismissNextUp() {
         nextUpCancelled = true
@@ -843,28 +809,28 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     // request or the tune does not start; the answer is remembered per origin,
     // so a header-gated provider is only learned once. The manual pin is kept
     // for the current player session.
-    var transportMode by remember { mutableStateOf(TransportMode.AUTO) }.also { state.transportMode = it }
+    var transportMode by remember { mutableStateOf(TransportMode.AUTO) }
     // Per source: the route this prepare actually took, and whether the direct
     // attempt already failed, so AUTO falls back exactly once.
-    var directRoute by remember(playbackUrl) { mutableStateOf(false) }.also { state.directRoute = it }
-    var directFailed by remember(playbackUrl) { mutableStateOf(false) }.also { state.directFailed = it }
+    var directRoute by remember(playbackUrl) { mutableStateOf(false) }
+    var directFailed by remember(playbackUrl) { mutableStateOf(false) }
     // A denial only proves the origin refused the direct route. The proxy
     // verdict is written once that route actually plays, so a session-limit
     // ban that denies both routes never pins the origin to the proxy for the
     // whole verdict lifetime.
-    var pendingProxyVerdict by remember(playbackUrl) { mutableStateOf(false) }.also { state.pendingProxyVerdict = it }
+    var pendingProxyVerdict by remember(playbackUrl) { mutableStateOf(false) }
     // A proxy upstream trip may still leave the origin reachable directly, even
     // after AUTO once chose the proxy; force that single attempt.
-    var proxyFallback by remember(playbackUrl) { mutableStateOf(false) }.also { state.proxyFallback = it }
+    var proxyFallback by remember(playbackUrl) { mutableStateOf(false) }
     // A native engine that decodes audio but never creates a video output
     // leaves a black screen; the source is then rebuilt on the built-in player.
     // Session-scoped: the fallback says the engine cannot run on this device, so
     // the next zapped channel must not retry it again.
-    var nativeFallback by remember { mutableStateOf(false) }.also { state.nativeFallback = it }
+    var nativeFallback by remember { mutableStateOf(false) }
     // The load path types an extensionless link by walking it once. Keeping the
     // answer lets the adaptive window apply from the first prepare and stops a
     // rebuild from resolving the same link a second time.
-    var discoveredSource by remember(playbackUrl) { mutableStateOf<SourceResolution?>(null) }.also { state.discoveredSource = it }
+    var discoveredSource by remember(playbackUrl) { mutableStateOf<SourceResolution?>(null) }
     // Only HLS has a proxy alternative; a progressive MP4/Matroska link always
     // plays from the origin, so the route control is hidden for it.
     val proxyCapable = isHlsUrl(playbackUrl, playbackKind ?: discoveredSource?.kind)
@@ -890,7 +856,7 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
         lowLatency = settings.lowLatency,
         highCapacity = settings.highCapacityBuffer
     )
-    var settledBuffer by remember { mutableStateOf(bufferSelection) }.also { state.settledBuffer = it }
+    var settledBuffer by remember { mutableStateOf(bufferSelection) }
     LaunchedEffect(bufferSelection) {
         if (bufferSelection == settledBuffer) return@LaunchedEffect
         delay(BUFFER_SETTLE_MS)
@@ -982,7 +948,7 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
             locked -> osdVisible = true
             panel != null -> {
                 panel = null
-                if (!osdVisible) wake()
+                if (!osdVisible) wake(OsdFocus.PLAY)
             }
             showPicker -> {
                 // Before a source plays the picker is the play trigger, so BACK
@@ -992,7 +958,7 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
                     cancelPrePlay()
                 } else {
                     showPicker = false
-                    if (!osdVisible) wake()
+                    if (!osdVisible) wake(OsdFocus.PLAY)
                 }
             }
             current == null -> cancelPrePlay()
@@ -1008,7 +974,7 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     // loopback proxy, so the DIRECT pin cannot change its route.
     val engineCanDirect = playerOrNull?.canBypassProxy() ?: true
     // VOD resumes where the replaced player stopped; live re-tunes to the edge.
-    var carryOverPositionMs by remember(playbackUrl) { mutableLongStateOf(0L) }.also { state.carryOverPositionMs = it }
+    var carryOverPositionMs by remember(playbackUrl) { mutableLongStateOf(0L) }
     DisposableEffect(playerOrNull, isLive) {
         onDispose {
             val leaving = playerOrNull
@@ -1099,7 +1065,7 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
 
     // Set when the decoder cannot keep up with the selected rendition; the
     // video ceiling then drops to 720p for the rest of this source.
-    var droppedFrameCapHeight by remember(playbackUrl) { mutableIntStateOf(0) }.also { state.droppedFrameCapHeight = it }
+    var droppedFrameCapHeight by remember(playbackUrl) { mutableIntStateOf(0) }
     LaunchedEffect(playerOrNull, playbackUrl) {
         if (playerOrNull !is ExoPlayer) return@LaunchedEffect
         while (isActive) {
@@ -1191,30 +1157,30 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
         return true
     }
 
-    var nativeError by remember { mutableStateOf<PlaybackFailure?>(null) }.also { state.nativeError = it }
+    var nativeError by remember { mutableStateOf<PlaybackFailure?>(null) }
     // Scoped to the source: a fresh stream must not inherit the previous one's
     // spent retry budget, which otherwise opens the panel after the first error.
-    var reconnectAttempt by remember(playbackUrl) { mutableIntStateOf(0) }.also { state.reconnectAttempt = it }
+    var reconnectAttempt by remember(playbackUrl) { mutableIntStateOf(0) }
     // Slips past the live edge are re-prepared straight to the edge; they are
     // counted apart from reconnectAttempt so a hiccup never spends the budget a
     // real reconnect needs.
-    var liveEdgeRecoveries by remember(playbackUrl) { mutableIntStateOf(0) }.also { state.liveEdgeRecoveries = it }
-    var reconnectNotice by remember { mutableStateOf<String?>(null) }.also { state.reconnectNotice = it }
+    var liveEdgeRecoveries by remember(playbackUrl) { mutableIntStateOf(0) }
+    var reconnectNotice by remember { mutableStateOf<String?>(null) }
     // Per source: a pending backoff for the old stream must not fire against
     // the one the viewer just tuned to.
-    var retryPlanMs by remember(playbackUrl) { mutableStateOf<Long?>(null) }.also { state.retryPlanMs = it }
+    var retryPlanMs by remember(playbackUrl) { mutableStateOf<Long?>(null) }
     // Live stall retries stay in place: the player keeps its instance and
     // buffer, and jumps to the live edge after this backoff. Scoped to the
     // source like retryPlanMs.
-    var liveStallRetryMs by remember(playbackUrl) { mutableStateOf<Long?>(null) }.also { state.liveStallRetryMs = it }
+    var liveStallRetryMs by remember(playbackUrl) { mutableStateOf<Long?>(null) }
     // Bumped after an in-place live retry so the stall watchdog starts a fresh
     // window on the recovered player.
-    var stallWatchToken by remember(playbackUrl) { mutableIntStateOf(0) }.also { state.stallWatchToken = it }
+    var stallWatchToken by remember(playbackUrl) { mutableIntStateOf(0) }
     // Repeated transport failures at the proxy mean the upstream is gone; the
     // player is pushed out of its retry loop instead of waiting it out.
     val proxyTrips = remember(playbackUrl) { MutableSharedFlow<String>(extraBufferCapacity = 4) }
-    var proxyStreamId by remember(playbackUrl) { mutableStateOf<String?>(null) }.also { state.proxyStreamId = it }
-    var lastRecoveryAt by remember(playbackUrl) { mutableLongStateOf(0L) }.also { state.lastRecoveryAt = it }
+    var proxyStreamId by remember(playbackUrl) { mutableStateOf<String?>(null) }
+    var lastRecoveryAt by remember(playbackUrl) { mutableLongStateOf(0L) }
 
     // A frozen playhead otherwise keeps the loader retrying for over a minute.
     // Surface it like a failed tune; RELOAD keeps the VOD playhead.
@@ -1519,11 +1485,11 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
         interaction++
     }
 
-    var isPlaying by remember { mutableStateOf(false) }.also { state.isPlaying = it }
-    var buffering by remember { mutableStateOf(false) }.also { state.buffering = it }
-    var positionMs by remember { mutableStateOf(0L) }.also { state.positionMs = it }
-    var bufferedMs by remember { mutableStateOf(0L) }.also { state.bufferedMs = it }
-    var durationMs by remember { mutableStateOf(0L) }.also { state.durationMs = it }
+    var isPlaying by remember { mutableStateOf(false) }
+    var buffering by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableStateOf(0L) }
+    var bufferedMs by remember { mutableStateOf(0L) }
+    var durationMs by remember { mutableStateOf(0L) }
 
     // Credits start minutes before the file ends, so that marker — not EOF —
     // is when the next episode becomes relevant. A database entry without a
@@ -1604,18 +1570,18 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
         playSlot(offer.slot)
     }
 
-    var liveGuide by remember { mutableStateOf(EpgGuide.EMPTY) }.also { state.liveGuide = it }
-    var liveNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }.also { state.liveNowMs = it }
-    var audioAudit by remember { mutableStateOf<AudioAudit?>(null) }.also { state.audioAudit = it }
-    var videoPixelSize by remember { mutableStateOf(IntSize.Zero) }.also { state.videoPixelSize = it }
-    var isScrubbing by remember { mutableStateOf(false) }.also { state.isScrubbing = it }
-    var scrubFraction by remember { mutableFloatStateOf(0f) }.also { state.scrubFraction = it }
-    var wasPlayingBeforeScrub by remember { mutableStateOf(false) }.also { state.wasPlayingBeforeScrub = it }
+    var liveGuide by remember { mutableStateOf(EpgGuide.EMPTY) }
+    var liveNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var audioAudit by remember { mutableStateOf<AudioAudit?>(null) }
+    var videoPixelSize by remember { mutableStateOf(IntSize.Zero) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+    var wasPlayingBeforeScrub by remember { mutableStateOf(false) }
     // Throttles the live preview seeks issued while the finger is on the bar.
-    var lastScrubSeekAt by remember { mutableLongStateOf(0L) }.also { state.lastScrubSeekAt = it }
+    var lastScrubSeekAt by remember { mutableLongStateOf(0L) }
     // Automatic live-edge jumps stay quiet for a while after a manual seek so
     // a live rewind is not pulled back to the edge on the next drift check.
-    var lastUserSeekAt by remember { mutableLongStateOf(0L) }.also { state.lastUserSeekAt = it }
+    var lastUserSeekAt by remember { mutableLongStateOf(0L) }
 
     // Hold a partial wake lock and a high-performance Wi-Fi lock while media is
     // running or refilling; the OS otherwise lets the radio doze mid-stream.
@@ -1874,129 +1840,6 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
                 retryPlanMs = null
             }
 
-    state.chooseOption = ::chooseOption
-    state.setTransportMode = ::setTransportMode
-    state.wake = ::wake
-    state.cancelPrePlay = ::cancelPrePlay
-
-    state.hideOsd = ::hideOsd
-    state.setSubtitleScale = ::setSubtitleScale
-    state.setSubtitleBackdrop = ::setSubtitleBackdrop
-    state.toggleStereoDownmix = ::toggleStereoDownmix
-    state.toggleVolumeNormalization = ::toggleVolumeNormalization
-    state.resumePosition = ::resumePosition
-
-    val clockFormatter = remember { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()) }
-    var clockText by remember { mutableStateOf(clockFormatter.format(java.util.Date())) }.also { state.clockText = it }
-    var networkBps by remember { mutableStateOf(0L) }.also { state.networkBps = it }
-
-    state.continueResumeOffer = ::continueResumeOffer
-    state.cycleAspect = ::cycleAspect
-    state.cycleDecoder = ::cycleDecoder
-    state.dismissNextUp = ::dismissNextUp
-    state.dismissResumeOffer = ::dismissResumeOffer
-    state.forceStereoDownmix = ::forceStereoDownmix
-    state.leavePlayer = ::leavePlayer
-    state.nativeMediaKey = ::nativeMediaKey
-    state.normalizeVolume = ::normalizeVolume
-    state.notePlayhead = ::notePlayhead
-    state.playSlot = ::playSlot
-    state.restartResumeOffer = ::restartResumeOffer
-    state.saveProgressThrottled = { saveProgressThrottled() }
-    state.seekBy = ::seekBy
-    state.showTrickplay = ::showTrickplay
-    state.tuneChannel = ::tuneChannel
-    state.wake = { wake() }
-
-    // sync vals to state holder
-    state.context = context
-    state.activity = activity
-    state.app = app
-    state.repository = repository
-    state.settingsStore = settingsStore
-    state.activeProfile = activeProfile
-    state.firstEpisodeSlot = firstEpisodeSlot
-    state.firstSeasonNumber = firstSeasonNumber
-    state.plan = plan
-    state.progressPlan = progressPlan
-    state.progressEpisodeTitle = progressEpisodeTitle
-    state.progressSaveThrottle = progressSaveThrottle
-    state.isLive = isLive
-    state.manualSourcePick = manualSourcePick
-    state.baseOptions = baseOptions
-    state.addonsEnabled = addonsEnabled
-    state.preferredSourceLanguage = preferredSourceLanguage
-    state.offeredOptions = offeredOptions
-    state.options = options
-    state.sourcesHiddenByLimits = sourcesHiddenByLimits
-    state.handoffProof = handoffProof
-    state.eqState = eqState
-    state.gainState = gainState
-    state.current = current
-    state.currentQuality = currentQuality
-    state.qualityChoices = qualityChoices
-    state.liveQualityChoices = liveQualityChoices
-    state.qualityCapLabel = qualityCapLabel
-    state.qualityLabel = qualityLabel
-    state.qualityVisible = qualityVisible
-    state.title = title
-    state.playbackUrl = playbackUrl
-    state.fileName = fileName
-    state.episodeSlots = episodeSlots
-    state.slotIndex = slotIndex
-    state.previousSlot = previousSlot
-    state.nextSlot = nextSlot
-    state.nextSlotLatest = nextSlotLatest
-    state.nextUpSlot = nextUpSlot
-    state.introDb = introDb
-    state.nativeRequired = nativeRequired
-    state.playbackHeaders = playbackHeaders
-    state.playbackDrm = playbackDrm
-    state.playbackKind = playbackKind
-    state.proxyCapable = proxyCapable
-    state.forcedEngine = forcedEngine
-    state.multicastGroup = multicastGroup
-    state.transportOrigin = transportOrigin
-    state.originVerdict = originVerdict
-    state.lowRamDevice = lowRamDevice
-    state.bufferSelection = bufferSelection
-    state.profileAdaptive = profileAdaptive
-    state.profile = profile
-    state.playerInstanceKey = playerInstanceKey
-    state.builtPlayer = builtPlayer
-    state.playerOrNull = playerOrNull
-    state.engineCanDirect = engineCanDirect
-    state.seamlessRate = seamlessRate
-    state.playbackStatsListener = playbackStatsListener
-    state.decoderProbe = decoderProbe
-    state.osdStats = osdStats
-    state.proxyTrips = proxyTrips
-    state.creditsStartMs = creditsStartMs
-    state.upNextState = upNextState
-    state.holdPlaybackLocks = holdPlaybackLocks
-    state.lifecycleOwner = lifecycleOwner
-    state.liveChannel = liveChannel
-    state.liveProgram = liveProgram
-    state.playFocus = playFocus
-    state.seekFocus = seekFocus
-    state.skipFocus = skipFocus
-    state.backFocus = backFocus
-    state.rootFocus = rootFocus
-    state.unlockFocus = unlockFocus
-    state.seekEnabled = seekEnabled
-    state.clockFormatter = clockFormatter
-    state.headerTitleText = headerTitleText
-    state.episodeRuntimeMinutes = episodeRuntimeMinutes
-    state.lengthLabel = lengthLabel
-    state.headerMeta = headerMeta
-    state.searchedCount = searchedCount
-    state.searchStatus = searchStatus
-    state.audioChoices = audioChoices
-    state.textChoices = textChoices
-    state.settings = settings
-    state.badgeCatalog = badgeCatalog
-    state.subtitlePicker = subtitlePicker
-
             override fun onTracksChanged(tracksSnapshot: Tracks) {
                 tracks = tracksSnapshot
                 // A new item (a rebuild or a live zap on the retained engine)
@@ -2096,349 +1939,6 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
         target.addListener(listener)
         onDispose { target.removeListener(listener) }
     }
-
-    PlayerScreenEffects2(state)
-}
-
-@Composable
-fun PlayerScreenEffects2(state: PlayerScreenState) {
-            override fun onTracksChanged(tracksSnapshot: Tracks) {
-                tracks = tracksSnapshot
-                // A new item (a rebuild or a live zap on the retained engine)
-                // starts from a clean slate: the previous channel's overrides
-                // no longer match these groups and would only mislead the
-                // selector, so they are dropped before the picks re-apply.
-                val itemNow = target.currentMediaItem
-                val newItem = itemNow != null && itemNow !== trackItem &&
-                    tracksSnapshot.groups.isNotEmpty()
-                if (newItem) trackItem = itemNow
-                val explicit = target.trackSelectionParameters.buildUpon()
-                var hasExplicit = newItem
-                if (newItem) {
-                    explicit.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                    explicit.clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                    // The preferred language is applied once per item: a zap
-                    // parses fresh groups, so keying this to the instance
-                    // played the new channel's default track.
-                    trackOverride(
-                        tracksSnapshot, C.TRACK_TYPE_AUDIO, activeProfile.audioLanguage
-                    )?.let { explicit.setOverrideForType(it) }
-                }
-                // Then the viewer's explicit picks, which the rebuilt item
-                // would otherwise silently drop in favour of the defaults.
-                audioPick?.let { pick ->
-                    savedTrackOverride(tracksSnapshot, C.TRACK_TYPE_AUDIO, pick)?.let {
-                        explicit.setOverrideForType(it)
-                        hasExplicit = true
-                    }
-                }
-                // A saved caption pick must not outlive the viewer switching
-                // captions off: re-applying it here would re-enable the text
-                // renderer behind an "Off" label.
-                if (!dropSubtitles) {
-                    var textPinned = false
-                    textPick?.let { pick ->
-                        savedTrackOverride(tracksSnapshot, C.TRACK_TYPE_TEXT, pick)?.let {
-                            explicit.setOverrideForType(it)
-                            hasExplicit = true
-                            textPinned = true
-                        }
-                    }
-                    // Auto captions follow a new item (a live zap or a rebuild):
-                    // with no saved pick to restore, bind this item's preferred
-                    // embedded track instead of leaving the renderer on with no
-                    // track selected.
-                    if (newItem && !textPinned && !onlineSubtitlesOn &&
-                        externalSubtitleUri == null
-                    ) {
-                        preferredTextOverride(
-                            tracksSnapshot, preferredSubtitleLanguage(activeProfile)
-                        )?.let {
-                            explicit.setOverrideForType(it)
-                            hasExplicit = true
-                        }
-                    }
-                }
-                if (hasExplicit) {
-                    val updated = explicit.build()
-                    // Native engines publish Tracks on every ES change; setting
-                    // identical parameters again re-selects tracks for nothing.
-                    if (updated != target.trackSelectionParameters) {
-                        target.trackSelectionParameters = updated
-                    }
-                }
-                val audit = AudioAuditProbe.inspect(
-                    context,
-                    firstFormat(tracksSnapshot, C.TRACK_TYPE_AUDIO),
-                    settings.forceStereoDownmix,
-                    settings.normalizeVolume
-                )
-                if (audit != audioAudit) {
-                    audioAudit = audit
-                    AudioAuditProbe.log(audit)
-                }
-                if (settings.frameRateMatching) {
-                    // ExoPlayer exposes the selected rendition; VLC and MPV
-                    // publish their video track through the same Tracks list,
-                    // so both engines drive display matching here.
-                    syncFrameRate(tracksSnapshot)
-                }
-            }
-
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                videoPixelSize = IntSize(videoSize.width, videoSize.height)
-                // VLC only creates its video output once a frame is decoded,
-                // which is often after the ES-selected Tracks update.
-                syncFrameRate()
-            }
-
-            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-                // The seamless request carries the rendered rate, which moves
-                // with the playback speed.
-                syncFrameRate()
-            }
-        }
-        target.addListener(listener)
-        onDispose { target.removeListener(listener) }
-    }
-
-    PlayerScreenEffects2(state)
-}
-
-@Composable
-fun PlayerScreenEffects2(state: PlayerScreenState) {
-    val item = state.item
-    val season = state.season
-    val episode = state.episode
-    val episodeTitle = state.episodeTitle
-    val directUrl = state.directUrl
-    val directHeaders = state.directHeaders
-    val directDrm = state.directDrm
-    val directMeta = state.directMeta
-    val startPositionOverrideMs = state.startPositionOverrideMs
-    val fallbackTitle = state.fallbackTitle
-    val channels = state.channels
-    val channelIndex = state.channelIndex
-    var activeEpisode by state.activeEpisode!!
-    var activeEpisodeTitle by state.activeEpisodeTitle!!
-    var activeSeason by state.activeSeason!!
-    var addonOptions by state.addonOptions!!
-    var addonSubtitles by state.addonSubtitles!!
-    var aspectMode by state.aspectMode!!
-    var audioAudit by state.audioAudit!!
-    var audioPick by state.audioPick!!
-    var autoCaptionsArmed by state.autoCaptionsArmed!!
-    var autoHandoff by state.autoHandoff!!
-    var awaitingPick by state.awaitingPick!!
-    var backFocused by state.backFocused!!
-    var bps by state.bps!!
-    var brightness by state.brightness!!
-    var buffering by state.buffering!!
-    var cancelled by state.cancelled!!
-    var carryOverPositionMs by state.carryOverPositionMs!!
-    var channelOption by state.channelOption!!
-    var channelResolving by state.channelResolving!!
-    var contrast by state.contrast!!
-    var decoderMode by state.decoderMode!!
-    var directFailed by state.directFailed!!
-    var directRoute by state.directRoute!!
-    var discoveredSource by state.discoveredSource!!
-    var dockFocused by state.dockFocused!!
-    var dropSubtitles by state.dropSubtitles!!
-    var droppedFrameCapHeight by state.droppedFrameCapHeight!!
-    var durationMs by state.durationMs!!
-    var eqCustom by state.eqCustom!!
-    var eqLevels by state.eqLevels!!
-    var eqPreset by state.eqPreset!!
-    var externalMessage by state.externalMessage!!
-    var externalSubtitleMime by state.externalSubtitleMime!!
-    var externalSubtitleName by state.externalSubtitleName!!
-    var externalSubtitleUri by state.externalSubtitleUri!!
-    var failedIndices by state.failedIndices!!
-    var failoverNote by state.failoverNote!!
-    var focusSettled by state.focusSettled!!
-    var focused by state.focused!!
-    var gesturesEnabled by state.gesturesEnabled!!
-    var handoffLabel by state.handoffLabel!!
-    var handoffQueue by state.handoffQueue!!
-    var handoffStep by state.handoffStep!!
-    var handoffTarget by state.handoffTarget!!
-    var healthIssue by state.healthIssue!!
-    var holdProgress by state.holdProgress!!
-    var holding by state.holding!!
-    var infoRows by state.infoRows!!
-    var interaction by state.interaction!!
-    var isPlaying by state.isPlaying!!
-    var isScrubbing by state.isScrubbing!!
-    var lastRecoveryAt by state.lastRecoveryAt!!
-    var lastScrubSeekAt by state.lastScrubSeekAt!!
-    var lastUserSeekAt by state.lastUserSeekAt!!
-    var liveEdgeRecoveries by state.liveEdgeRecoveries!!
-    var liveGuide by state.liveGuide!!
-    var liveIndex by state.liveIndex!!
-    var liveStallRetryMs by state.liveStallRetryMs!!
-    var locked by state.locked!!
-    var nativeError by state.nativeError!!
-    var nativeFallback by state.nativeFallback!!
-    var nextUpCancelled by state.nextUpCancelled!!
-    var nextUpOffer by state.nextUpOffer!!
-    var nightMode by state.nightMode!!
-    var onlineSubtitlesOn by state.onlineSubtitlesOn!!
-    var openWithError by state.openWithError!!
-    var openWithOpen by state.openWithOpen!!
-    var openWithPlayers by state.openWithPlayers!!
-    var openWithTarget by state.openWithTarget!!
-    var optionIndex by state.optionIndex!!
-    var osdFocusTarget by state.osdFocusTarget!!
-    var osdVisible by state.osdVisible!!
-    var panel by state.panel!!
-    var pendingProxyVerdict by state.pendingProxyVerdict!!
-    var pendingSeekMs by state.pendingSeekMs!!
-    var preferredAddonSubtitle by state.preferredAddonSubtitle!!
-    var proxyFallback by state.proxyFallback!!
-    var proxyStreamId by state.proxyStreamId!!
-    var qualityCap by state.qualityCap!!
-    var reconnectAttempt by state.reconnectAttempt!!
-    var reconnectNotice by state.reconnectNotice!!
-    var reloadToken by state.reloadToken!!
-    var resumeAfterOpenWith by state.resumeAfterOpenWith!!
-    var resumeOfferAtMs by state.resumeOfferAtMs!!
-    var resumeOnStart by state.resumeOnStart!!
-    var retryPlanMs by state.retryPlanMs!!
-    var saturation by state.saturation!!
-    var scrubFraction by state.scrubFraction!!
-    var searchCompleted by state.searchCompleted!!
-    var searchInProgress by state.searchInProgress!!
-    var searchSteps by state.searchSteps!!
-    var segmentsResolved by state.segmentsResolved!!
-    var settledBuffer by state.settledBuffer!!
-    var showPicker by state.showPicker!!
-    var skipFocused by state.skipFocused!!
-    var skipNotice by state.skipNotice!!
-    var skipNoticeTick by state.skipNoticeTick!!
-    var skipSegments by state.skipSegments!!
-    var stallWatchToken by state.stallWatchToken!!
-    var startOverrideApplied by state.startOverrideApplied!!
-    var startOverrideMs by state.startOverrideMs!!
-    var subtitleBackground by state.subtitleBackground!!
-    var subtitleScale by state.subtitleScale!!
-    var textPick by state.textPick!!
-    var timelineFocused by state.timelineFocused!!
-    var tracks by state.tracks!!
-    var transportMode by state.transportMode!!
-    var trickplayText by state.trickplayText!!
-    var trickplayTick by state.trickplayTick!!
-    var tunedIndex by state.tunedIndex!!
-    var value by state.value!!
-    var videoPixelSize by state.videoPixelSize!!
-    var vodHandoffDone by state.vodHandoffDone!!
-    var volumePercent by state.volumePercent!!
-    var wasPlayingBeforeScrub by state.wasPlayingBeforeScrub!!
-    val context = state.context as Context
-    val activity = state.activity as Activity?
-    val app = state.app as StreamLineApp?
-    val repository = state.repository as com.streamline.cinema.data.CinemaRepository?
-    val settingsStore = state.settingsStore as com.streamline.cinema.data.SettingsStore?
-    val activeProfile = state.activeProfile as com.streamline.cinema.data.CinemaProfile
-    val firstEpisodeSlot = state.firstEpisodeSlot as EpisodeSlot?
-    val firstSeasonNumber = state.firstSeasonNumber as Int?
-    val plan = state.plan as PlaybackPlan?
-    val progressPlan = state.progressPlan as androidx.compose.runtime.State<PlaybackPlan?>
-    val progressEpisodeTitle = state.progressEpisodeTitle as androidx.compose.runtime.State<String?>
-    val progressSaveThrottle = state.progressSaveThrottle as ProgressSaveThrottle
-    val isLive = state.isLive as Boolean
-    val manualSourcePick = state.manualSourcePick as Boolean
-    val baseOptions = state.baseOptions
-    val addonsEnabled = state.addonsEnabled as Boolean
-    val preferredSourceLanguage = state.preferredSourceLanguage as String
-    val offeredOptions = state.offeredOptions as List<PlaybackOption>
-    val options = state.options as List<PlaybackOption>
-    val sourcesHiddenByLimits = state.sourcesHiddenByLimits as Int
-    val handoffProof = state.handoffProof as HandoffProof
-    val eqState = state.eqState as EqState
-    val gainState = state.gainState as GainState
-    val current = state.current as PlaybackOption?
-    val currentQuality = state.currentQuality as String?
-    val qualityChoices = state.qualityChoices as List<Pair<String, Int>>
-    val liveQualityChoices = state.liveQualityChoices as List<Pair<String, Int>>
-    val qualityCapLabel = state.qualityCapLabel as String?
-    val qualityLabel = state.qualityLabel as String
-    val qualityVisible = state.qualityVisible as Boolean
-    val title = state.title as String?
-    val playbackUrl = state.playbackUrl as String?
-    val fileName = state.fileName as String
-    val episodeSlots = state.episodeSlots as List<EpisodeSlot>
-    val slotIndex = state.slotIndex as Int
-    val previousSlot = state.previousSlot as EpisodeSlot?
-    val nextSlot = state.nextSlot as EpisodeSlot?
-    val nextSlotLatest = state.nextSlotLatest as androidx.compose.runtime.State<EpisodeSlot?>
-    val nextUpSlot = state.nextUpSlot as EpisodeSlot?
-    val introDb = state.introDb as com.streamline.cinema.data.IntroDbClient?
-    val nativeRequired = state.nativeRequired as Boolean
-    val playbackHeaders = state.playbackHeaders as Map<String, String>
-    val playbackDrm = state.playbackDrm as com.streamline.cinema.data.DrmConfig?
-    val playbackKind = state.playbackKind as StreamKind?
-    val proxyCapable = state.proxyCapable as Boolean
-    val forcedEngine = state.forcedEngine as PlaybackEngine?
-    val multicastGroup = state.multicastGroup as Boolean
-    val transportOrigin = state.transportOrigin as String?
-    val originVerdict = state.originVerdict as TransportVerdict?
-    val lowRamDevice = state.lowRamDevice as Boolean
-    val bufferSelection = state.bufferSelection as BufferSelection
-    val profileAdaptive = state.profileAdaptive as PlaybackProfile?
-    val profile = state.profile as PlaybackProfile
-    val playerInstanceKey = state.playerInstanceKey as String?
-    val builtPlayer = state.builtPlayer
-    val playerOrNull = state.playerOrNull as androidx.media3.common.Player?
-    val engineCanDirect = state.engineCanDirect as Boolean
-    val seamlessRate = state.seamlessRate as SeamlessFrameRateController
-    val playbackStatsListener = state.playbackStatsListener as androidx.media3.exoplayer.analytics.PlaybackStatsListener
-    val decoderProbe = state.decoderProbe as DecoderProbe
-    val osdStats = state.osdStats as OsdStats
-    val proxyTrips = state.proxyTrips as kotlinx.coroutines.flow.MutableSharedFlow<String>
-    val creditsStartMs = state.creditsStartMs as Long?
-    val upNextState = state.upNextState as UpNextState?
-    val holdPlaybackLocks = state.holdPlaybackLocks as Boolean
-    val lifecycleOwner = state.lifecycleOwner as androidx.lifecycle.LifecycleOwner
-    val liveChannel = state.liveChannel as LiveChannel?
-    val liveProgram = state.liveProgram
-    val playFocus = state.playFocus as androidx.compose.ui.focus.FocusRequester
-    val seekFocus = state.seekFocus as androidx.compose.ui.focus.FocusRequester
-    val skipFocus = state.skipFocus as androidx.compose.ui.focus.FocusRequester
-    val backFocus = state.backFocus as androidx.compose.ui.focus.FocusRequester
-    val rootFocus = state.rootFocus as androidx.compose.ui.focus.FocusRequester
-    val unlockFocus = state.unlockFocus as androidx.compose.ui.focus.FocusRequester
-    val seekEnabled = state.seekEnabled as Boolean
-    val skipOffer = state.skipOffer as SkipOffer?
-    val fallbackIntroEndMs = state.fallbackIntroEndMs as Long
-    val fallbackIntroActive = state.fallbackIntroActive as Boolean
-    val skipLabel = state.skipLabel as String?
-    val skipHint = state.skipHint as String
-    val skipTargetMs = state.skipTargetMs as Long
-    val nextHighlight = state.nextHighlight as Boolean
-    val displayPosition = state.displayPosition as Long
-    val anyDialog = state.anyDialog as Boolean
-    val clockFormatter = state.clockFormatter as java.text.SimpleDateFormat
-    var bufferedMs by state.bufferedMs!!
-    var clockText by state.clockText!!
-    var lastKnownPositionMs by state.lastKnownPositionMs!!
-    var liveNowMs by state.liveNowMs!!
-    var networkBps by state.networkBps!!
-    var positionMs by state.positionMs!!
-    val headerTitleText = state.headerTitleText as String
-    val episodeRuntimeMinutes = state.episodeRuntimeMinutes as Int?
-    val lengthLabel = state.lengthLabel as String
-    val headerMeta = state.headerMeta as List<String>
-    val searchedCount = state.searchedCount as Int
-    val searchStatus = state.searchStatus as String
-    val audioChoices = state.audioChoices as List<TrackChoice>
-    val textChoices = state.textChoices as List<TrackChoice>
-    val subtitlePicker = state.subtitlePicker as androidx.activity.result.ActivityResultLauncher<android.content.Intent>?
-    val tintAlpha = state.tintAlpha as Float
-    val captionStyle = state.captionStyle as androidx.media3.ui.CaptionStyleCompat
-    val activePanel = state.activePanel as OsdPanel?
-    val overflowFirstFocus = state.overflowFirstFocus as androidx.compose.ui.focus.FocusRequester
-    val infoFirstFocus = state.infoFirstFocus as androidx.compose.ui.focus.FocusRequester
 
     LiveDriftWatcher(playerOrNull, isLive, isPlaying, lastUserSeekAt) {
         externalMessage = "Jumped to live"
@@ -2462,6 +1962,8 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
     // hand-off pauses the same instance and never closes it: the external player
     // owns the foreground, and BACK from it lands on the paused frame instead of
     // a destroyed activity.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeOnStart by remember { mutableStateOf(false) }
     val handoffInFlight by rememberUpdatedState(handoffLabel)
     val handoffResume by rememberUpdatedState(resumeAfterOpenWith)
     val positionForResume by rememberUpdatedState(lastKnownPositionMs)
@@ -2999,6 +2501,7 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
         liveGuide = runCatching { repo.iptvEpg(force = false).guide }.getOrDefault(EpgGuide.EMPTY)
     }
 
+    val liveChannel = channels.getOrNull(liveIndex)
     val liveProgram: LiveProgramInfo? = if (isLive && liveChannel != null) {
         liveGuide.nowNext(liveChannel.epgId, liveChannel.name, liveNowMs)?.let { nowNext ->
             val now = nowNext.now
@@ -3146,9 +2649,16 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
         }
     }
 
+    val playFocus = remember { FocusRequester() }
+    val seekFocus = remember { FocusRequester() }
+    val skipFocus = remember { FocusRequester() }
+    val backFocus = remember { FocusRequester() }
+    val rootFocus = remember { FocusRequester() }
+    val unlockFocus = remember { FocusRequester() }
 
     // Live has no seek bar, so nothing is composed for seekFocus there; without
     // the isLive gate UP from the dock asked a requester that never exists.
+    val seekEnabled = !isLive && durationMs > 0 && !locked && gesturesEnabled
 
     LaunchedEffect(osdVisible, osdFocusTarget, locked, current != null) {
         // Locked is checked before OSD visibility: the unlock pill is composed even
@@ -3199,11 +2709,15 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
         interaction++
     }
 
+    var trickplayText by remember { mutableStateOf<String?>(null) }
+    var trickplayTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(trickplayTick) {
         if (trickplayText == null) return@LaunchedEffect
         delay(900)
         trickplayText = null
     }
+    var skipNotice by remember { mutableStateOf<String?>(null) }
+    var skipNoticeTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(skipNoticeTick) {
         if (skipNotice == null) return@LaunchedEffect
         delay(3_500)
@@ -3309,15 +2823,14 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
     }
 
     val anyDialog = panel != null || showPicker || openWithOpen
-
-
-
     LaunchedEffect(osdVisible, interaction, locked, anyDialog, isScrubbing) {
         if (!osdVisible || locked || anyDialog || isScrubbing) return@LaunchedEffect
         delay(3_000)
         hideOsd()
     }
 
+    val clockFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    var clockText by remember { mutableStateOf(clockFormatter.format(Date())) }
     LaunchedEffect(Unit) {
         while (isActive) {
             clockText = clockFormatter.format(Date())
@@ -3326,6 +2839,7 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
     }
 
     // Live line speed for the top-right zone and the buffering spinner.
+    var networkBps by remember { mutableStateOf(0L) }
     LaunchedEffect(playerOrNull, playbackUrl) {
         while (isActive) {
             networkBps = runCatching { PlaybackBandwidth.estimateBps() }.getOrDefault(0L)
@@ -3333,6 +2847,7 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
         }
     }
 
+    val headerTitleText = remember(
         item, activeSeason, activeEpisode, activeEpisodeTitle, fallbackTitle, directUrl, liveIndex, channels
     ) {
         when {
@@ -3349,30 +2864,38 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
             else -> item.title
         }
     }
+    val episodeRuntimeMinutes = remember(item, activeSeason, activeEpisode) {
         item?.seasons
             ?.firstOrNull { it.number == activeSeason }
             ?.episodes
             ?.firstOrNull { it.number == activeEpisode }
             ?.runtimeMinutes
     }
+    val lengthLabel = when {
         durationMs > 0 -> formatDurationLabel(durationMs)
         item == null -> "LIVE"
         episodeRuntimeMinutes != null -> formatDurationLabel(episodeRuntimeMinutes * 60_000L)
         item.runtimeMinutes != null -> formatDurationLabel(item.runtimeMinutes * 60_000L)
         else -> null
     }
+    val headerMeta = listOfNotNull(
         lengthLabel,
         current?.name?.takeIf { it.isNotBlank() }
     ).joinToString("  •  ")
 
+    val searchedCount = searchSteps.count { it.phase != StreamSearchPhase.SEARCHING }
+    val searchStatus = if (searchInProgress) {
         "Searching playable sources · $searchedCount/${searchSteps.size}"
     } else null
 
+    val audioChoices = remember(tracks) {
         buildTrackChoices(tracks, C.TRACK_TYPE_AUDIO, ::audioTrackLabel)
     }
+    val textChoices = remember(tracks) {
         buildTrackChoices(tracks, C.TRACK_TYPE_TEXT, ::textTrackLabel)
     }
 
+    var infoRows by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     LaunchedEffect(panel, playbackUrl, decoderMode, durationMs, tracks) {
         if (panel != OsdPanel.INFO) return@LaunchedEffect
         infoRows = null
@@ -3391,6 +2914,7 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
         )
     }
 
+    val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             // SAF grant: keep the picked subtitle readable for the whole session
             // (and across a player rebuild after a decoder cycle) without any
@@ -3552,7 +3076,7 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
         if (resume && handoffLabel == null && resumeAfterOpenWith) playerOrNull?.play()
         // The window hid the OSD on the way in; bring it back so the resumed (or
         // still paused) frame has its controls and status line.
-        wake()
+        wake(OsdFocus.PLAY)
     }
 
     // Streams that carry pipe headers, ride on a spoofed UA, or already needed
@@ -3652,6 +3176,7 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
     // episode hands off as soon as its source is current. Live tuning and the
     // direct-URL preview stay built-in; the per-URL flag hands each picked
     // source off once, including a new episode or a pick from the list.
+    var vodHandoffDone by remember(current?.url) { mutableStateOf(false) }
     LaunchedEffect(current?.url, settings.externalVodPlayer, isLive, directUrl) {
         val target = current ?: return@LaunchedEffect
         val packageName = settings.externalVodPlayer
@@ -3795,276 +3320,6 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
         gainState.update(if (nightMode) gainDb / 2f else gainDb)
     }
 
-
-    state.skipOffer = skipOffer
-    state.fallbackIntroEndMs = fallbackIntroEndMs
-    state.fallbackIntroActive = fallbackIntroActive
-    state.skipLabel = skipLabel
-    state.skipHint = skipHint
-    state.skipTargetMs = skipTargetMs
-    state.nextHighlight = nextHighlight
-    state.displayPosition = displayPosition
-    state.anyDialog = anyDialog
-}
-@Composable
-fun PlayerScreenUi(state: PlayerScreenState) {
-    val item = state.item
-    val season = state.season
-    val episode = state.episode
-    val episodeTitle = state.episodeTitle
-    val directUrl = state.directUrl
-    val directDrm = state.directDrm
-    val startPositionOverrideMs = state.startPositionOverrideMs
-    var activeEpisode by state.activeEpisode!!
-    var activeEpisodeTitle by state.activeEpisodeTitle!!
-    var activeSeason by state.activeSeason!!
-    var addonOptions by state.addonOptions!!
-    var addonSubtitles by state.addonSubtitles!!
-    var aspectMode by state.aspectMode!!
-    var audioAudit by state.audioAudit!!
-    var audioPick by state.audioPick!!
-    var autoCaptionsArmed by state.autoCaptionsArmed!!
-    var autoHandoff by state.autoHandoff!!
-    var awaitingPick by state.awaitingPick!!
-    var backFocused by state.backFocused!!
-    var bps by state.bps!!
-    var brightness by state.brightness!!
-    var buffering by state.buffering!!
-    var cancelled by state.cancelled!!
-    var carryOverPositionMs by state.carryOverPositionMs!!
-    var channelOption by state.channelOption!!
-    var channelResolving by state.channelResolving!!
-    var contrast by state.contrast!!
-    var decoderMode by state.decoderMode!!
-    var directFailed by state.directFailed!!
-    var directRoute by state.directRoute!!
-    var discoveredSource by state.discoveredSource!!
-    var dockFocused by state.dockFocused!!
-    var dropSubtitles by state.dropSubtitles!!
-    var droppedFrameCapHeight by state.droppedFrameCapHeight!!
-    var durationMs by state.durationMs!!
-    var eqCustom by state.eqCustom!!
-    var eqLevels by state.eqLevels!!
-    var eqPreset by state.eqPreset!!
-    var externalMessage by state.externalMessage!!
-    var externalSubtitleMime by state.externalSubtitleMime!!
-    var externalSubtitleName by state.externalSubtitleName!!
-    var externalSubtitleUri by state.externalSubtitleUri!!
-    var failedIndices by state.failedIndices!!
-    var failoverNote by state.failoverNote!!
-    var focusSettled by state.focusSettled!!
-    var focused by state.focused!!
-    var gesturesEnabled by state.gesturesEnabled!!
-    var handoffLabel by state.handoffLabel!!
-    var handoffQueue by state.handoffQueue!!
-    var handoffStep by state.handoffStep!!
-    var handoffTarget by state.handoffTarget!!
-    var healthIssue by state.healthIssue!!
-    var holdProgress by state.holdProgress!!
-    var holding by state.holding!!
-    var infoRows by state.infoRows!!
-    var interaction by state.interaction!!
-    var isPlaying by state.isPlaying!!
-    var isScrubbing by state.isScrubbing!!
-    var lastRecoveryAt by state.lastRecoveryAt!!
-    var lastScrubSeekAt by state.lastScrubSeekAt!!
-    var lastUserSeekAt by state.lastUserSeekAt!!
-    var liveEdgeRecoveries by state.liveEdgeRecoveries!!
-    var liveGuide by state.liveGuide!!
-    var liveIndex by state.liveIndex!!
-    var liveStallRetryMs by state.liveStallRetryMs!!
-    var locked by state.locked!!
-    var nativeError by state.nativeError!!
-    var nativeFallback by state.nativeFallback!!
-    var nextUpCancelled by state.nextUpCancelled!!
-    var nextUpOffer by state.nextUpOffer!!
-    var nightMode by state.nightMode!!
-    var onlineSubtitlesOn by state.onlineSubtitlesOn!!
-    var openWithError by state.openWithError!!
-    var openWithOpen by state.openWithOpen!!
-    var openWithPlayers by state.openWithPlayers!!
-    var openWithTarget by state.openWithTarget!!
-    var optionIndex by state.optionIndex!!
-    var osdFocusTarget by state.osdFocusTarget!!
-    var osdVisible by state.osdVisible!!
-    var panel by state.panel!!
-    var pendingProxyVerdict by state.pendingProxyVerdict!!
-    var pendingSeekMs by state.pendingSeekMs!!
-    var preferredAddonSubtitle by state.preferredAddonSubtitle!!
-    var proxyFallback by state.proxyFallback!!
-    var proxyStreamId by state.proxyStreamId!!
-    var qualityCap by state.qualityCap!!
-    var reconnectAttempt by state.reconnectAttempt!!
-    var reconnectNotice by state.reconnectNotice!!
-    var reloadToken by state.reloadToken!!
-    var resumeAfterOpenWith by state.resumeAfterOpenWith!!
-    var resumeOfferAtMs by state.resumeOfferAtMs!!
-    var resumeOnStart by state.resumeOnStart!!
-    var retryPlanMs by state.retryPlanMs!!
-    var saturation by state.saturation!!
-    var scrubFraction by state.scrubFraction!!
-    var searchCompleted by state.searchCompleted!!
-    var searchInProgress by state.searchInProgress!!
-    var searchSteps by state.searchSteps!!
-    var segmentsResolved by state.segmentsResolved!!
-    var settledBuffer by state.settledBuffer!!
-    var showPicker by state.showPicker!!
-    var skipFocused by state.skipFocused!!
-    var skipNotice by state.skipNotice!!
-    var skipNoticeTick by state.skipNoticeTick!!
-    var skipSegments by state.skipSegments!!
-    var stallWatchToken by state.stallWatchToken!!
-    var startOverrideApplied by state.startOverrideApplied!!
-    var startOverrideMs by state.startOverrideMs!!
-    var subtitleBackground by state.subtitleBackground!!
-    var subtitleScale by state.subtitleScale!!
-    var textPick by state.textPick!!
-    var timelineFocused by state.timelineFocused!!
-    var tracks by state.tracks!!
-    var transportMode by state.transportMode!!
-    var trickplayText by state.trickplayText!!
-    var trickplayTick by state.trickplayTick!!
-    var tunedIndex by state.tunedIndex!!
-    var value by state.value!!
-    var videoPixelSize by state.videoPixelSize!!
-    var vodHandoffDone by state.vodHandoffDone!!
-    var volumePercent by state.volumePercent!!
-    var wasPlayingBeforeScrub by state.wasPlayingBeforeScrub!!
-    val context = state.context as Context
-    val activity = state.activity as Activity?
-    val app = state.app as StreamLineApp?
-    val repository = state.repository as com.streamline.cinema.data.CinemaRepository?
-    val settingsStore = state.settingsStore as com.streamline.cinema.data.SettingsStore?
-    val activeProfile = state.activeProfile as com.streamline.cinema.data.CinemaProfile
-    val firstEpisodeSlot = state.firstEpisodeSlot as EpisodeSlot?
-    val firstSeasonNumber = state.firstSeasonNumber as Int?
-    val plan = state.plan as PlaybackPlan?
-    val progressPlan = state.progressPlan as androidx.compose.runtime.State<PlaybackPlan?>
-    val progressEpisodeTitle = state.progressEpisodeTitle as androidx.compose.runtime.State<String?>
-    val progressSaveThrottle = state.progressSaveThrottle as ProgressSaveThrottle
-    val isLive = state.isLive as Boolean
-    val manualSourcePick = state.manualSourcePick as Boolean
-    val baseOptions = state.baseOptions
-    val addonsEnabled = state.addonsEnabled as Boolean
-    val preferredSourceLanguage = state.preferredSourceLanguage as String
-    val offeredOptions = state.offeredOptions as List<PlaybackOption>
-    val options = state.options as List<PlaybackOption>
-    val sourcesHiddenByLimits = state.sourcesHiddenByLimits as Int
-    val handoffProof = state.handoffProof as HandoffProof
-    val eqState = state.eqState as EqState
-    val gainState = state.gainState as GainState
-    val current = state.current as PlaybackOption?
-    val currentQuality = state.currentQuality as String?
-    val qualityChoices = state.qualityChoices as List<Pair<String, Int>>
-    val liveQualityChoices = state.liveQualityChoices as List<Pair<String, Int>>
-    val qualityCapLabel = state.qualityCapLabel as String?
-    val qualityLabel = state.qualityLabel as String
-    val qualityVisible = state.qualityVisible as Boolean
-    val title = state.title as String?
-    val playbackUrl = state.playbackUrl as String?
-    val fileName = state.fileName as String
-    val episodeSlots = state.episodeSlots as List<EpisodeSlot>
-    val slotIndex = state.slotIndex as Int
-    val previousSlot = state.previousSlot as EpisodeSlot?
-    val nextSlot = state.nextSlot as EpisodeSlot?
-    val nextSlotLatest = state.nextSlotLatest as androidx.compose.runtime.State<EpisodeSlot?>
-    val nextUpSlot = state.nextUpSlot as EpisodeSlot?
-    val introDb = state.introDb as com.streamline.cinema.data.IntroDbClient?
-    val nativeRequired = state.nativeRequired as Boolean
-    val playbackHeaders = state.playbackHeaders as Map<String, String>
-    val playbackDrm = state.playbackDrm as com.streamline.cinema.data.DrmConfig?
-    val playbackKind = state.playbackKind as StreamKind?
-    val proxyCapable = state.proxyCapable as Boolean
-    val forcedEngine = state.forcedEngine as PlaybackEngine?
-    val multicastGroup = state.multicastGroup as Boolean
-    val transportOrigin = state.transportOrigin as String?
-    val originVerdict = state.originVerdict as TransportVerdict?
-    val lowRamDevice = state.lowRamDevice as Boolean
-    val bufferSelection = state.bufferSelection as BufferSelection
-    val profileAdaptive = state.profileAdaptive as PlaybackProfile?
-    val profile = state.profile as PlaybackProfile
-    val playerInstanceKey = state.playerInstanceKey as String?
-    val builtPlayer = state.builtPlayer
-    val playerOrNull = state.playerOrNull as androidx.media3.common.Player?
-    val engineCanDirect = state.engineCanDirect as Boolean
-    val seamlessRate = state.seamlessRate as SeamlessFrameRateController
-    val playbackStatsListener = state.playbackStatsListener as androidx.media3.exoplayer.analytics.PlaybackStatsListener
-    val decoderProbe = state.decoderProbe as DecoderProbe
-    val osdStats = state.osdStats as OsdStats
-    val badgeCatalog = state.badgeCatalog as StreamBadgeCatalog
-    val chooseOption = state.chooseOption!!
-    val setTransportMode = state.setTransportMode!!
-    val wake = state.wake!!
-    val cancelPrePlay = state.cancelPrePlay!!
-    val settings = state.settings as AppSettings
-    val hideOsd = state.hideOsd!!
-    val setSubtitleScale = state.setSubtitleScale!!
-    val setSubtitleBackdrop = state.setSubtitleBackdrop!!
-    val toggleStereoDownmix = state.toggleStereoDownmix!!
-    val toggleVolumeNormalization = state.toggleVolumeNormalization!!
-    val resumePosition = state.resumePosition!!
-    val proxyTrips = state.proxyTrips as kotlinx.coroutines.flow.MutableSharedFlow<String>
-    val creditsStartMs = state.creditsStartMs as Long?
-    val upNextState = state.upNextState as UpNextState?
-    val holdPlaybackLocks = state.holdPlaybackLocks as Boolean
-    val lifecycleOwner = state.lifecycleOwner as androidx.lifecycle.LifecycleOwner
-    val liveChannel = state.liveChannel as LiveChannel?
-    val liveProgram = state.liveProgram
-    val playFocus = state.playFocus as androidx.compose.ui.focus.FocusRequester
-    val seekFocus = state.seekFocus as androidx.compose.ui.focus.FocusRequester
-    val skipFocus = state.skipFocus as androidx.compose.ui.focus.FocusRequester
-    val backFocus = state.backFocus as androidx.compose.ui.focus.FocusRequester
-    val rootFocus = state.rootFocus as androidx.compose.ui.focus.FocusRequester
-    val unlockFocus = state.unlockFocus as androidx.compose.ui.focus.FocusRequester
-    val seekEnabled = state.seekEnabled as Boolean
-    val skipOffer = state.skipOffer as SkipOffer?
-    val fallbackIntroEndMs = state.fallbackIntroEndMs as Long
-    val fallbackIntroActive = state.fallbackIntroActive as Boolean
-    val skipLabel = state.skipLabel as String?
-    val skipHint = state.skipHint as String
-    val skipTargetMs = state.skipTargetMs as Long
-    val nextHighlight = state.nextHighlight as Boolean
-    val displayPosition = state.displayPosition as Long
-    val anyDialog = state.anyDialog as Boolean
-    val clockFormatter = state.clockFormatter as java.text.SimpleDateFormat
-    var bufferedMs by state.bufferedMs!!
-    var clockText by state.clockText!!
-    var lastKnownPositionMs by state.lastKnownPositionMs!!
-    var liveNowMs by state.liveNowMs!!
-    var networkBps by state.networkBps!!
-    var positionMs by state.positionMs!!
-    val headerTitleText = state.headerTitleText as String
-    val episodeRuntimeMinutes = state.episodeRuntimeMinutes as Int?
-    val lengthLabel = state.lengthLabel as String
-    val headerMeta = state.headerMeta as List<String>
-    val searchedCount = state.searchedCount as Int
-    val searchStatus = state.searchStatus as String
-    val audioChoices = state.audioChoices as List<TrackChoice>
-    val textChoices = state.textChoices as List<TrackChoice>
-    val subtitlePicker = state.subtitlePicker as androidx.activity.result.ActivityResultLauncher<android.content.Intent>?
-    val directHeaders = state.directHeaders
-    val directMeta = state.directMeta
-    val fallbackTitle = state.fallbackTitle
-    val channels = state.channels
-    val channelIndex = state.channelIndex
-    val continueResumeOffer = state.continueResumeOffer!!
-    val cycleAspect = state.cycleAspect!!
-    val cycleDecoder = state.cycleDecoder!!
-    val dismissNextUp = state.dismissNextUp!!
-    val dismissResumeOffer = state.dismissResumeOffer!!
-    val forceStereoDownmix = state.forceStereoDownmix!!
-    val leavePlayer = state.leavePlayer!!
-    val nativeMediaKey = state.nativeMediaKey!!
-    val normalizeVolume = state.normalizeVolume!!
-    val notePlayhead = state.notePlayhead!!
-    val playSlot = state.playSlot!!
-    val restartResumeOffer = state.restartResumeOffer!!
-    val saveProgressThrottled = state.saveProgressThrottled!!
-    val seekBy = state.seekBy!!
-    val showTrickplay = state.showTrickplay!!
-    val tuneChannel = state.tuneChannel!!
-    val wake = state.wake!!
-
     val tintAlpha = (((1f - contrast) * 0.35f) + ((1f - saturation) * 0.25f)).coerceIn(0f, 0.55f)
     val captionStyle = captionStyle(subtitleBackground)
 
@@ -4099,7 +3354,7 @@ fun PlayerScreenUi(state: PlayerScreenState) {
                 if (current == null) return@onPreviewKeyEvent false
                 if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
                     // Remote CH+/CH- surf live channels like LEFT/RIGHT.
-                    if (!osdVisible) wake()
+                    if (!osdVisible) wake(OsdFocus.PLAY)
                     if (isLive) {
                         if (nextUpSlot != null) dismissNextUp()
                         tuneChannel(if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP) 1 else -1)
@@ -4110,7 +3365,7 @@ fun PlayerScreenUi(state: PlayerScreenState) {
                     when (keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
                             // LEFT/RIGHT also retire the pills; any key wakes the OSD.
-                            wake()
+                            wake(OsdFocus.PLAY)
                             if (resumeOfferAtMs != null) dismissResumeOffer()
                             if (nextUpSlot != null) dismissNextUp()
                             if (isLive) {
@@ -4122,7 +3377,7 @@ fun PlayerScreenUi(state: PlayerScreenState) {
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            wake()
+                            wake(OsdFocus.PLAY)
                             if (resumeOfferAtMs != null) dismissResumeOffer()
                             if (nextUpSlot != null) dismissNextUp()
                             if (isLive) {
@@ -4142,18 +3397,18 @@ fun PlayerScreenUi(state: PlayerScreenState) {
                             // failure overlay keeps OK for its own buttons.
                             val offer = nextUpSlot
                             if (resumeOfferAtMs != null && nativeError == null) {
-                                wake()
+                                wake(OsdFocus.PLAY)
                                 continueResumeOffer()
                             } else if (offer != null && nativeError == null) {
-                                wake()
+                                wake(OsdFocus.PLAY)
                                 playSlot(offer)
                             } else {
-                                wake()
+                                wake(OsdFocus.PLAY)
                             }
                             true
                         }
                         else -> {
-                            wake()
+                            wake(OsdFocus.PLAY)
                             true
                         }
                     }
@@ -4782,7 +4037,7 @@ fun PlayerScreenUi(state: PlayerScreenState) {
             },
             onDismiss = {
                 panel = null
-                if (!osdVisible) wake()
+                if (!osdVisible) wake(OsdFocus.PLAY)
             },
             sideSheet = activePanel == OsdPanel.OVERFLOW,
             initialFocus = when (activePanel) {
@@ -4867,7 +4122,7 @@ fun PlayerScreenUi(state: PlayerScreenState) {
                             glyph = "☁",
                             style = if (onlineSubtitlesOn) TvButtonStyle.PRIMARY else TvButtonStyle.SECONDARY,
                             compact = true,
-                            onClick = { loadOnlineSubtitles(null) }
+                            onClick = { loadOnlineSubtitles(pick = null) }
                         )
                         // Every English entry from the addons is a one-press
                         // choice once loaded; picking one re-prepares the same
@@ -4877,7 +4132,7 @@ fun PlayerScreenUi(state: PlayerScreenState) {
                                 label = subtitle.label?.take(34)
                                     ?: "English · ${subtitle.url.substringAfterLast('/').take(24)}",
                                 selected = onlineSubtitlesOn && preferredAddonSubtitle == subtitle.url,
-                                onClick = { loadOnlineSubtitles(subtitle) }
+                                onClick = { loadOnlineSubtitles(pick = subtitle) }
                             )
                         }
                     }
@@ -5231,7 +4486,7 @@ fun PlayerScreenUi(state: PlayerScreenState) {
                                     selected = label == currentQuality,
                                     onClick = {
                                         panel = null
-                                        if (index != optionIndex) chooseOption(index, true)
+                                        if (index != optionIndex) chooseOption(index, resume = true)
                                     }
                                 )
                             }
@@ -5451,7 +4706,7 @@ fun PlayerScreenUi(state: PlayerScreenState) {
             onDismiss = {
                 showPicker = false
                 awaitingPick = false
-                if (!osdVisible) wake()
+                if (!osdVisible) wake(OsdFocus.PLAY)
             },
             // Nothing playing means this picker is the play trigger, so it can
             // offer CANCEL; mid-playback it is only a source switch.
@@ -5463,7 +4718,7 @@ fun PlayerScreenUi(state: PlayerScreenState) {
                 val wasAwaiting = awaitingPick
                 showPicker = false
                 awaitingPick = false
-                if (!osdVisible) wake()
+                if (!osdVisible) wake(OsdFocus.PLAY)
                 if (wasAwaiting || index != optionIndex) chooseOption(index, resume = false)
             }
         )
@@ -5481,7 +4736,7 @@ fun PlayerScreenUi(state: PlayerScreenState) {
                 openWithTarget?.let { handOffTo(it, packageName) }
             }
         )
-}
+    }
 }
 
 private val QUALITY_ORDER = listOf(
@@ -6420,7 +5675,7 @@ private fun mediaFileName(url: String?, fallback: String): String {
 }
 
 /** What the stats panel shows: the counters plus the codecs actually opened. */
-internal data class OsdStats(
+private data class OsdStats(
     val stats: PlaybackStats = PlaybackStats.EMPTY,
     val bandwidthBps: Long = 0L,
     val videoDecoder: String? = null,
@@ -6637,7 +5892,7 @@ private fun SearchProgressPill(done: Int, total: Int, modifier: Modifier = Modif
     }
 }
 
-internal data class EpisodeSlot(
+private data class EpisodeSlot(
     val season: Int,
     val number: Int,
     val title: String?,
@@ -6647,7 +5902,7 @@ internal data class EpisodeSlot(
 private const val NEXT_UP_SECONDS = 8
 
 /** How the offered next episode is timed. */
-internal sealed interface NextUpCountdown {
+private sealed interface NextUpCountdown {
     /** Credits offer: hand off when the playhead reaches [dueAtMs]. */
     data class Playhead(val dueAtMs: Long) : NextUpCountdown
 
@@ -6655,7 +5910,7 @@ internal sealed interface NextUpCountdown {
     data class WallClock(val remainingMs: Long, val totalMs: Long) : NextUpCountdown
 }
 
-internal data class UpNextOffer(
+private data class UpNextOffer(
     val slot: EpisodeSlot,
     val countdown: NextUpCountdown
 )
@@ -7064,7 +6319,7 @@ private fun describeRunningEngine(player: Player?, fellBack: Boolean): String = 
  * ones from the last recomposition. A pause or stop counts only when it follows
  * [arm], which runs before `startActivity`.
  */
-internal class HandoffProof {
+private class HandoffProof {
     var armedAtMs = 0L
     var inFlight = false
     var leftForeground = false

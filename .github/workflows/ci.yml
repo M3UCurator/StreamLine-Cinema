@@ -66,9 +66,18 @@ jobs:
 
       - name: Run the JVM unit suite
         run: |
+          set -o pipefail
           WORKERS=$(nproc)
           echo "Running the JVM suite in $WORKERS parallel test JVMs"
-          ./gradlew :app:testDebugUnitTest -PtestWorkers="$WORKERS" --no-daemon --stacktrace
+          ./gradlew :app:testDebugUnitTest -PtestWorkers="$WORKERS" --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
+
+      - name: Publish failure summary
+        if: failure()
+        run: |
+          echo '## Gradle failure (tail)' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 200 /tmp/gradle.log >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the test report
         if: failure()

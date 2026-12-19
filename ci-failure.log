@@ -1,89 +1,89 @@
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3660:13 Unresolved reference 'activity'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3660:31 Cannot infer type for this parameter. Specify it explicitly.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3660:37 Cannot infer type for this parameter. Specify it explicitly.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3661:37 Unresolved reference 'attributes'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3663:24 Unresolved reference 'attributes'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3668:5 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3668:19 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3668:20 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3668:27 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3668:29 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3668:37 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3668:39 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3668:47 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3668:49 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3668:49 Function declaration must have a name.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3669:58 Unresolved reference 'eqPreset'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3670:9 Unresolved reference 'eqState'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3671:24 Unresolved reference 'eqLevels'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3672:32 Unresolved reference 'eqLevels'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3672:32 Cannot infer type for this parameter. Specify it explicitly.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3681:5 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3681:19 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3681:20 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3681:32 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3681:34 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3681:47 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3681:49 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3681:49 Function declaration must have a name.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3682:9 Unresolved reference 'playerOrNull'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3682:33 Unresolved reference 'volumePercent'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3684:5 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3684:19 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3684:20 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3684:29 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3684:31 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3684:44 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3684:46 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3684:55 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3684:57 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3684:57 Function declaration must have a name.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3685:24 Unresolved reference 'volumePercent'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3686:9 Unresolved reference 'gainState'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3686:30 Unresolved reference 'nightMode'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3690:1 Syntax error: Expecting a top level declaration.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3692:20 'public' function exposes its 'internal' parameter type 'PlayerScreenState'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3879:9 Conflicting declarations:
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3790:55 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3790:57 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3790:57 Function declaration must have a name.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3791:24 Unresolved reference 'volumePercent'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3792:9 Unresolved reference 'gainState'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3792:30 Unresolved reference 'nightMode'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3796:5 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3796:10 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3796:11 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3796:21 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3796:23 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3797:5 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3797:10 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3797:11 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3797:30 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3797:32 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3798:5 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3798:10 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3798:11 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3798:31 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3798:33 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3799:5 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3799:10 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3799:11 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3799:21 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3799:23 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3800:5 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3800:10 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3800:11 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3800:20 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3800:22 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3801:5 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3801:10 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3801:11 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3801:24 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3801:26 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3802:5 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3802:10 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3802:11 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3802:25 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3802:27 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3803:1 Syntax error: Expecting a top level declaration.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3805:20 'public' function exposes its 'internal' parameter type 'PlayerScreenState'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3992:9 Conflicting declarations:
 local val wake: (OsdFocus) -> Unit
 local val wake: (OsdFocus) -> Unit
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3881:38 Unresolved reference 'AppSettings'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3902:40 Unresolved reference 'SkipOffer'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3948:9 Conflicting declarations:
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3994:38 Unresolved reference 'AppSettings'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4015:40 Unresolved reference 'SkipOffer'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4061:9 Conflicting declarations:
 local val wake: (OsdFocus) -> Unit
 local val wake: (OsdFocus) -> Unit
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3984:42 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:3995:33 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4007:33 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4027:37 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4030:37 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4033:37 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4038:33 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4262:49 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4301:50 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'UpNextState?'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4305:29 Argument type mismatch: actual type is 'UpNextState?', but 'UpNextState' was expected.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4459:28 Argument type mismatch: actual type is 'List<String>', but 'String' was expected.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4462:21 No parameter with name 'clock' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4463:21 No parameter with name 'network' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4478:21 No parameter with name 'positionMs' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4479:21 No parameter with name 'bufferedMs' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4570:78 References to variables aren't supported yet
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4573:73 References to variables aren't supported yet
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4592:21 No parameter with name 'liveProgram' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4594:21 No parameter with name 'nowMs' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4595:21 No value passed for parameter 'player'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4667:38 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4725:43 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'ActivityResultLauncher<Intent>?'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4726:33 Argument type mismatch: actual type is 'Array<String>', but 'Intent' was expected.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4857:50 Unresolved reference 'forceStereoDownmix'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5029:49 Unresolved reference 'normalizeVolume'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5336:38 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5348:38 No value passed for parameter 'p1'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5349:78 Named arguments are prohibited for function types.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5349:78 No parameter with name 'resume' found.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5349:78 No value passed for parameter 'p2'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4097:42 No value passed for parameter 'p1'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4108:33 No value passed for parameter 'p1'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4120:33 No value passed for parameter 'p1'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4140:37 No value passed for parameter 'p1'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4143:37 No value passed for parameter 'p1'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4146:37 No value passed for parameter 'p1'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4151:33 No value passed for parameter 'p1'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4213:33 Unresolved reference 'applySkip'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4375:49 No value passed for parameter 'p1'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4414:50 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'UpNextState?'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4418:29 Argument type mismatch: actual type is 'UpNextState?', but 'UpNextState' was expected.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4572:28 Argument type mismatch: actual type is 'List<String>', but 'String' was expected.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4575:21 No parameter with name 'clock' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4576:21 No parameter with name 'network' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4591:21 No parameter with name 'positionMs' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4592:21 No parameter with name 'bufferedMs' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4683:78 References to variables aren't supported yet
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4686:73 References to variables aren't supported yet
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4690:39 Unresolved reference 'applySkip'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4705:21 No parameter with name 'liveProgram' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4707:21 No parameter with name 'nowMs' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4708:21 No value passed for parameter 'player'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4780:38 No value passed for parameter 'p1'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4838:43 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'ActivityResultLauncher<Intent>?'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4839:33 Argument type mismatch: actual type is 'Array<String>', but 'Intent' was expected.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:4970:50 Unresolved reference 'forceStereoDownmix'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5142:49 Unresolved reference 'normalizeVolume'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5449:38 No value passed for parameter 'p1'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5461:38 No value passed for parameter 'p1'.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5462:78 Named arguments are prohibited for function types.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5462:78 No parameter with name 'resume' found.
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:5462:78 No value passed for parameter 'p2'.
 
 > Task :app:compileDebugKotlin FAILED
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797667278120.json
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797668701932.json
 
 [Incubating] Problems report is available at: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/build/reports/problems/problems-report.html
 
@@ -296,5 +296,5 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/9.6.0/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 13m 19s
+BUILD FAILED in 6m 5s
 19 actionable tasks: 4 executed, 15 from cache

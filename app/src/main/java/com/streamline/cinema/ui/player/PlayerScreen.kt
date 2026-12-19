@@ -1984,13 +1984,6 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     state.rootFocus = rootFocus
     state.unlockFocus = unlockFocus
     state.seekEnabled = seekEnabled
-    state.skipOffer = skipOffer
-    state.fallbackIntroEndMs = fallbackIntroEndMs
-    state.fallbackIntroActive = fallbackIntroActive
-    state.skipLabel = skipLabel
-    state.skipHint = skipHint
-    state.skipTargetMs = skipTargetMs
-    state.nextHighlight = nextHighlight
     state.displayPosition = displayPosition
     state.anyDialog = anyDialog
     state.clockFormatter = clockFormatter
@@ -2005,6 +1998,211 @@ fun PlayerScreenEffects(state: PlayerScreenState) {
     state.settings = settings
     state.badgeCatalog = badgeCatalog
     state.subtitlePicker = subtitlePicker
+
+            override fun onTracksChanged(tracksSnapshot: Tracks) {
+                tracks = tracksSnapshot
+                // A new item (a rebuild or a live zap on the retained engine)
+                // starts from a clean slate: the previous channel's overrides
+                // no longer match these groups and would only mislead the
+                // selector, so they are dropped before the picks re-apply.
+                val itemNow = target.currentMediaItem
+                val newItem = itemNow != null && itemNow !== trackItem &&
+                    tracksSnapshot.groups.isNotEmpty()
+                if (newItem) trackItem = itemNow
+                val explicit = target.trackSelectionParameters.buildUpon()
+                var hasExplicit = newItem
+                if (newItem) {
+                    explicit.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    explicit.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    // The preferred language is applied once per item: a zap
+                    // parses fresh groups, so keying this to the instance
+                    // played the new channel's default track.
+                    trackOverride(
+                        tracksSnapshot, C.TRACK_TYPE_AUDIO, activeProfile.audioLanguage
+                    )?.let { explicit.setOverrideForType(it) }
+                }
+                // Then the viewer's explicit picks, which the rebuilt item
+                // would otherwise silently drop in favour of the defaults.
+                audioPick?.let { pick ->
+                    savedTrackOverride(tracksSnapshot, C.TRACK_TYPE_AUDIO, pick)?.let {
+                        explicit.setOverrideForType(it)
+                        hasExplicit = true
+                    }
+                }
+                // A saved caption pick must not outlive the viewer switching
+                // captions off: re-applying it here would re-enable the text
+                // renderer behind an "Off" label.
+                if (!dropSubtitles) {
+                    var textPinned = false
+                    textPick?.let { pick ->
+                        savedTrackOverride(tracksSnapshot, C.TRACK_TYPE_TEXT, pick)?.let {
+                            explicit.setOverrideForType(it)
+                            hasExplicit = true
+                            textPinned = true
+                        }
+                    }
+                    // Auto captions follow a new item (a live zap or a rebuild):
+                    // with no saved pick to restore, bind this item's preferred
+                    // embedded track instead of leaving the renderer on with no
+                    // track selected.
+                    if (newItem && !textPinned && !onlineSubtitlesOn &&
+                        externalSubtitleUri == null
+                    ) {
+                        preferredTextOverride(
+                            tracksSnapshot, preferredSubtitleLanguage(activeProfile)
+                        )?.let {
+                            explicit.setOverrideForType(it)
+                            hasExplicit = true
+                        }
+                    }
+                }
+                if (hasExplicit) {
+                    val updated = explicit.build()
+                    // Native engines publish Tracks on every ES change; setting
+                    // identical parameters again re-selects tracks for nothing.
+                    if (updated != target.trackSelectionParameters) {
+                        target.trackSelectionParameters = updated
+                    }
+                }
+                val audit = AudioAuditProbe.inspect(
+                    context,
+                    firstFormat(tracksSnapshot, C.TRACK_TYPE_AUDIO),
+                    settings.forceStereoDownmix,
+                    settings.normalizeVolume
+                )
+                if (audit != audioAudit) {
+                    audioAudit = audit
+                    AudioAuditProbe.log(audit)
+                }
+                if (settings.frameRateMatching) {
+                    // ExoPlayer exposes the selected rendition; VLC and MPV
+                    // publish their video track through the same Tracks list,
+                    // so both engines drive display matching here.
+                    syncFrameRate(tracksSnapshot)
+                }
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                videoPixelSize = IntSize(videoSize.width, videoSize.height)
+                // VLC only creates its video output once a frame is decoded,
+                // which is often after the ES-selected Tracks update.
+                syncFrameRate()
+            }
+
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                // The seamless request carries the rendered rate, which moves
+                // with the playback speed.
+                syncFrameRate()
+            }
+        }
+        target.addListener(listener)
+        onDispose { target.removeListener(listener) }
+    }
+
+    PlayerScreenEffects2(state)
+}
+
+@Composable
+fun PlayerScreenEffects2(state: PlayerScreenState) {
+            override fun onTracksChanged(tracksSnapshot: Tracks) {
+                tracks = tracksSnapshot
+                // A new item (a rebuild or a live zap on the retained engine)
+                // starts from a clean slate: the previous channel's overrides
+                // no longer match these groups and would only mislead the
+                // selector, so they are dropped before the picks re-apply.
+                val itemNow = target.currentMediaItem
+                val newItem = itemNow != null && itemNow !== trackItem &&
+                    tracksSnapshot.groups.isNotEmpty()
+                if (newItem) trackItem = itemNow
+                val explicit = target.trackSelectionParameters.buildUpon()
+                var hasExplicit = newItem
+                if (newItem) {
+                    explicit.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    explicit.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    // The preferred language is applied once per item: a zap
+                    // parses fresh groups, so keying this to the instance
+                    // played the new channel's default track.
+                    trackOverride(
+                        tracksSnapshot, C.TRACK_TYPE_AUDIO, activeProfile.audioLanguage
+                    )?.let { explicit.setOverrideForType(it) }
+                }
+                // Then the viewer's explicit picks, which the rebuilt item
+                // would otherwise silently drop in favour of the defaults.
+                audioPick?.let { pick ->
+                    savedTrackOverride(tracksSnapshot, C.TRACK_TYPE_AUDIO, pick)?.let {
+                        explicit.setOverrideForType(it)
+                        hasExplicit = true
+                    }
+                }
+                // A saved caption pick must not outlive the viewer switching
+                // captions off: re-applying it here would re-enable the text
+                // renderer behind an "Off" label.
+                if (!dropSubtitles) {
+                    var textPinned = false
+                    textPick?.let { pick ->
+                        savedTrackOverride(tracksSnapshot, C.TRACK_TYPE_TEXT, pick)?.let {
+                            explicit.setOverrideForType(it)
+                            hasExplicit = true
+                            textPinned = true
+                        }
+                    }
+                    // Auto captions follow a new item (a live zap or a rebuild):
+                    // with no saved pick to restore, bind this item's preferred
+                    // embedded track instead of leaving the renderer on with no
+                    // track selected.
+                    if (newItem && !textPinned && !onlineSubtitlesOn &&
+                        externalSubtitleUri == null
+                    ) {
+                        preferredTextOverride(
+                            tracksSnapshot, preferredSubtitleLanguage(activeProfile)
+                        )?.let {
+                            explicit.setOverrideForType(it)
+                            hasExplicit = true
+                        }
+                    }
+                }
+                if (hasExplicit) {
+                    val updated = explicit.build()
+                    // Native engines publish Tracks on every ES change; setting
+                    // identical parameters again re-selects tracks for nothing.
+                    if (updated != target.trackSelectionParameters) {
+                        target.trackSelectionParameters = updated
+                    }
+                }
+                val audit = AudioAuditProbe.inspect(
+                    context,
+                    firstFormat(tracksSnapshot, C.TRACK_TYPE_AUDIO),
+                    settings.forceStereoDownmix,
+                    settings.normalizeVolume
+                )
+                if (audit != audioAudit) {
+                    audioAudit = audit
+                    AudioAuditProbe.log(audit)
+                }
+                if (settings.frameRateMatching) {
+                    // ExoPlayer exposes the selected rendition; VLC and MPV
+                    // publish their video track through the same Tracks list,
+                    // so both engines drive display matching here.
+                    syncFrameRate(tracksSnapshot)
+                }
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                videoPixelSize = IntSize(videoSize.width, videoSize.height)
+                // VLC only creates its video output once a frame is decoded,
+                // which is often after the ES-selected Tracks update.
+                syncFrameRate()
+            }
+
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                // The seamless request carries the rendered rate, which moves
+                // with the playback speed.
+                syncFrameRate()
+            }
+        }
+        target.addListener(listener)
+        onDispose { target.removeListener(listener) }
+    }
 
     PlayerScreenEffects2(state)
 }
@@ -2243,105 +2441,6 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
     val activePanel = state.activePanel as OsdPanel?
     val overflowFirstFocus = state.overflowFirstFocus as androidx.compose.ui.focus.FocusRequester
     val infoFirstFocus = state.infoFirstFocus as androidx.compose.ui.focus.FocusRequester
-            override fun onTracksChanged(tracksSnapshot: Tracks) {
-                tracks = tracksSnapshot
-                // A new item (a rebuild or a live zap on the retained engine)
-                // starts from a clean slate: the previous channel's overrides
-                // no longer match these groups and would only mislead the
-                // selector, so they are dropped before the picks re-apply.
-                val itemNow = target.currentMediaItem
-                val newItem = itemNow != null && itemNow !== trackItem &&
-                    tracksSnapshot.groups.isNotEmpty()
-                if (newItem) trackItem = itemNow
-                val explicit = target.trackSelectionParameters.buildUpon()
-                var hasExplicit = newItem
-                if (newItem) {
-                    explicit.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                    explicit.clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                    // The preferred language is applied once per item: a zap
-                    // parses fresh groups, so keying this to the instance
-                    // played the new channel's default track.
-                    trackOverride(
-                        tracksSnapshot, C.TRACK_TYPE_AUDIO, activeProfile.audioLanguage
-                    )?.let { explicit.setOverrideForType(it) }
-                }
-                // Then the viewer's explicit picks, which the rebuilt item
-                // would otherwise silently drop in favour of the defaults.
-                audioPick?.let { pick ->
-                    savedTrackOverride(tracksSnapshot, C.TRACK_TYPE_AUDIO, pick)?.let {
-                        explicit.setOverrideForType(it)
-                        hasExplicit = true
-                    }
-                }
-                // A saved caption pick must not outlive the viewer switching
-                // captions off: re-applying it here would re-enable the text
-                // renderer behind an "Off" label.
-                if (!dropSubtitles) {
-                    var textPinned = false
-                    textPick?.let { pick ->
-                        savedTrackOverride(tracksSnapshot, C.TRACK_TYPE_TEXT, pick)?.let {
-                            explicit.setOverrideForType(it)
-                            hasExplicit = true
-                            textPinned = true
-                        }
-                    }
-                    // Auto captions follow a new item (a live zap or a rebuild):
-                    // with no saved pick to restore, bind this item's preferred
-                    // embedded track instead of leaving the renderer on with no
-                    // track selected.
-                    if (newItem && !textPinned && !onlineSubtitlesOn &&
-                        externalSubtitleUri == null
-                    ) {
-                        preferredTextOverride(
-                            tracksSnapshot, preferredSubtitleLanguage(activeProfile)
-                        )?.let {
-                            explicit.setOverrideForType(it)
-                            hasExplicit = true
-                        }
-                    }
-                }
-                if (hasExplicit) {
-                    val updated = explicit.build()
-                    // Native engines publish Tracks on every ES change; setting
-                    // identical parameters again re-selects tracks for nothing.
-                    if (updated != target.trackSelectionParameters) {
-                        target.trackSelectionParameters = updated
-                    }
-                }
-                val audit = AudioAuditProbe.inspect(
-                    context,
-                    firstFormat(tracksSnapshot, C.TRACK_TYPE_AUDIO),
-                    settings.forceStereoDownmix,
-                    settings.normalizeVolume
-                )
-                if (audit != audioAudit) {
-                    audioAudit = audit
-                    AudioAuditProbe.log(audit)
-                }
-                if (settings.frameRateMatching) {
-                    // ExoPlayer exposes the selected rendition; VLC and MPV
-                    // publish their video track through the same Tracks list,
-                    // so both engines drive display matching here.
-                    syncFrameRate(tracksSnapshot)
-                }
-            }
-
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                videoPixelSize = IntSize(videoSize.width, videoSize.height)
-                // VLC only creates its video output once a frame is decoded,
-                // which is often after the ES-selected Tracks update.
-                syncFrameRate()
-            }
-
-            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-                // The seamless request carries the rendered rate, which moves
-                // with the playback speed.
-                syncFrameRate()
-            }
-        }
-        target.addListener(listener)
-        onDispose { target.removeListener(listener) }
-    }
 
     LiveDriftWatcher(playerOrNull, isLive, isPlaying, lastUserSeekAt) {
         externalMessage = "Jumped to live"
@@ -3148,8 +3247,10 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
     // a stand-in for episodes the database has nothing on (offline, unknown
     // title); a titled episode with no intro segment is a cold open, so the
     // fallback stays off once an answer arrives.
+    val skipOffer = remember(skipSegments, positionMs, durationMs, isLive) {
         if (isLive) null else skipSegments?.offerAt(positionMs, durationMs)
     }
+    val fallbackIntroEndMs = remember(item?.key, segmentsResolved, durationMs, isLive) {
         when {
             isLive || item == null || !segmentsResolved || durationMs <= 0 -> 0L
             durationMs >= 12 * 60_000L -> 90_000L
@@ -3157,18 +3258,23 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
             else -> 0L
         }
     }
+    val fallbackIntroActive = skipSegments == null && fallbackIntroEndMs > 0 &&
         positionMs >= 12_000L && positionMs < fallbackIntroEndMs
     // While the next-up card is on screen the credits are already accounted for.
+    val skipLabel = when {
         nextUpSlot != null -> null
         skipOffer != null -> skipOffer.kind.short
         fallbackIntroActive -> SkipKind.INTRO.short
         else -> null
     }
+    val skipHint = when {
         nextUpSlot != null -> ""
         skipOffer != null -> skipOffer.kind.label
         fallbackIntroActive -> SkipKind.INTRO.label
         else -> ""
     }
+    val skipTargetMs = skipOffer?.targetMs ?: fallbackIntroEndMs
+    val nextHighlight = !isLive && nextSlot != null && durationMs > 0 &&
         (creditsStartMs?.let { positionMs >= it } == true ||
             (durationMs - positionMs) <= 90_000L)
 
@@ -3687,6 +3793,13 @@ fun PlayerScreenEffects2(state: PlayerScreenState) {
     }
 
 
+    state.skipOffer = skipOffer
+    state.fallbackIntroEndMs = fallbackIntroEndMs
+    state.fallbackIntroActive = fallbackIntroActive
+    state.skipLabel = skipLabel
+    state.skipHint = skipHint
+    state.skipTargetMs = skipTargetMs
+    state.nextHighlight = nextHighlight
 }
 @Composable
 fun PlayerScreenUi(state: PlayerScreenState) {

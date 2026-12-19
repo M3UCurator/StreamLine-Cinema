@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   unit-tests:
@@ -66,20 +66,9 @@ jobs:
 
       - name: Run the JVM unit suite
         run: |
-          set -o pipefail
           WORKERS=$(nproc)
           echo "Running the JVM suite in $WORKERS parallel test JVMs"
-          ./gradlew :app:testDebugUnitTest -PtestWorkers="$WORKERS" --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
-
-      - name: Publish failure summary
-        if: failure()
-        run: |
-          tail -n 300 /tmp/gradle.log > ci-failure.log
-          git config user.name "ci-bot"
-          git config user.email "ci-bot@users.noreply.github.com"
-          git add ci-failure.log
-          git commit -m "ci: failure log" || true
-          git push || true
+          ./gradlew :app:testDebugUnitTest -PtestWorkers="$WORKERS" --no-daemon --stacktrace
 
       - name: Upload the test report
         if: failure()

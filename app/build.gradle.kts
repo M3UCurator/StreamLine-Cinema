@@ -77,12 +77,6 @@ android {
         unitTests.isReturnDefaultValues = true
     }
 
-    lint {
-        // lintVitalAnalyzeRelease hangs on the release runner; keep the build
-        // working and rely on the unit tests and review for correctness.
-        checkReleaseBuilds = false
-        abortOnError = false
-    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -134,6 +128,13 @@ val copyReleaseArtifact by tasks.registering {
 
 tasks.matching { it.name == "assembleRelease" }.configureEach {
     finalizedBy(copyReleaseArtifact)
+}
+
+// lintVitalAnalyzeRelease hangs on the release runner (likely the lint
+// classpath/analysis pass over the large dependency set, e.g. Media3, libVLC,
+// libmpv). Disable only that task so the other release lint checks still run.
+tasks.matching { it.name == "lintVitalAnalyzeRelease" }.configureEach {
+    enabled = false
 }
 
 // Live-network checks are named *LiveTest and stay out of the offline unit suite;

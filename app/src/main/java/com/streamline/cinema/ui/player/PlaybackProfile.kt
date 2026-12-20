@@ -127,6 +127,10 @@ private fun widthFor(height: Int): Int = when {
  * [live] only changes the adaptive fast-start window: live keeps the low-latency
  * gates, HLS/DASH VOD takes the file-class headroom.
  * [maxMemoryBytes] is injectable so tests resolve the same budget on any host.
+ * [totalRamBytes] is the device's physical RAM (see `DeviceProfile.totalRamBytes`):
+ * a 1–2 GB box gets an explicit 128 MiB byte cap, while a roomier device leaves
+ * the byte cap off (a target above any allocatable buffer) so the time window
+ * is the only limit.
  */
 internal fun playbackProfile(
     settings: AppSettings,
@@ -140,6 +144,7 @@ internal fun playbackProfile(
     forceBuiltIn: Boolean = false,
     forceEngine: PlaybackEngine? = null,
     maxMemoryBytes: Long = Runtime.getRuntime().maxMemory(),
+    totalRamBytes: Long = Long.MAX_VALUE,
     live: Boolean = false
 ): PlaybackProfile = PlaybackProfile(
     engine = when {
@@ -154,7 +159,7 @@ internal fun playbackProfile(
     normalizeVolume = settings.normalizeVolume,
     amlogicFix = settings.amlogicFix,
     window = bufferWindow(tier, adaptive, lowLatency, lowRam, highCapacityVod, live),
-    byteBudget = resolveByteBudget(adaptive, lowRam, maxMemoryBytes),
+    byteBudget = resolveByteBudget(adaptive, lowRam, maxMemoryBytes, totalRamBytes),
     native = nativeCache(tier, highCapacityVod = highCapacityVod && !adaptive, live = live),
     abr = settings.abrEnabled,
     bandwidthCap = settings.bandwidthCap,
@@ -166,19 +171,21 @@ internal fun playbackProfile(
 )
 
 /**
- * A byte ceiling for every device, not only the low-RAM profile. Media3 leaves
- * the target byte size unset, so a time-bounded loader can grow until its
- * ~200 MiB allocation chunk, which is most of the heap on a 32-bit box that
- * does not declare itself low-RAM. The normal preset is exposed only when the
- * heap share actually clamps it, so a roomy device keeps its time-prioritised
- * loader while a tight one gets the byte bound and the back-buffer trim.
+ * Low-RAM devices keep their small heap-clamped presets. A 1–2 GB box that
+ * the system does not mark low-RAM gets a generous explicit 128 MiB cap, so
+ * Media3 cannot silently stop short of the 30–60 s window on a tight heap.
+ * Every other device gets no byte budget: the loader receives
+ * `UNBOUNDED_BUFFER_BYTES` (`Int.MAX_VALUE`, because Media3's `C.LENGTH_UNSET`
+ * still calculates a track-based target) and time-based buffering is the only
+ * limit.
  */
 private fun resolveByteBudget(
     adaptive: Boolean,
     lowRam: Boolean,
-    maxMemoryBytes: Long
-): ByteBudget? = if (lowRam) {
-    byteBudget(
+    maxMemoryBytes: Long,
+    totalRamBytes: Long
+): ByteBudget? = when {
+    lowRam -> byteBudget(
         presetBytes = if (adaptive) {
             LOW_RAM_ADAPTIVE_BUFFER_BYTES
         } else {
@@ -187,16 +194,12 @@ private fun resolveByteBudget(
         maxMemoryBytes = maxMemoryBytes,
         heapDivisor = LOW_RAM_HEAP_DIVISOR
     )
-} else {
-    byteBudget(
-        presetBytes = if (adaptive) {
-            NORMAL_ADAPTIVE_BUFFER_BYTES
-        } else {
-            NORMAL_PROGRESSIVE_BUFFER_BYTES
-        },
+    isTightRam(totalRamBytes) -> byteBudget(
+        presetBytes = TIGHT_RAM_BUFFER_BYTES,
         maxMemoryBytes = maxMemoryBytes,
-        heapDivisor = NORMAL_HEAP_DIVISOR
-    ).takeIf { it.clamped }
+        heapDivisor = TIGHT_RAM_HEAP_DIVISOR
+    )
+    else -> null
 }
 
 /** The resolved buffer row for Settings and the stats panel. */

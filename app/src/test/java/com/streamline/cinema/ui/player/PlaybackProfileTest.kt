@@ -18,8 +18,8 @@ class PlaybackProfileTest {
     private val settings = AppSettings()
     private val headers = mapOf("Referer" to "https://example.test/watch")
 
-    // Explicit heap: the test JVM's own maxMemory varies by machine, and a
-    // small one would switch the normal-device byte ceiling on unexpectedly.
+    // Explicit heap and total RAM: the test JVM's own values vary by machine,
+    // and a small one would switch the tight-RAM byte cap on unexpectedly.
     private fun profile(
         settings: AppSettings = this.settings,
         engine: PlaybackEngine = settings.playbackEngine,
@@ -28,6 +28,7 @@ class PlaybackProfileTest {
         lowRam: Boolean = false,
         headers: Map<String, String> = this.headers,
         maxMemoryBytes: Long = ROOMY_HEAP_BYTES,
+        totalRamBytes: Long = ROOMY_TOTAL_RAM_BYTES,
         forceBuiltIn: Boolean = false,
         forceEngine: PlaybackEngine? = null
     ) = playbackProfile(
@@ -37,12 +38,15 @@ class PlaybackProfileTest {
         lowRam = lowRam,
         headers = headers,
         maxMemoryBytes = maxMemoryBytes,
+        totalRamBytes = totalRamBytes,
         forceBuiltIn = forceBuiltIn,
         forceEngine = forceEngine
     )
 
     private companion object {
         const val ROOMY_HEAP_BYTES = 4L * 1024 * 1024 * 1024
+        const val ROOMY_TOTAL_RAM_BYTES = 8L * 1024 * 1024 * 1024
+        const val TIGHT_RAM_BYTES = 2L * 1024 * 1024 * 1024
     }
 
     @Test
@@ -236,21 +240,37 @@ class PlaybackProfileTest {
     }
 
     @Test
-    fun normalDevicesOnlyCarryABudgetWhenTheHeapClampsIt() {
-        // A roomy box keeps the time-prioritised loader it always had.
-        assertNull(profile(maxMemoryBytes = ROOMY_HEAP_BYTES).byteBudget)
+    fun tightRamDevicesGetAnExplicit128MiBCapAndRoomyDevicesStayUncapped() {
+        // A 1–2 GB box gets the generous explicit cap, not a quarter-heap slice.
+        listOf(1L * 1024 * 1024 * 1024, TIGHT_RAM_BYTES).forEach { totalRam ->
+            val box = profile(maxMemoryBytes = 512L * 1024 * 1024, totalRamBytes = totalRam)
+            val budget = requireNotNull(box.byteBudget)
+            assertTrue(box.memoryBounded)
+            assertEquals(TIGHT_RAM_BUFFER_BYTES, budget.presetBytes)
+            assertEquals(TIGHT_RAM_BUFFER_BYTES, budget.effectiveBytes)
+            assertFalse(budget.clamped)
+            assertEquals(TIGHT_RAM_HEAP_DIVISOR, budget.heapDivisor)
+            assertEquals("128.0 MiB preset (heap 512.0 MiB)", describeByteBudget(budget))
+        }
 
-        // 384 MiB gives a 96 MiB cap, below both normal presets.
-        val box = profile(maxMemoryBytes = 384L * 1024 * 1024)
-        val budget = requireNotNull(box.byteBudget)
-        assertTrue(budget.clamped)
-        assertEquals(NORMAL_ADAPTIVE_BUFFER_BYTES, budget.presetBytes)
-        assertEquals(384L * 1024 * 1024 / NORMAL_HEAP_DIVISOR, budget.effectiveBytes)
-        assertEquals(NORMAL_HEAP_DIVISOR, budget.heapDivisor)
+        // A smaller heap on a tight-RAM box still keeps the full 128 MiB cap
+        // (half-heap is 192 MiB), so the 30–60 s window is not cut short.
+        val smallHeap = requireNotNull(
+            profile(maxMemoryBytes = 384L * 1024 * 1024, totalRamBytes = TIGHT_RAM_BYTES).byteBudget
+        )
+        assertEquals(TIGHT_RAM_BUFFER_BYTES, smallHeap.effectiveBytes)
 
-        // Exactly enough for the adaptive preset is not a clamp, so it stays
-        // off and the loader remains time-prioritised.
-        assertNull(profile(maxMemoryBytes = NORMAL_ADAPTIVE_BUFFER_BYTES * NORMAL_HEAP_DIVISOR).byteBudget)
+        // Above 2 GB the byte cap is off: even a small heap adds no cap.
+        val roomy = profile(
+            maxMemoryBytes = 384L * 1024 * 1024,
+            totalRamBytes = TIGHT_RAM_BYTES + 1
+        )
+        assertFalse(roomy.memoryBounded)
+        assertNull(roomy.byteBudget)
+        assertEquals("unbounded (time-prioritised)", describeMemoryBudget(roomy))
+
+        // Unknown total RAM (0) is treated as roomy, never as tight.
+        assertNull(profile(totalRamBytes = 0L).byteBudget)
     }
 
     @Test

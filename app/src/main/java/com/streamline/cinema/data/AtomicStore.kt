@@ -112,6 +112,15 @@ object DeviceProfile {
         return manager.isLowRamDevice || manager.memoryClass <= 256
     }
 
+    /** Physical RAM in bytes, or 0 when the system does not report it. */
+    fun totalRamBytes(context: android.content.Context): Long {
+        val manager = context.getSystemService(android.content.Context.ACTIVITY_SERVICE)
+            as? android.app.ActivityManager ?: return 0L
+        val info = android.app.ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(info)
+        return info.totalMem
+    }
+
     fun mergedEpgProgramCap(lowRam: Boolean): Int =
         if (lowRam) LOW_RAM_MERGED_EPG_PROGRAMS else MAX_MERGED_EPG_PROGRAMS
 

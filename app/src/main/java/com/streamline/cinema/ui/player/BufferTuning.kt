@@ -50,16 +50,26 @@ internal const val VOD_BACK_BUFFER_MS = 15_000
 internal const val LOW_RAM_ADAPTIVE_BUFFER_BYTES = 16L * 1024 * 1024
 internal const val LOW_RAM_PROGRESSIVE_BUFFER_BYTES = 24L * 1024 * 1024
 
-// Every device gets a byte ceiling, not just the low-RAM profile. Media3 leaves
-// the target byte size unset, so its loader is bounded only by time and by its
-// ~200 MiB allocation chunk; on a 32-bit TV box that chunk is most of the heap
-// even when the device does not declare itself low-RAM. These presets only bite
-// when the heap share is smaller than the preset, so a roomy box keeps the
-// time-prioritised behaviour it had before.
-internal const val NORMAL_ADAPTIVE_BUFFER_BYTES = 128L * 1024 * 1024
-internal const val NORMAL_PROGRESSIVE_BUFFER_BYTES = 192L * 1024 * 1024
+// Tight-RAM boxes (1–2 GB total RAM that the system does not mark low-RAM)
+// keep a generous explicit byte ceiling instead of leaving the loader
+// unbounded: time alone can otherwise grow past the RAM budget at high
+// bitrates. On a non-low-RAM device (memoryClass > 256) the half-heap divisor
+// never bites the 128 MiB preset, so the cap is not cut short. Roomy devices
+// get no byte cap at all so the 30–60 s time window is the only limit.
+internal const val TIGHT_RAM_BUFFER_BYTES = 128L * 1024 * 1024
+internal const val TIGHT_RAM_MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024
+internal const val TIGHT_RAM_HEAP_DIVISOR = 2
 internal const val LOW_RAM_HEAP_DIVISOR = 16
-internal const val NORMAL_HEAP_DIVISOR = 4
+
+/** A box reported as 1–2 GB total RAM that is not handled as low-RAM. */
+internal fun isTightRam(totalRamBytes: Long): Boolean =
+    totalRamBytes > 0L && totalRamBytes <= TIGHT_RAM_MAX_TOTAL_BYTES
+
+// Media3's C.LENGTH_UNSET does not remove the byte target: DefaultLoadControl
+// calculates one from the selected tracks (about 137.5 MiB for video + audio,
+// capped at ~200 MiB), which at high bitrates stops the loader before 30–60 s.
+// A target above any buffer Media3 can allocate lets the time window govern.
+internal const val UNBOUNDED_BUFFER_BYTES = Int.MAX_VALUE
 
 internal val VOD_TUNED_WINDOW = BufferWindow(
     minBufferMs = VOD_MIN_BUFFER_MS,

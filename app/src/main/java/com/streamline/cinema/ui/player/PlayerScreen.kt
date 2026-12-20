@@ -854,6 +854,7 @@ fun PlayerScreen(
     }
     val originVerdict = app?.container?.transportMemory?.verdict(transportOrigin)
     val lowRamDevice = remember { DeviceProfile.isLowRam(context) }
+    val totalRamBytes = remember { DeviceProfile.totalRamBytes(context) }
     // Buffer settings are rebuild-class: the load control and the native
     // engine caches are fixed at construction. They enter the build only after
     // the selection has settled, so sweeping the tier row rebuilds once.
@@ -883,6 +884,7 @@ fun PlayerScreen(
         profileAdaptive,
         isLive,
         lowRamDevice,
+        totalRamBytes,
         settledBuffer,
         playbackHeaders,
         nativeFallback,
@@ -893,6 +895,7 @@ fun PlayerScreen(
             decoder = decoderMode,
             adaptive = profileAdaptive,
             lowRam = lowRamDevice,
+            totalRamBytes = totalRamBytes,
             tier = settledBuffer.tier,
             lowLatency = settledBuffer.lowLatency,
             highCapacityVod = settledBuffer.highCapacity,
@@ -5427,9 +5430,7 @@ private fun buildExoPlayer(
             "back ${window.backBufferMs} ms"
     )
     plan.budget?.let { budget ->
-        if (budget.clamped) {
-            Log.i("StreamLine:player", "Byte cap · ${describeByteBudget(budget)}")
-        }
+        Log.i("StreamLine:player", "Byte cap · ${describeByteBudget(budget)}")
         when {
             plan.windowExceedsBudget -> Log.i(
                 "StreamLine:player",
@@ -5452,23 +5453,26 @@ private fun buildExoPlayer(
             window.bufferForPlaybackMs,
             window.bufferForPlaybackAfterRebufferMs
         )
-    profile.byteBudget?.let { budget ->
-        // Seconds are not a memory bound: the same window holds four times
-        // the bytes at 4K. A byte budget makes the loader stop at the RAM
-        // the device actually has, and disabling time priority is what
-        // makes Media3 honour it. The tier only moves the time window.
-        loadControlBuilder.setTargetBufferBytes(
-            budget.effectiveBytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        // No budget means no app byte cap. C.LENGTH_UNSET would still let
+        // Media3 calculate a ~137–200 MiB target from the tracks, which stops
+        // high-bitrate loads before the 30–60 s window; a target above any
+        // allocatable buffer lets the time window govern. Tight-RAM and
+        // low-RAM boxes pass their explicit byte budget instead.
+        .setTargetBufferBytes(
+            profile.byteBudget
+                ?.effectiveBytes
+                ?.coerceAtMost(Int.MAX_VALUE.toLong())
+                ?.toInt()
+                ?: UNBOUNDED_BUFFER_BYTES
         )
-    }
 
     val loadControl = loadControlBuilder
         // Evict media behind the playhead once it is older than the back buffer.
         // Old segments are released from memory continuously, which stops long
         // live sessions from exhausting RAM on 32-bit boxes.
-        .setBackBuffer(window.backBufferMs, false)
+        .setBackBuffer(window.backBufferMs, window.retainBackBufferFromKeyframe)
         // Time priority lets the loader keep filling when the device is fast
-        // enough; low-RAM devices switch it off so their byte budget is
+        // enough; bounded devices switch it off so their byte budget is
         // enforced.
         .setPrioritizeTimeOverSizeThresholds(!profile.memoryBounded)
         .build()

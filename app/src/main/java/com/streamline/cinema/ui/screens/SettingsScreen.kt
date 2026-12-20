@@ -222,6 +222,7 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val lowRamDevice = remember { DeviceProfile.isLowRam(context) }
+    val totalRamBytes = remember { DeviceProfile.totalRamBytes(context) }
     var cacheBreakdown by remember { mutableStateOf<CacheBreakdown?>(null) }
     var cacheNotice by remember { mutableStateOf<String?>(null) }
 
@@ -620,30 +621,33 @@ fun SettingsScreen(
                         // The same resolver the player builds from, so these
                         // rows report what a stream will actually get rather
                         // than re-deriving it beside the player.
-                        val progressiveProfile = remember(settings, lowRamDevice) {
+                        val progressiveProfile = remember(settings, lowRamDevice, totalRamBytes) {
                             playbackProfile(
                                 settings,
                                 settings.decoderType,
                                 adaptive = false,
-                                lowRam = lowRamDevice
+                                lowRam = lowRamDevice,
+                                totalRamBytes = totalRamBytes
                             )
                         }
-                        val adaptiveProfile = remember(settings, lowRamDevice) {
-                            playbackProfile(
-                                settings,
-                                settings.decoderType,
-                                adaptive = true,
-                                lowRam = lowRamDevice
-                            )
-                        }
-                        // Fast start keeps the low-latency gates for live only;
-                        // HLS/DASH VOD resolves the file-class window above.
-                        val adaptiveLiveProfile = remember(settings, lowRamDevice) {
+                        val adaptiveProfile = remember(settings, lowRamDevice, totalRamBytes) {
                             playbackProfile(
                                 settings,
                                 settings.decoderType,
                                 adaptive = true,
                                 lowRam = lowRamDevice,
+                                totalRamBytes = totalRamBytes
+                            )
+                        }
+                        // Fast start keeps the low-latency gates for live only;
+                        // HLS/DASH VOD resolves the file-class window above.
+                        val adaptiveLiveProfile = remember(settings, lowRamDevice, totalRamBytes) {
+                            playbackProfile(
+                                settings,
+                                settings.decoderType,
+                                adaptive = true,
+                                lowRam = lowRamDevice,
+                                totalRamBytes = totalRamBytes,
                                 live = true
                             )
                         }

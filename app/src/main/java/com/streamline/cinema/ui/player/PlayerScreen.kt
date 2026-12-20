@@ -1062,15 +1062,26 @@ fun PlayerScreen(
     // One probe per source: a retained live player keeps its instance across
     // channel zaps, so the previous channel's decoder names must not survive.
     val decoderProbe = remember(playbackUrl) { DecoderProbe() }
-    DisposableEffect(playerOrNull, decoderProbe) {
+    // The health probe feeds the drift and software-decoder checks that run
+    // during playback. It is per source for the same reason as the decoder
+    // probe; the monitor and the last issue restart with every new source.
+    val healthProbe = remember(playbackUrl) { PlaybackHealthProbe() }
+    val healthMonitor = remember(playbackUrl) { PlaybackHealthMonitor() }
+    var lastHealthIssue by remember(playbackUrl) { mutableStateOf<PlaybackHealthIssue?>(null) }
+    // Bumped by every user seek, scrub, live jump and reload so the health
+    // monitor restarts its baseline and never reports that jump as a fault.
+    var healthResetToken by remember { mutableIntStateOf(0) }
+    DisposableEffect(playerOrNull, decoderProbe, healthProbe) {
         // Analytics counters only exist on the built-in engine; native engines
         // report what they can through the same Player state instead.
         val target = playerOrNull as? ExoPlayer ?: return@DisposableEffect onDispose { }
         target.addAnalyticsListener(playbackStatsListener)
         target.addAnalyticsListener(decoderProbe)
+        target.addAnalyticsListener(healthProbe)
         onDispose {
             target.removeAnalyticsListener(playbackStatsListener)
             target.removeAnalyticsListener(decoderProbe)
+            target.removeAnalyticsListener(healthProbe)
         }
     }
     // Polled once a second while the panel is open, and refreshed with it so
@@ -1128,6 +1139,7 @@ fun PlayerScreen(
             runCatching { target.prepare() }
         }
         runCatching { target.seekTo(at) }
+        healthResetToken++
         lastKnownPositionMs = at
         target.playWhenReady = true
         externalMessage = "Continuing at ${formatTime(at)}"
@@ -1142,6 +1154,7 @@ fun PlayerScreen(
             runCatching { target.prepare() }
         }
         runCatching { target.seekTo(0L) }
+        healthResetToken++
         lastKnownPositionMs = 0L
         target.playWhenReady = true
         externalMessage = "Starting over"
@@ -1958,8 +1971,22 @@ fun PlayerScreen(
     }
 
     LiveDriftWatcher(playerOrNull, isLive, isPlaying, lastUserSeekAt) {
+        healthResetToken++
         externalMessage = "Jumped to live"
     }
+    // Runs while the player is alive: one sample per second feeds the drift,
+    // unwanted-jump and software-decoder checks, and every issue is logged and
+    // kept for the stats panel.
+    PlaybackHealthWatcher(
+        player = playerOrNull,
+        probe = healthProbe,
+        monitor = healthMonitor,
+        resetKey = healthResetToken,
+        onIssue = { issue ->
+            lastHealthIssue = issue
+            Log.w("StreamLine:health", "${issue.kind.label} · ${issue.detail}")
+        }
+    )
 
     // A dead mark belongs to a channel that could not play; once a stream has
     // actually been running for a while, forget the mark so a provider that
@@ -2272,6 +2299,7 @@ fun PlayerScreen(
             }
             target.setMediaItem(builder.build())
             target.prepare()
+            healthResetToken++
             val override = startOverrideMs
             if (override != null) startOverrideApplied = true
             startOverrideMs = null
@@ -2573,12 +2601,14 @@ fun PlayerScreen(
                 val limit = if (active.duration > 0) active.duration else Long.MAX_VALUE
                 active.seekTo((active.currentPosition + 10_000).coerceAtMost(limit))
                 lastUserSeekAt = SystemClock.elapsedRealtime()
+                healthResetToken++
                 interaction++
                 true
             }
             KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> {
                 active.seekTo((active.currentPosition - 10_000).coerceAtLeast(0))
                 lastUserSeekAt = SystemClock.elapsedRealtime()
+                healthResetToken++
                 interaction++
                 true
             }
@@ -2616,6 +2646,7 @@ fun PlayerScreen(
         runCatching {
             target.prepare()
             target.seekToDefaultPosition()
+            healthResetToken++
             target.playWhenReady = true
         }.onFailure {
             nativeError = PlaybackFailure(
@@ -2722,6 +2753,7 @@ fun PlayerScreen(
         positionMs = target
         notePlayhead(target)
         lastUserSeekAt = SystemClock.elapsedRealtime()
+        healthResetToken++
         saveProgressThrottled()
         interaction++
     }
@@ -2811,6 +2843,7 @@ fun PlayerScreen(
         val target = skipTargetMs
         if (target > 0) {
             playerOrNull?.seekTo(target)
+            healthResetToken++
             positionMs = target
             notePlayhead(target)
         }
@@ -3927,6 +3960,7 @@ fun PlayerScreen(
                             if (now - lastScrubSeekAt >= SCRUB_PREVIEW_INTERVAL_MS) {
                                 lastScrubSeekAt = now
                                 active.seekTo(target)
+                                healthResetToken++
                                 positionMs = target
                                 notePlayhead(target)
                             }
@@ -3938,6 +3972,7 @@ fun PlayerScreen(
                         if (active != null && duration > 0) {
                             val target = (fraction * duration).toLong()
                             active.seekTo(target)
+                            healthResetToken++
                             positionMs = target
                             notePlayhead(target)
                             saveProgressThrottled()
@@ -4277,6 +4312,7 @@ fun PlayerScreen(
                                 onClick = {
                                     panel = null
                                     if (jumpToLiveEdge(playerOrNull, isLive, userRequested = true)) {
+                                        healthResetToken++
                                         externalMessage = "Jumped to live"
                                     }
                                     interaction++
@@ -4637,6 +4673,7 @@ fun PlayerScreen(
                         // MediaCodec actually opened for this source.
                         add("Video decoder" to (osdStats.videoDecoder ?: "—"))
                         add("Audio decoder" to (osdStats.audioDecoder ?: "—"))
+                        add("Playback health" to (lastHealthIssue?.kind?.label ?: "OK"))
                         add(
                             "Engine" to describeRunningEngine(playerOrNull, nativeFallback)
                         )
@@ -5323,6 +5360,48 @@ private fun LiveDriftWatcher(
             delay(LIVE_DRIFT_CHECK_MS)
             if (SystemClock.elapsedRealtime() - lastSeek < LIVE_AUTO_JUMP_QUIET_MS) continue
             if (jumpToLiveEdge(player, live = true, userRequested = false)) jump()
+        }
+    }
+}
+
+private const val PLAYBACK_HEALTH_SAMPLE_MS = 1_000L
+
+/**
+ * Samples the running player once a second and sends every reported issue to
+ * [onIssue]. The baseline restarts when [player], [probe], [monitor] or
+ * [resetKey] changes, so a user seek, scrub, live jump or reload is not
+ * reported as an unwanted playhead jump. Native engines have no Media3
+ * counters, so their samples still carry only the playhead and speed.
+ */
+@Composable
+private fun PlaybackHealthWatcher(
+    player: Player?,
+    probe: PlaybackHealthProbe,
+    monitor: PlaybackHealthMonitor,
+    resetKey: Int,
+    onIssue: (PlaybackHealthIssue) -> Unit
+) {
+    val report by rememberUpdatedState(onIssue)
+    LaunchedEffect(player, probe, monitor, resetKey) {
+        monitor.reset()
+        if (player == null) return@LaunchedEffect
+        while (isActive) {
+            delay(PLAYBACK_HEALTH_SAMPLE_MS)
+            val sample = runCatching {
+                PlaybackHealthSample(
+                    wallMs = SystemClock.elapsedRealtime(),
+                    positionMs = player.currentPosition,
+                    playing = player.isPlaying,
+                    speed = player.playbackParameters.speed,
+                    audioUnderruns = probe.audioUnderruns,
+                    droppedFrames = probe.droppedFrames,
+                    videoFrameProcessingOffsetUs = probe.videoFrameProcessingOffsetUs,
+                    renderedVideoFrames = probe.renderedVideoFrames,
+                    softwareDecoder = probe.softwareDecoder
+                )
+            }.getOrNull() ?: continue
+            val issue = monitor.sample(sample)
+            if (issue != null) report(issue)
         }
     }
 }

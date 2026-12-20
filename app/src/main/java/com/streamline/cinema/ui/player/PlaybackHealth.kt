@@ -122,7 +122,7 @@ internal class PlaybackHealthMonitor(
     }
 }
 
-/** Collects Media3 counters that the health monitor needs without polling. */
+/** Collects Media3 counters and the decoder type the health monitor needs without polling. */
 @OptIn(UnstableApi::class)
 internal class PlaybackHealthProbe : AnalyticsListener {
     @Volatile var audioUnderruns: Int = 0
@@ -133,6 +133,17 @@ internal class PlaybackHealthProbe : AnalyticsListener {
         private set
     @Volatile var renderedVideoFrames: Int = 0
         private set
+    @Volatile var softwareDecoder: Boolean = false
+        private set
+
+    override fun onVideoDecoderInitialized(
+        eventTime: AnalyticsListener.EventTime,
+        decoderName: String,
+        initializedTimestampMs: Long,
+        initializationDurationMs: Long
+    ) {
+        softwareDecoder = DecoderProbe.isSoftwareVideoDecoder(decoderName)
+    }
 
     override fun onAudioUnderrun(
         eventTime: AnalyticsListener.EventTime,

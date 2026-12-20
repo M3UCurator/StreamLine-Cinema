@@ -5224,6 +5224,7 @@ private fun buildPlayer(
                     isLive,
                     profile.native.mpvCacheSeconds,
                     profile.byteBudget,
+                    profile.window.backBufferMs,
                     profile.mpvHlsBitrate,
                     profile.amlogicFix
                 )
@@ -5421,13 +5422,17 @@ private fun buildExoPlayer(
     // larger than the budget would starve the forward fill.
     val plan = planBuffer(profile.window, profile.byteBudget, profile.bandwidthCap.bitsPerSecond)
     val window = plan.window
+    val loadSettings = loadControlSettings(profile, plan)
     Log.i(
         "StreamLine:player",
         "Load control · ${if (profile.adaptive) "adaptive" else "progressive"} · " +
-            "${window.minBufferMs}/${window.maxBufferMs} ms · " +
-            "start ${window.bufferForPlaybackMs} ms · " +
-            "re-buffer ${window.bufferForPlaybackAfterRebufferMs} ms · " +
-            "back ${window.backBufferMs} ms"
+            "${loadSettings.minBufferMs}/${loadSettings.maxBufferMs} ms · " +
+            "start ${loadSettings.bufferForPlaybackMs} ms · " +
+            "re-buffer ${loadSettings.bufferForPlaybackAfterRebufferMs} ms · " +
+            "back ${loadSettings.backBufferMs} ms · " +
+            "keyframe ${loadSettings.retainBackBufferFromKeyframe} · " +
+            "target ${loadSettings.targetBufferBytes} B · " +
+            "time priority ${loadSettings.prioritizeTimeOverSizeThresholds}"
     )
     plan.budget?.let { budget ->
         Log.i("StreamLine:player", "Byte cap · ${describeByteBudget(budget)}")
@@ -5446,35 +5451,27 @@ private fun buildExoPlayer(
         }
     }
 
-    val loadControlBuilder = DefaultLoadControl.Builder()
+    // Every value below comes from [loadSettings], which is unit-tested: the
+    // planned time window, the byte target (unbounded means Int.MAX_VALUE,
+    // because C.LENGTH_UNSET still gives Media3 a ~137–200 MiB track-based
+    // target), the back buffer + keyframe retention, and time priority (off
+    // when a byte budget must bind).
+    val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(
-            window.minBufferMs,
-            window.maxBufferMs,
-            window.bufferForPlaybackMs,
-            window.bufferForPlaybackAfterRebufferMs
+            loadSettings.minBufferMs,
+            loadSettings.maxBufferMs,
+            loadSettings.bufferForPlaybackMs,
+            loadSettings.bufferForPlaybackAfterRebufferMs
         )
-        // No budget means no app byte cap. C.LENGTH_UNSET would still let
-        // Media3 calculate a ~137–200 MiB target from the tracks, which stops
-        // high-bitrate loads before the 30–60 s window; a target above any
-        // allocatable buffer lets the time window govern. Tight-RAM and
-        // low-RAM boxes pass their explicit byte budget instead.
-        .setTargetBufferBytes(
-            profile.byteBudget
-                ?.effectiveBytes
-                ?.coerceAtMost(Int.MAX_VALUE.toLong())
-                ?.toInt()
-                ?: UNBOUNDED_BUFFER_BYTES
-        )
-
-    val loadControl = loadControlBuilder
+        .setTargetBufferBytes(loadSettings.targetBufferBytes)
         // Evict media behind the playhead once it is older than the back buffer.
         // Old segments are released from memory continuously, which stops long
         // live sessions from exhausting RAM on 32-bit boxes.
-        .setBackBuffer(window.backBufferMs, window.retainBackBufferFromKeyframe)
-        // Time priority lets the loader keep filling when the device is fast
-        // enough; bounded devices switch it off so their byte budget is
-        // enforced.
-        .setPrioritizeTimeOverSizeThresholds(!profile.memoryBounded)
+        .setBackBuffer(
+            loadSettings.backBufferMs,
+            loadSettings.retainBackBufferFromKeyframe
+        )
+        .setPrioritizeTimeOverSizeThresholds(loadSettings.prioritizeTimeOverSizeThresholds)
         .build()
 
     val renderersFactory = CinemaRenderersFactory(

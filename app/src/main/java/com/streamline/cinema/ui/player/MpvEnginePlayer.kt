@@ -29,6 +29,7 @@ internal class MpvEnginePlayer(
     isLive: Boolean,
     cacheSeconds: Int,
     private val budget: ByteBudget?,
+    private val backBufferMs: Int,
     private val hlsBitrate: String?,
     private val amlogicFix: Boolean
 ) : NativeEnginePlayer(context.applicationContext, isLive) {
@@ -124,12 +125,12 @@ internal class MpvEnginePlayer(
         )
         // Size the demuxer byte cap from cache-secs so the configured time
         // window can actually fill. A resolved byte budget still caps it for
-        // low-RAM boxes. VOD keeps a 15 s rewind tail like Media3; live keeps
-        // no rewind tail at all.
+        // low-RAM boxes. VOD keeps the same rewind tail as the built-in player
+        // (profile window back buffer); live keeps no rewind tail at all.
         val maxBytes = mpvDemuxerBytes(cacheSeconds, budget)
         val backBytes = if (isLive) 0L else mpvBackBufferBytes(
             cacheSeconds,
-            VOD_BACK_BUFFER_MS,
+            backBufferMs,
             budget
         )
         mpv.setOptionString("demuxer-max-bytes", maxBytes.toString())

@@ -62,6 +62,7 @@ internal data class PlaybackProfile(
             PlaybackEngine.MPV -> {
                 add(native)
                 add(byteBudget)
+                add(window.backBufferMs)
                 add(mpvHlsBitrate)
                 add(userAgent)
                 add(headers)

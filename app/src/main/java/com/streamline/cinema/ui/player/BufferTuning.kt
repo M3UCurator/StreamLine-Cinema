@@ -377,21 +377,24 @@ internal fun planBuffer(
     bandwidthCapBps: Int
 ): BufferPlan {
     if (budget == null) return BufferPlan(window, null, 0, false)
+    // A byte budget only binds when time priority is off: with time priority
+    // Media3 keeps loading past the target while the heap has room.
+    val bounded = window.copy(prioritizeTimeOverSizeThresholds = false)
     val bitrateBps = bandwidthCapBps.takeIf { it > 0 }?.toLong() ?: REFERENCE_BITRATE_BPS
     val bytesPerMs = (bitrateBps / 8_000).coerceAtLeast(1L)
-    val forwardBytes = window.maxBufferMs * bytesPerMs
+    val forwardBytes = bounded.maxBufferMs * bytesPerMs
     val available = budget.effectiveBytes - forwardBytes
     if (available < 0) {
         // The loader stops at the byte cap, so a window larger than the budget
         // is a request it can never honour: shorten it to the seconds that fit,
         // start gates included, instead of reporting a span the buffer can't hold.
         val fittingMs = (budget.effectiveBytes / bytesPerMs).coerceAtLeast(1L).toInt()
-        val fitted = window.copy(
-            minBufferMs = minOf(window.minBufferMs, fittingMs),
-            maxBufferMs = minOf(window.maxBufferMs, fittingMs),
-            bufferForPlaybackMs = minOf(window.bufferForPlaybackMs, fittingMs),
+        val fitted = bounded.copy(
+            minBufferMs = minOf(bounded.minBufferMs, fittingMs),
+            maxBufferMs = minOf(bounded.maxBufferMs, fittingMs),
+            bufferForPlaybackMs = minOf(bounded.bufferForPlaybackMs, fittingMs),
             bufferForPlaybackAfterRebufferMs =
-                minOf(window.bufferForPlaybackAfterRebufferMs, fittingMs),
+                minOf(bounded.bufferForPlaybackAfterRebufferMs, fittingMs),
             backBufferMs = 0
         )
         return BufferPlan(
@@ -401,14 +404,52 @@ internal fun planBuffer(
             windowExceedsBudget = true
         )
     }
-    val retained = minOf(window.backBufferMs.toLong(), available / bytesPerMs).toInt()
+    val retained = minOf(bounded.backBufferMs.toLong(), available / bytesPerMs).toInt()
     return BufferPlan(
-        window = window.copy(backBufferMs = retained),
+        window = bounded.copy(backBufferMs = retained),
         budget = budget,
         trimmedBackBufferMs = window.backBufferMs - retained,
         windowExceedsBudget = false
     )
 }
+
+/**
+ * The exact values the built-in player hands to DefaultLoadControl.Builder.
+ * Built from the planned window and the resolved byte budget, so a unit test
+ * can prove every buffer and load setting reaches the player.
+ */
+internal data class LoadControlSettings(
+    val minBufferMs: Int,
+    val maxBufferMs: Int,
+    val bufferForPlaybackMs: Int,
+    val bufferForPlaybackAfterRebufferMs: Int,
+    val targetBufferBytes: Int,
+    val backBufferMs: Int,
+    val retainBackBufferFromKeyframe: Boolean,
+    val prioritizeTimeOverSizeThresholds: Boolean
+)
+
+internal fun loadControlSettings(
+    profile: PlaybackProfile,
+    plan: BufferPlan = planBuffer(
+        profile.window,
+        profile.byteBudget,
+        profile.bandwidthCap.bitsPerSecond
+    )
+): LoadControlSettings = LoadControlSettings(
+    minBufferMs = plan.window.minBufferMs,
+    maxBufferMs = plan.window.maxBufferMs,
+    bufferForPlaybackMs = plan.window.bufferForPlaybackMs,
+    bufferForPlaybackAfterRebufferMs = plan.window.bufferForPlaybackAfterRebufferMs,
+    targetBufferBytes = plan.budget
+        ?.effectiveBytes
+        ?.coerceAtMost(Int.MAX_VALUE.toLong())
+        ?.toInt()
+        ?: UNBOUNDED_BUFFER_BYTES,
+    backBufferMs = plan.window.backBufferMs,
+    retainBackBufferFromKeyframe = plan.window.retainBackBufferFromKeyframe,
+    prioritizeTimeOverSizeThresholds = plan.window.prioritizeTimeOverSizeThresholds
+)
 
 /** One-line budget summary for the build log, e.g. "24 MiB preset clamped to 16 MiB (heap 256 MiB)". */
 internal fun describeByteBudget(budget: ByteBudget): String {

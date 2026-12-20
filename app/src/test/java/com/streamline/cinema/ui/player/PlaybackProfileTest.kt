@@ -332,4 +332,123 @@ class PlaybackProfileTest {
         val lowRam = profile(adaptive = true, lowRam = true)
         assertTrue(describeMemoryBudget(lowRam).contains("heap"))
     }
+
+    @Test
+    fun builtInPlayerReceivesEveryPlannedBufferAndLoadSetting() {
+        // Roomy VOD: the 30–60 s window governs and the byte target is above
+        // any buffer Media3 can allocate, with keyframe back buffer retained.
+        val roomy = loadControlSettings(profile(adaptive = true))
+        assertEquals(30_000, roomy.minBufferMs)
+        assertEquals(60_000, roomy.maxBufferMs)
+        assertEquals(2_500, roomy.bufferForPlaybackMs)
+        assertEquals(8_000, roomy.bufferForPlaybackAfterRebufferMs)
+        assertEquals(UNBOUNDED_BUFFER_BYTES, roomy.targetBufferBytes)
+        assertEquals(15_000, roomy.backBufferMs)
+        assertTrue(roomy.retainBackBufferFromKeyframe)
+        assertTrue(roomy.prioritizeTimeOverSizeThresholds)
+
+        // High-capacity MP4/MKV: 30–90 s window and a 30 s keyframe back buffer.
+        val highCapacity = loadControlSettings(
+            profile(
+                settings = settings.copy(highCapacityBuffer = true),
+                adaptive = false
+            )
+        )
+        assertEquals(30_000, highCapacity.minBufferMs)
+        assertEquals(90_000, highCapacity.maxBufferMs)
+        assertEquals(2_500, highCapacity.bufferForPlaybackMs)
+        assertEquals(8_000, highCapacity.bufferForPlaybackAfterRebufferMs)
+        assertEquals(UNBOUNDED_BUFFER_BYTES, highCapacity.targetBufferBytes)
+        assertEquals(30_000, highCapacity.backBufferMs)
+        assertTrue(highCapacity.retainBackBufferFromKeyframe)
+        assertTrue(highCapacity.prioritizeTimeOverSizeThresholds)
+
+        // Tight-RAM box (2 GB): explicit 128 MiB target, time priority off,
+        // and the window shortened to the 53.7 s that budget holds at 20 Mbps.
+        val tight = loadControlSettings(
+            profile(
+                maxMemoryBytes = 512L * 1024 * 1024,
+                totalRamBytes = TIGHT_RAM_BYTES
+            )
+        )
+        assertEquals(30_000, tight.minBufferMs)
+        assertEquals(53_687, tight.maxBufferMs)
+        assertEquals(2_500, tight.bufferForPlaybackMs)
+        assertEquals(8_000, tight.bufferForPlaybackAfterRebufferMs)
+        assertEquals(TIGHT_RAM_BUFFER_BYTES.toInt(), tight.targetBufferBytes)
+        assertEquals(0, tight.backBufferMs)
+        assertTrue(tight.retainBackBufferFromKeyframe)
+        assertFalse(tight.prioritizeTimeOverSizeThresholds)
+
+        // The same box behind a 2 Mbps cap: 30–60 s and the 15 s tail fit
+        // inside 128 MiB, and the cap still applies.
+        val tightSlow = loadControlSettings(
+            profile(
+                settings = settings.copy(bandwidthCap = BandwidthCap.MBPS2),
+                maxMemoryBytes = 512L * 1024 * 1024,
+                totalRamBytes = TIGHT_RAM_BYTES
+            )
+        )
+        assertEquals(30_000, tightSlow.minBufferMs)
+        assertEquals(60_000, tightSlow.maxBufferMs)
+        assertEquals(15_000, tightSlow.backBufferMs)
+        assertTrue(tightSlow.retainBackBufferFromKeyframe)
+        assertEquals(TIGHT_RAM_BUFFER_BYTES.toInt(), tightSlow.targetBufferBytes)
+        assertFalse(tightSlow.prioritizeTimeOverSizeThresholds)
+
+        // Low-RAM box: heap-clamped 16 MiB target, time priority off, and a
+        // 6.7 s window that fits the target at 20 Mbps.
+        val lowRam = loadControlSettings(
+            profile(lowRam = true, maxMemoryBytes = 256L * 1024 * 1024)
+        )
+        assertEquals(16L * 1024 * 1024, lowRam.targetBufferBytes.toLong())
+        assertEquals(6_710, lowRam.minBufferMs)
+        assertEquals(6_710, lowRam.maxBufferMs)
+        assertEquals(3_500, lowRam.bufferForPlaybackMs)
+        assertEquals(6_710, lowRam.bufferForPlaybackAfterRebufferMs)
+        assertEquals(0, lowRam.backBufferMs)
+        assertFalse(lowRam.retainBackBufferFromKeyframe)
+        assertFalse(lowRam.prioritizeTimeOverSizeThresholds)
+    }
+
+    @Test
+    fun everyProfileResolvesLoadControlSettingsMedia3Accepts() {
+        BufferTier.entries.forEach { tier ->
+            listOf(true, false).forEach { adaptive ->
+                listOf(false, true).forEach { lowRam ->
+                    listOf(ROOMY_TOTAL_RAM_BYTES, TIGHT_RAM_BYTES).forEach { totalRam ->
+                        val profile = playbackProfile(
+                            settings = settings.copy(bufferTier = tier),
+                            decoder = settings.decoderType,
+                            adaptive = adaptive,
+                            lowRam = lowRam,
+                            maxMemoryBytes = if (lowRam) 256L * 1024 * 1024 else 512L * 1024 * 1024,
+                            totalRamBytes = totalRam
+                        )
+                        val load = loadControlSettings(profile)
+                        assertTrue(load.minBufferMs >= load.bufferForPlaybackMs)
+                        assertTrue(load.minBufferMs >= load.bufferForPlaybackAfterRebufferMs)
+                        assertTrue(load.maxBufferMs >= load.minBufferMs)
+                        assertTrue(load.targetBufferBytes > 0)
+                        assertTrue(load.backBufferMs >= 0)
+                        val budget = profile.byteBudget
+                        if (budget == null) {
+                            assertEquals(UNBOUNDED_BUFFER_BYTES, load.targetBufferBytes)
+                            assertTrue(load.prioritizeTimeOverSizeThresholds)
+                        } else {
+                            assertEquals(budget.effectiveBytes.toInt(), load.targetBufferBytes)
+                            assertFalse(load.prioritizeTimeOverSizeThresholds)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun mpvRebuildKeyCarriesTheWindowBackBuffer() {
+        val mpv = profile(engine = PlaybackEngine.MPV)
+        val deeperTail = mpv.copy(window = mpv.window.copy(backBufferMs = 30_000))
+        assertNotEquals(mpv.rebuildKey, deeperTail.rebuildKey)
+    }
 }

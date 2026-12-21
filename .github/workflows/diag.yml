@@ -1,0 +1,62 @@
+name: Diag
+
+on: push
+
+permissions:
+  contents: write
+
+jobs:
+  compile:
+    name: Diag compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install the Android SDK
+        run: |
+          set -euo pipefail
+          SDK="$RUNNER_TEMP/android-sdk"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -fsSL -o "$RUNNER_TEMP/cmdline-tools.zip" \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK" --install \
+            "platforms;android-37.0" "build-tools;36.0.0" platform-tools
+          if [ -d "$SDK/platforms/android-37.0" ] && [ ! -d "$SDK/platforms/android-37" ]; then
+            ln -s "$SDK/platforms/android-37.0" "$SDK/platforms/android-37"
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile debug Kotlin
+        run: |
+          set +e
+          ./gradlew :app:compileDebugKotlin --no-daemon --console=plain > /tmp/compile.log 2>&1
+          code=$?
+          {
+            echo "exit code: $code"
+            echo '```'
+            grep -n -E '^e: |error:|FAILED|What went wrong|Caused by|BUILD ' /tmp/compile.log | tail -n 120
+            echo '--- tail ---'
+            tail -n 120 /tmp/compile.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cp /tmp/compile.log ci-compile.log 2>/dev/null || true
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@example.com"
+          git add ci-compile.log || true
+          git commit -m "ci: save compile log" || true
+          git push || true
+          exit $code

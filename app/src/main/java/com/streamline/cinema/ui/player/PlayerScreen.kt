@@ -948,7 +948,9 @@ fun PlayerScreen(
         }
     }
     val playerOrNull: Player? = builtPlayer?.player
-    NativeSubtitleDelayEffect(playerOrNull, subtitleSyncMs)
+    LaunchedEffect(playerOrNull, subtitleSyncMs) {
+        if (playerOrNull is NativeEnginePlayer) playerOrNull.applySubtitleDelay(subtitleSyncMs)
+    }
     fun saveProgressThrottled(force: Boolean = false) {
         if (isLive) return
         val target = playerOrNull ?: return
@@ -5421,18 +5423,6 @@ private fun LiveDriftWatcher(
 }
 
 private const val PLAYBACK_HEALTH_SAMPLE_MS = 1_000L
-
-/**
- * Keeps a native engine's subtitle delay in step with the session offset. It
- * also resets the delay when a new source clears the offset on a retained
- * engine. Media3 reads the same offset from [SubtitleTiming] when it parses.
- */
-@Composable
-private fun NativeSubtitleDelayEffect(player: Player?, offsetMs: Long) {
-    LaunchedEffect(player, offsetMs) {
-        if (player is NativeEnginePlayer) player.applySubtitleDelay(offsetMs)
-    }
-}
 
 /**
  * Samples the running player once a second and sends every reported issue to

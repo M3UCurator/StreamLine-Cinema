@@ -322,7 +322,6 @@ fun PlayerScreen(
     // language defaults are read once rather than observed.
     val activeProfile = app?.container?.profileStore?.active?.value ?: CinemaProfile.default()
     val itemKey = item?.key
-    val itemKey = item?.key
 
     // A series launched without episode context starts at its first real slot.
     // Blindly falling back to S1E1 is what made the player search (and play) an

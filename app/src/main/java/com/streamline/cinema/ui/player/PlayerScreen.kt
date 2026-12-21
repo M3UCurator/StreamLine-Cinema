@@ -126,6 +126,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -729,6 +730,13 @@ fun PlayerScreen(
     // list is unrelated.
     var audioPick by remember(playbackUrl, item?.key) { mutableStateOf<SavedTrackPick?>(null) }
     var textPick by remember(playbackUrl, item?.key) { mutableStateOf<SavedTrackPick?>(null) }
+    // Subtitle timing sync: positive values show subtitles later. The holder is
+    // read when Media3 parses cues and survives player rebuilds.
+    var subtitleSyncMs by remember(playbackUrl, item?.key) { mutableLongStateOf(0L) }
+    val subtitleTiming = remember { SubtitleTiming() }
+    LaunchedEffect(playbackUrl, item?.key) {
+        subtitleTiming.offsetMs = subtitleSyncMs
+    }
 
     fun dismissNextUp() {
         nextUpCancelled = true
@@ -930,6 +938,7 @@ fun PlayerScreen(
                 drm = playbackDrm,
                 subtitlesDisabled = dropSubtitles,
                 subtitleLanguage = preferredSubtitleLanguage(activeProfile),
+                subtitleTiming = subtitleTiming,
                 eqState = eqState,
                 gainState = gainState
             )
@@ -938,6 +947,7 @@ fun PlayerScreen(
         }
     }
     val playerOrNull: Player? = builtPlayer?.player
+    NativeSubtitleDelayEffect(playerOrNull, subtitleSyncMs)
     fun saveProgressThrottled(force: Boolean = false) {
         if (isLive) return
         val target = playerOrNull ?: return
@@ -2289,6 +2299,8 @@ fun PlayerScreen(
                         MediaItem.SubtitleConfiguration.Builder(uri)
                             .setMimeType(externalSubtitleMime)
                             .setLanguage("und")
+                            .setLabel(externalSubtitleName)
+                            .setId("external:$uri")
                             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                             .build()
                     )
@@ -2298,6 +2310,18 @@ fun PlayerScreen(
                 builder.setSubtitleConfigurations(subtitleConfigs)
             }
             target.setMediaItem(builder.build())
+            // Re-assert the text choice before prepare: native engines read it
+            // during startEngine, and Media3 keeps it for the new item.
+            val textParams = target.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, dropSubtitles)
+            if (!dropSubtitles) {
+                textPick?.let { pick ->
+                    tracks?.let { savedTrackOverride(it, C.TRACK_TYPE_TEXT, pick) }
+                        ?.let { textParams.setOverrideForType(it) }
+                }
+            }
+            target.trackSelectionParameters = textParams.build()
             target.prepare()
             healthResetToken++
             val override = startOverrideMs
@@ -2317,20 +2341,6 @@ fun PlayerScreen(
             // start or a carried playhead skips the sub-5 s floor.
             if (pending != null || override != null || seek > 5_000) target.seekTo(seek)
             target.playWhenReady = true
-            // The player is built with text tracks disabled. Every reload has to
-            // re-assert the current choice, otherwise a side-loaded subtitle is
-            // attached to the media item but the text renderer never starts, so
-            // the cue file is never fetched.
-            val textParams = target.trackSelectionParameters.buildUpon()
-                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, dropSubtitles)
-            if (!dropSubtitles) {
-                textPick?.let { pick ->
-                    tracks?.let { savedTrackOverride(it, C.TRACK_TYPE_TEXT, pick) }
-                        ?.let { textParams.setOverrideForType(it) }
-                }
-            }
-            target.trackSelectionParameters = textParams.build()
         }.onFailure {
             nativeError = PlaybackFailure(
                 kind = FailureKind.UNKNOWN,
@@ -3028,6 +3038,22 @@ fun PlayerScreen(
         }
         target.trackSelectionParameters = builder.build()
         panel = null
+        interaction++
+    }
+
+    fun setSubtitleSync(offsetMs: Long) {
+        val next = clampSubtitleSync(offsetMs)
+        if (next == subtitleSyncMs) return
+        subtitleSyncMs = next
+        subtitleTiming.offsetMs = next
+        val target = playerOrNull
+        if (target != null && target !is NativeEnginePlayer) {
+            // Media3 bakes cue timing when it parses subtitle tracks. Reload
+            // the current item at the same playhead so the new offset reaches
+            // already-parsed embedded and side-loaded cues.
+            pendingSeekMs = if (isLive) null else resumePosition().takeIf { it > 1_000 }
+            reloadToken++
+        }
         interaction++
     }
 
@@ -4196,6 +4222,29 @@ fun PlayerScreen(
                             fontSize = 12.sp
                         )
                     }
+                    SectionRow("Subtitle sync")
+                    StepperRow(
+                        label = "Offset",
+                        value = formatSubtitleSync(subtitleSyncMs),
+                        onDecrease = {
+                            setSubtitleSync(subtitleSyncMs - SUBTITLE_SYNC_STEP_MS)
+                        },
+                        onIncrease = {
+                            setSubtitleSync(subtitleSyncMs + SUBTITLE_SYNC_STEP_MS)
+                        }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip(
+                            label = "Reset sync",
+                            selected = subtitleSyncMs == 0L,
+                            onClick = { setSubtitleSync(0L) }
+                        )
+                    }
+                    Text(
+                        "Positive values show subtitles later · 0.5 s per step",
+                        color = Cinema.TextMuted,
+                        fontSize = 10.sp
+                    )
                     SectionRow("Caption size")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Chip(
@@ -5150,6 +5199,7 @@ private fun subtitleConfiguration(subtitle: AddonSubtitle, default: Boolean = fa
     val builder = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
         .setMimeType(subtitleMimeType(subtitle.url))
         .setLanguage(subtitle.lang.ifBlank { "und" })
+        .setId("addon:${subtitle.url}")
     if (default) builder.setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
     subtitle.label?.takeIf { it.isNotBlank() }?.let { builder.setLabel(it.take(48)) }
     return builder.build()
@@ -5230,6 +5280,7 @@ private fun buildPlayer(
     drm: DrmConfig? = null,
     subtitlesDisabled: Boolean = false,
     subtitleLanguage: String? = null,
+    subtitleTiming: SubtitleTiming,
     eqState: EqState,
     gainState: GainState
 ): BuiltPlayer {
@@ -5277,6 +5328,7 @@ private fun buildPlayer(
         drm = drm,
         subtitlesDisabled = subtitlesDisabled,
         subtitleLanguage = subtitleLanguage,
+        subtitleTiming = subtitleTiming,
         eqState = eqState,
         gainState = gainState
     )
@@ -5367,6 +5419,18 @@ private fun LiveDriftWatcher(
 private const val PLAYBACK_HEALTH_SAMPLE_MS = 1_000L
 
 /**
+ * Keeps a native engine's subtitle delay in step with the session offset. It
+ * also resets the delay when a new source clears the offset on a retained
+ * engine. Media3 reads the same offset from [SubtitleTiming] when it parses.
+ */
+@Composable
+private fun NativeSubtitleDelayEffect(player: Player?, offsetMs: Long) {
+    LaunchedEffect(player, offsetMs) {
+        if (player is NativeEnginePlayer) player.applySubtitleDelay(offsetMs)
+    }
+}
+
+/**
  * Samples the running player once a second and sends every reported issue to
  * [onIssue]. The baseline restarts when [player], [probe], [monitor] or
  * [resetKey] changes, so a user seek, scrub, live jump or reload is not
@@ -5451,6 +5515,7 @@ private fun buildExoPlayer(
     drm: DrmConfig? = null,
     subtitlesDisabled: Boolean = false,
     subtitleLanguage: String? = null,
+    subtitleTiming: SubtitleTiming,
     eqState: EqState,
     gainState: GainState
 ): BuiltPlayer {
@@ -5589,7 +5654,11 @@ private fun buildExoPlayer(
     val mediaSourceFactory = adaptiveSourceFactories(
         progressiveDataSource = dataSourceFactory,
         adaptiveDataSource = adaptiveDataSourceFactory,
-        policy = loadPolicy
+        policy = loadPolicy,
+        subtitleParserFactory = OffsetSubtitleParserFactory(
+            DefaultSubtitleParserFactory(),
+            subtitleTiming
+        )
     )
     // Encrypted feeds only decode once a DRM session manager is attached; the
     // license callback (local ClearKey JSON or a Widevine/PlayReady server) is

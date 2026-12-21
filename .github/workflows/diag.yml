@@ -3,7 +3,7 @@ name: Diag
 on: push
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   compile:
@@ -54,3 +54,13 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit $code
+
+      - name: Save compile log
+        if: always()
+        run: |
+          cp /tmp/compile.log ci-compile.log 2>/dev/null || true
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@example.com"
+          git add ci-compile.log || true
+          git commit -m "ci: save compile log" || true
+          git push || true

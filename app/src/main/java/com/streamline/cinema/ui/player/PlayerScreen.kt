@@ -325,24 +325,24 @@ fun PlayerScreen(
     // A series launched without episode context starts at its first real slot.
     // Blindly falling back to S1E1 is what made the player search (and play) an
     // episode the viewer was not on; with no slot at all, 0/0 means "not chosen".
-    val firstEpisodeSlot = remember(item?.key) {
+    val firstEpisodeSlot = remember(itemKey) {
         item?.takeIf { it.isSeries }?.let(::buildEpisodeSlots)?.firstOrNull()
     }
-    val firstSeasonNumber = remember(item?.key) {
+    val firstSeasonNumber = remember(itemKey) {
         item?.takeIf { it.isSeries }?.seasons
             ?.sortedBy { it.number }
             ?.firstOrNull { it.number > 0 }
             ?.number
     }
-    var activeSeason by remember(item?.key) {
+    var activeSeason by remember(itemKey) {
         mutableIntStateOf(
             season ?: firstEpisodeSlot?.season ?: firstSeasonNumber ?: 0
         )
     }
-    var activeEpisode by remember(item?.key) {
+    var activeEpisode by remember(itemKey) {
         mutableIntStateOf(episode ?: firstEpisodeSlot?.number ?: 0)
     }
-    var activeEpisodeTitle by remember(item?.key) {
+    var activeEpisodeTitle by remember(itemKey) {
         // Name the episode we actually start on, never a different slot's title.
         mutableStateOf(
             episodeTitle ?: item?.takeIf { it.isSeries }?.seasons
@@ -353,7 +353,7 @@ fun PlayerScreen(
         )
     }
 
-    val plan: PlaybackPlan? = remember(item?.key, activeSeason, activeEpisode, activeEpisodeTitle, directUrl) {
+    val plan: PlaybackPlan? = remember(itemKey, activeSeason, activeEpisode, activeEpisodeTitle, directUrl) {
         if (directUrl != null || item == null || repository == null) null
         else repository.playbackPlan(item, activeSeason, activeEpisode, activeEpisodeTitle)
     }
@@ -361,7 +361,7 @@ fun PlayerScreen(
     // instance, so read the current plan and title through these holders.
     val progressPlan = rememberUpdatedState(plan)
     val progressEpisodeTitle = rememberUpdatedState(activeEpisodeTitle)
-    val progressSaveThrottle = remember(item?.key) { ProgressSaveThrottle() }
+    val progressSaveThrottle = remember(itemKey) { ProgressSaveThrottle() }
     val isLive = channels.isNotEmpty()
     // Only searched VOD streams can be picked: a live tune and a direct URL
     // already carry their single source.
@@ -414,20 +414,20 @@ fun PlayerScreen(
             else -> plan?.options.orEmpty()
         }
     }
-    var addonOptions by remember(item?.key, activeSeason, activeEpisode, directUrl) {
+    var addonOptions by remember(itemKey, activeSeason, activeEpisode, directUrl) {
         mutableStateOf<List<PlaybackOption>>(emptyList())
     }
-    var searchSteps by remember(item?.key, activeSeason, activeEpisode, directUrl) {
+    var searchSteps by remember(itemKey, activeSeason, activeEpisode, directUrl) {
         mutableStateOf<List<StreamSearchStep>>(emptyList())
     }
-    var searchInProgress by remember(item?.key, activeSeason, activeEpisode, directUrl) {
+    var searchInProgress by remember(itemKey, activeSeason, activeEpisode, directUrl) {
         mutableStateOf(false)
     }
-    var searchCompleted by remember(item?.key, activeSeason, activeEpisode, directUrl) {
+    var searchCompleted by remember(itemKey, activeSeason, activeEpisode, directUrl) {
         mutableStateOf(false)
     }
     val addonsEnabled = settings.addons.any { it.enabled }
-    LaunchedEffect(item?.key, activeSeason, activeEpisode, directUrl, addonsEnabled) {
+    LaunchedEffect(itemKey, activeSeason, activeEpisode, directUrl, addonsEnabled) {
         val target = item
         val repo = repository
         if (directUrl != null || target == null || repo == null) {
@@ -489,13 +489,13 @@ fun PlayerScreen(
     var showPicker by remember { mutableStateOf(false) }
     // In manual mode the player holds no source until the search ends and the
     // viewer picks one, so nothing starts underneath the picker.
-    var awaitingPick by remember(item?.key, directUrl, activeSeason, activeEpisode) {
+    var awaitingPick by remember(itemKey, directUrl, activeSeason, activeEpisode) {
         mutableStateOf(manualSourcePick)
     }
     // Dismissing the picker releases the source it was holding back, so a
     // cancellation cannot just clear [awaitingPick]: it latches here and the
     // screen leaves instead of starting the best source.
-    var cancelled by remember(item?.key, directUrl, activeSeason, activeEpisode) {
+    var cancelled by remember(itemKey, directUrl, activeSeason, activeEpisode) {
         mutableStateOf(false)
     }
     // The activity close waits one frame after a dialog or picker is removed so
@@ -555,13 +555,13 @@ fun PlayerScreen(
     // Media3 reports position 0 once a fatal error drops the player to IDLE, so
     // the playhead is mirrored while it runs; failover, reloads and player
     // rebuilds resume from here instead of restarting the title.
-    var lastKnownPositionMs by remember(item?.key, directUrl, activeSeason, activeEpisode) {
+    var lastKnownPositionMs by remember(itemKey, directUrl, activeSeason, activeEpisode) {
         mutableLongStateOf(0L)
     }
     // Resume / start-over choice made in the app shell. It wins over the plan's
     // own resume point and is consumed once so reloads do not jump again.
-    var startOverrideMs by remember(item?.key, directUrl) { mutableStateOf(startPositionOverrideMs) }
-    var startOverrideApplied by remember(item?.key, directUrl) { mutableStateOf(false) }
+    var startOverrideMs by remember(itemKey, directUrl) { mutableStateOf(startPositionOverrideMs) }
+    var startOverrideApplied by remember(itemKey, directUrl) { mutableStateOf(false) }
 
     var brightness by remember { mutableFloatStateOf(1f) }
     var contrast by remember { mutableFloatStateOf(1f) }
@@ -600,11 +600,11 @@ fun PlayerScreen(
     var externalSubtitleName by remember { mutableStateOf<String?>(null) }
     var externalSubtitleMime by remember { mutableStateOf(MimeTypes.APPLICATION_SUBRIP) }
 
-    var addonSubtitles by remember(item?.key, activeSeason, activeEpisode) {
+    var addonSubtitles by remember(itemKey, activeSeason, activeEpisode) {
         mutableStateOf<List<AddonSubtitle>>(emptyList())
     }
 
-    LaunchedEffect(item?.key, activeSeason, activeEpisode) {
+    LaunchedEffect(itemKey, activeSeason, activeEpisode) {
         val target = item
         val repo = repository
         // The built-in subtitle addon serves a fresh install too, so this no
@@ -654,15 +654,15 @@ fun PlayerScreen(
     val qualityCapLabel = liveQualityChoices.firstOrNull { it.second == qualityCap }?.first
     val qualityLabel = if (liveQualityChoices.isNotEmpty()) qualityCapLabel ?: "AUTO" else currentQuality
     val qualityVisible = qualityChoices.size >= 2 || liveQualityChoices.isNotEmpty()
-    var onlineSubtitlesOn by remember(current?.url, item?.key) { mutableStateOf(false) }
+    var onlineSubtitlesOn by remember(current?.url, itemKey) { mutableStateOf(false) }
     // ON · auto is a standing request: a live tune (or a zap on the retained
     // engine) can publish its text groups after the viewer pressed it, and a
     // one-shot press would otherwise do nothing until they opened the panel
     // again. Armed requests are bound to the first suitable track.
-    var autoCaptionsArmed by remember(current?.url, item?.key) { mutableStateOf(false) }
+    var autoCaptionsArmed by remember(current?.url, itemKey) { mutableStateOf(false) }
     // Which addon track the reload should mark as default; null means the
     // first English entry of the fetched list.
-    var preferredAddonSubtitle by remember(current?.url, item?.key) { mutableStateOf<String?>(null) }
+    var preferredAddonSubtitle by remember(current?.url, itemKey) { mutableStateOf<String?>(null) }
 
     val title = when {
         isLive -> channels.getOrNull(liveIndex)?.name ?: fallbackTitle
@@ -673,6 +673,7 @@ fun PlayerScreen(
     var failoverNote by remember { mutableStateOf<String?>(null) }
 
     val playbackUrl = current?.url
+    val itemKey = itemKey
     val fileName = remember(playbackUrl, title) { mediaFileName(playbackUrl, title) }
 
     val episodeSlots = remember(item) { item?.let(::buildEpisodeSlots).orEmpty() }
@@ -689,7 +690,7 @@ fun PlayerScreen(
     // Cancelling the credits-time offer silences it for this episode. The
     // end-of-file offer still appears then: at that point it is the only way
     // forward without a dead frame.
-    var nextUpCancelled by remember(item?.key, activeSeason, activeEpisode) {
+    var nextUpCancelled by remember(itemKey, activeSeason, activeEpisode) {
         mutableStateOf(false)
     }
 
@@ -697,13 +698,13 @@ fun PlayerScreen(
     // included, through its TMDB id); the lookup is cached, so a rewatch or the
     // prefetched successor resolves without another request.
     val introDb = app?.container?.introDb
-    var skipSegments by remember(item?.key, activeSeason, activeEpisode) {
+    var skipSegments by remember(itemKey, activeSeason, activeEpisode) {
         mutableStateOf<SkipSegments?>(null)
     }
-    var segmentsResolved by remember(item?.key, activeSeason, activeEpisode) {
+    var segmentsResolved by remember(itemKey, activeSeason, activeEpisode) {
         mutableStateOf(false)
     }
-    LaunchedEffect(item?.key, activeSeason, activeEpisode, isLive, introDb) {
+    LaunchedEffect(itemKey, activeSeason, activeEpisode, isLive, introDb) {
         val target = item
         val lookup = introDb
         if (isLive || target == null || !target.isSeries || lookup == null ||
@@ -728,11 +729,11 @@ fun PlayerScreen(
     // Explicit audio/caption picks outlive a player rebuild (buffer settings,
     // decoder cycle, native fallback) but not a change of source, whose track
     // list is unrelated.
-    var audioPick by remember(playbackUrl, item?.key) { mutableStateOf<SavedTrackPick?>(null) }
-    var textPick by remember(playbackUrl, item?.key) { mutableStateOf<SavedTrackPick?>(null) }
+    var audioPick by remember(playbackUrl, itemKey) { mutableStateOf<SavedTrackPick?>(null) }
+    var textPick by remember(playbackUrl, itemKey) { mutableStateOf<SavedTrackPick?>(null) }
     // Subtitle timing sync: positive values show subtitles later. The holder is
     // read when Media3 parses cues and survives player rebuilds.
-    var subtitleSyncMs by remember(playbackUrl, item?.key) { mutableLongStateOf(0L) }
+    var subtitleSyncMs by remember(playbackUrl, itemKey) { mutableLongStateOf(0L) }
     val subtitleTiming = remember { SubtitleTiming() }
     LaunchedEffect(subtitleSyncMs) {
         subtitleTiming.offsetMs = subtitleSyncMs
@@ -2312,8 +2313,14 @@ fun PlayerScreen(
             target.setMediaItem(builder.build())
             // Re-assert the text choice before prepare: native engines read it
             // during startEngine, and Media3 keeps it for the new item.
-            val textOverride = textPick?.let { pick ->
-                if (dropSubtitles) null else tracks?.let { savedTrackOverride(it, C.TRACK_TYPE_TEXT, pick) }
+            val textOverride = if (dropSubtitles) null else {
+                val pick = textPick
+                val savedTracks = tracks
+                if (pick != null && savedTracks != null) {
+                    savedTrackOverride(savedTracks, C.TRACK_TYPE_TEXT, pick)
+                } else {
+                    null
+                }
             }
             val textParams = target.trackSelectionParameters.buildUpon()
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -2819,7 +2826,7 @@ fun PlayerScreen(
     val skipOffer = remember(skipSegments, positionMs, durationMs, isLive) {
         if (isLive) null else skipSegments?.offerAt(positionMs, durationMs)
     }
-    val fallbackIntroEndMs = remember(item?.key, segmentsResolved, durationMs, isLive) {
+    val fallbackIntroEndMs = remember(itemKey, segmentsResolved, durationMs, isLive) {
         when {
             isLive || item == null || !segmentsResolved || durationMs <= 0 -> 0L
             durationMs >= 12 * 60_000L -> 90_000L

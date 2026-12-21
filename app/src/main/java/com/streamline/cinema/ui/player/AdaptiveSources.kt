@@ -42,22 +42,6 @@ import kotlin.random.Random
 // playlist is declared stuck (Media3's own default is 3.5).
 private const val PLAYLIST_STUCK_TARGET_DURATIONS = 10.0
 
-/** How side-loaded subtitle configurations are attached to adaptive sources. */
-internal enum class SubtitleSourceMode {
-    /** Parse with a ProgressiveMediaSource + SubtitleExtractor (Media3 default). */
-    PROGRESSIVE_EXTRACTION,
-
-    /** Legacy SingleSampleMediaSource path when extraction is disabled. */
-    SINGLE_SAMPLE
-}
-
-internal fun subtitleSourceMode(parseSubtitlesDuringExtraction: Boolean): SubtitleSourceMode =
-    if (parseSubtitlesDuringExtraction) {
-        SubtitleSourceMode.PROGRESSIVE_EXTRACTION
-    } else {
-        SubtitleSourceMode.SINGLE_SAMPLE
-    }
-
 /**
  * Picks the explicit Media3 source for each URL instead of relying on the
  * DefaultMediaSourceFactory heuristic: HLS and DASH get their own factories and
@@ -167,16 +151,15 @@ internal class AdaptiveMediaSourceFactory(
         if (configs.isEmpty()) return source
         val sources = ArrayList<MediaSource>(configs.size + 1)
         sources.add(source)
-        when (subtitleSourceMode(parseSubtitlesDuringExtraction)) {
-            SubtitleSourceMode.PROGRESSIVE_EXTRACTION -> configs.forEach { config ->
+        if (parseSubtitlesDuringExtraction) {
+            configs.forEach { config ->
                 sources.add(progressiveSubtitleSource(config))
             }
-            SubtitleSourceMode.SINGLE_SAMPLE -> {
-                val factory = SingleSampleMediaSource.Factory(subtitleDataSource)
-                    .setLoadErrorHandlingPolicy(loadErrorPolicy)
-                configs.forEach { config ->
-                    sources.add(factory.createMediaSource(config, C.TIME_UNSET))
-                }
+        } else {
+            val factory = SingleSampleMediaSource.Factory(subtitleDataSource)
+                .setLoadErrorHandlingPolicy(loadErrorPolicy)
+            configs.forEach { config ->
+                sources.add(factory.createMediaSource(config, C.TIME_UNSET))
             }
         }
         // Keep Media3's exact merge behavior: no period-offset or duration

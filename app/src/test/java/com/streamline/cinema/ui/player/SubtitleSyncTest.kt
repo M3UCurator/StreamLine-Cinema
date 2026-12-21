@@ -16,18 +16,6 @@ import org.junit.Test
 class SubtitleSyncTest {
 
     @Test
-    fun extractionModeSelectsProgressiveSubtitlesAndLegacyOnlyWhenDisabled() {
-        assertEquals(
-            SubtitleSourceMode.PROGRESSIVE_EXTRACTION,
-            subtitleSourceMode(parseSubtitlesDuringExtraction = true)
-        )
-        assertEquals(
-            SubtitleSourceMode.SINGLE_SAMPLE,
-            subtitleSourceMode(parseSubtitlesDuringExtraction = false)
-        )
-    }
-
-    @Test
     fun syncOffsetIsClampedAndFormattedWithSign() {
         assertEquals(SUBTITLE_SYNC_LIMIT_MS, clampSubtitleSync(999_000L))
         assertEquals(-SUBTITLE_SYNC_LIMIT_MS, clampSubtitleSync(-999_000L))

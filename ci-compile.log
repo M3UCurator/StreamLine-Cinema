@@ -10,30 +10,13 @@ Daemon will be stopped at the end of the build
 > Task :app:generateDebugRFile FROM-CACHE
 
 > Task :app:compileDebugKotlin FAILED
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:328:37 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:331:38 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:337:34 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:342:35 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:345:40 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:356:40 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:364:41 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:417:34 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:420:33 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:423:38 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:426:37 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:430:20 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:492:34 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:498:31 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:558:41 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:563:37 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:564:42 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:603:36 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:607:20 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:657:53 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:662:53 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:665:58 Unresolved reference 'itemKey'.
-e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:676:19 Unresolved reference 'itemKey'.
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797851151751.json
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:324:9 Conflicting declarations:
+local val itemKey: String?
+local val itemKey: String?
+e: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/app/src/main/java/com/streamline/cinema/ui/player/PlayerScreen.kt:325:9 Conflicting declarations:
+local val itemKey: String?
+local val itemKey: String?
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1797851716851.json
 
 [Incubating] Problems report is available at: file:///home/runner/work/StreamLine-Cinema/StreamLine-Cinema/build/reports/problems/problems-report.html
 
@@ -56,5 +39,5 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/9.6.0/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 42s
+BUILD FAILED in 29s
 7 actionable tasks: 3 executed, 4 from cache

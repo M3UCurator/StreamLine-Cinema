@@ -44,7 +44,14 @@ internal class MpvEnginePlayer(
     }
     private var stopping = false
     private var loaded = false
-    private val pendingSubtitles = mutableListOf<String>()
+    private val pendingSubtitles = mutableListOf<PendingSubtitle>()
+
+    private data class PendingSubtitle(
+        val url: String,
+        val title: String?,
+        val language: String?,
+        val selected: Boolean
+    )
 
     private val observer = object : MPVLib.EventObserver {
         override fun event(ev: Int) {
@@ -57,6 +64,9 @@ internal class MpvEnginePlayer(
                 MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
                     loaded = true
                     engineReady()
+                    // Set the delay again after loadfile so a new file always
+                    // starts with this session's subtitle sync.
+                    setEngineSubtitleDelay(subtitleDelayMs)
                     attachPendingSubtitles()
                     refreshTracks()
                     updateVideoSize()
@@ -193,10 +203,20 @@ internal class MpvEnginePlayer(
 
     private fun attachPendingSubtitles() {
         if (pendingSubtitles.isEmpty()) return
-        pendingSubtitles.forEachIndexed { index, url ->
-            runCatching {
-                mpv.command(arrayOf("sub-add", url, if (index == 0) "select" else "auto"))
+        pendingSubtitles.forEach { subtitle ->
+            val args = mutableListOf(
+                "sub-add",
+                subtitle.url,
+                if (subtitle.selected) "select" else "auto"
+            )
+            // mpv accepts a title (and then a language) after the flags. Omit
+            // both when the configuration carries no label so positional
+            // arguments never shift.
+            subtitle.title?.takeIf { it.isNotBlank() }?.let { title ->
+                args += title
+                subtitle.language?.takeIf { it.isNotBlank() }?.let { args += it }
             }
+            runCatching { mpv.command(args.toTypedArray()) }
         }
         pendingSubtitles.clear()
     }
@@ -247,8 +267,19 @@ internal class MpvEnginePlayer(
         stopping = false
         loaded = false
         pendingSubtitles.clear()
-        item.localConfiguration?.subtitleConfigurations?.forEach { subtitle ->
-            pendingSubtitles += subtitle.uri.toString()
+        val configs = item.localConfiguration?.subtitleConfigurations.orEmpty()
+        val defaultIndex = configs.indexOfFirst {
+            (it.selectionFlags and C.SELECTION_FLAG_DEFAULT) != 0
+        }
+        val selectIndex = if (defaultIndex >= 0) defaultIndex else 0
+        val maySelect = !subtitlesDisabled()
+        configs.forEachIndexed { index, subtitle ->
+            pendingSubtitles += PendingSubtitle(
+                url = subtitle.uri.toString(),
+                title = subtitle.label,
+                language = subtitle.language,
+                selected = maySelect && index == selectIndex
+            )
         }
         mpv.command(arrayOf("loadfile", url, "replace"))
         mpv.setPropertyBoolean("pause", !play)
@@ -268,6 +299,10 @@ internal class MpvEnginePlayer(
 
     override fun setEngineVolume(volume: Float) {
         runCatching { mpv.setPropertyDouble("volume", (volume * 100f).toDouble()) }
+    }
+
+    override fun setEngineSubtitleDelay(offsetMs: Long) {
+        runCatching { mpv.setPropertyDouble("sub-delay", offsetMs / 1000.0) }
     }
 
     override fun stopEngine() {

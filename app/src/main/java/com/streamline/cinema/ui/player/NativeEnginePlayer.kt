@@ -115,6 +115,8 @@ internal abstract class NativeEnginePlayer(
     private var playerError: PlaybackException? = null
     private var tracks: Tracks = Tracks.EMPTY
     private var trackParameters = TrackSelectionParameters.DEFAULT
+    protected var subtitleDelayMs: Long = 0L
+        private set
 
     init {
         mainHandler.postDelayed(poller, ENGINE_POLL_MS)
@@ -147,6 +149,22 @@ internal abstract class NativeEnginePlayer(
     protected abstract fun onSurfaceLost()
 
     protected abstract fun applyTrackSelection(parameters: TrackSelectionParameters)
+
+    /** Applies a live subtitle delay change in the engine; positive = later. */
+    protected open fun setEngineSubtitleDelay(offsetMs: Long) = Unit
+
+    /**
+     * Keeps the subtitle offset in the facade so a source reload or engine
+     * rebuild starts with the same sync. Native engines that can change the
+     * delay while playing override [setEngineSubtitleDelay].
+     */
+    fun applySubtitleDelay(offsetMs: Long) {
+        subtitleDelayMs = offsetMs
+        if (prepared) runCatching { setEngineSubtitleDelay(offsetMs) }
+    }
+
+    protected fun subtitlesDisabled(): Boolean =
+        trackParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
 
     // --- engines report state here -----------------------------------------
 
@@ -339,6 +357,8 @@ internal abstract class NativeEnginePlayer(
         buffering = false
         playerError = null
         tracks = Tracks.EMPTY
+        // A new media item starts clean; the engine re-applies subtitleDelayMs
+        // from startEngine when it loads the replacement.
         invalidateState()
         return Futures.immediateVoidFuture()
     }

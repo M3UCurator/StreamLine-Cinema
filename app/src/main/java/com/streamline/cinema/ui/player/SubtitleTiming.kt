@@ -35,6 +35,31 @@ internal fun formatSubtitleSync(offsetMs: Long): String =
         String.format(Locale.US, "%+.1f s", offsetMs / 1000.0)
     }
 
+/** Result of applying one subtitle sync step or reset. */
+internal data class SubtitleSyncResult(
+    val offsetMs: Long,
+    val reload: Boolean,
+    val seekMs: Long?
+)
+
+/** Plans a subtitle sync change without keeping a local function in PlayerScreen. */
+internal fun planSubtitleSync(
+    currentMs: Long,
+    requestedMs: Long,
+    hasPlayer: Boolean,
+    isNative: Boolean,
+    isLive: Boolean,
+    positionMs: Long
+): SubtitleSyncResult {
+    val next = clampSubtitleSync(requestedMs)
+    if (next == currentMs) return SubtitleSyncResult(currentMs, false, null)
+    return SubtitleSyncResult(
+        offsetMs = next,
+        reload = hasPlayer && !isNative,
+        seekMs = if (isLive || !hasPlayer) null else positionMs.takeIf { it > 1_000 }
+    )
+}
+
 /** A positive offset moves cues later; a negative offset moves them earlier. */
 internal fun shiftCuesWithTiming(cues: CuesWithTiming, offsetMs: Long): CuesWithTiming {
     if (offsetMs == 0L || cues.startTimeUs == C.TIME_UNSET) return cues

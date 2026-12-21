@@ -2312,15 +2312,13 @@ fun PlayerScreen(
             target.setMediaItem(builder.build())
             // Re-assert the text choice before prepare: native engines read it
             // during startEngine, and Media3 keeps it for the new item.
+            val textOverride = textPick?.let { pick ->
+                if (dropSubtitles) null else tracks?.let { savedTrackOverride(it, C.TRACK_TYPE_TEXT, pick) }
+            }
             val textParams = target.trackSelectionParameters.buildUpon()
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, dropSubtitles)
-            if (!dropSubtitles) {
-                textPick?.let { pick ->
-                    tracks?.let { savedTrackOverride(it, C.TRACK_TYPE_TEXT, pick) }
-                        ?.let { textParams.setOverrideForType(it) }
-                }
-            }
+            if (textOverride != null) textParams.setOverrideForType(textOverride)
             target.trackSelectionParameters = textParams.build()
             target.prepare()
             healthResetToken++
@@ -3038,22 +3036,6 @@ fun PlayerScreen(
         }
         target.trackSelectionParameters = builder.build()
         panel = null
-        interaction++
-    }
-
-    fun setSubtitleSync(offsetMs: Long) {
-        val next = clampSubtitleSync(offsetMs)
-        if (next == subtitleSyncMs) return
-        subtitleSyncMs = next
-        subtitleTiming.offsetMs = next
-        val target = playerOrNull
-        if (target != null && target !is NativeEnginePlayer) {
-            // Media3 bakes cue timing when it parses subtitle tracks. Reload
-            // the current item at the same playhead so the new offset reaches
-            // already-parsed embedded and side-loaded cues.
-            pendingSeekMs = if (isLive) null else resumePosition().takeIf { it > 1_000 }
-            reloadToken++
-        }
         interaction++
     }
 
@@ -4227,17 +4209,67 @@ fun PlayerScreen(
                         label = "Offset",
                         value = formatSubtitleSync(subtitleSyncMs),
                         onDecrease = {
-                            setSubtitleSync(subtitleSyncMs - SUBTITLE_SYNC_STEP_MS)
+                            val result = planSubtitleSync(
+                                currentMs = subtitleSyncMs,
+                                requestedMs = subtitleSyncMs - SUBTITLE_SYNC_STEP_MS,
+                                hasPlayer = playerOrNull != null,
+                                isNative = playerOrNull is NativeEnginePlayer,
+                                isLive = isLive,
+                                positionMs = if (isLive || playerOrNull == null) 0L else resumePosition()
+                            )
+                            if (result.offsetMs != subtitleSyncMs) {
+                                subtitleSyncMs = result.offsetMs
+                                subtitleTiming.offsetMs = result.offsetMs
+                                if (result.reload) {
+                                    pendingSeekMs = result.seekMs
+                                    reloadToken++
+                                }
+                                interaction++
+                            }
                         },
                         onIncrease = {
-                            setSubtitleSync(subtitleSyncMs + SUBTITLE_SYNC_STEP_MS)
+                            val result = planSubtitleSync(
+                                currentMs = subtitleSyncMs,
+                                requestedMs = subtitleSyncMs + SUBTITLE_SYNC_STEP_MS,
+                                hasPlayer = playerOrNull != null,
+                                isNative = playerOrNull is NativeEnginePlayer,
+                                isLive = isLive,
+                                positionMs = if (isLive || playerOrNull == null) 0L else resumePosition()
+                            )
+                            if (result.offsetMs != subtitleSyncMs) {
+                                subtitleSyncMs = result.offsetMs
+                                subtitleTiming.offsetMs = result.offsetMs
+                                if (result.reload) {
+                                    pendingSeekMs = result.seekMs
+                                    reloadToken++
+                                }
+                                interaction++
+                            }
                         }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Chip(
                             label = "Reset sync",
                             selected = subtitleSyncMs == 0L,
-                            onClick = { setSubtitleSync(0L) }
+                            onClick = {
+                                val result = planSubtitleSync(
+                                    currentMs = subtitleSyncMs,
+                                    requestedMs = 0L,
+                                    hasPlayer = playerOrNull != null,
+                                    isNative = playerOrNull is NativeEnginePlayer,
+                                    isLive = isLive,
+                                    positionMs = if (isLive || playerOrNull == null) 0L else resumePosition()
+                                )
+                                if (result.offsetMs != subtitleSyncMs) {
+                                    subtitleSyncMs = result.offsetMs
+                                    subtitleTiming.offsetMs = result.offsetMs
+                                    if (result.reload) {
+                                        pendingSeekMs = result.seekMs
+                                        reloadToken++
+                                    }
+                                    interaction++
+                                }
+                            }
                         )
                     }
                     Text(

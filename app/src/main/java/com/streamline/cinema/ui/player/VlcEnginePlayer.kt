@@ -174,11 +174,6 @@ internal class VlcEnginePlayer(
 
     private fun onMediaEvent(event: MediaPlayer.Event) {
         when (event.type) {
-            MediaPlayer.Event.Playing -> {
-                engineReady()
-                refreshTracks()
-                updateVideoSize()
-            }
             MediaPlayer.Event.Buffering -> engineBuffering(event.buffering < 100f)
             MediaPlayer.Event.Paused -> engineReady()
             MediaPlayer.Event.EndReached -> engineEnded()
@@ -186,6 +181,14 @@ internal class VlcEnginePlayer(
             MediaPlayer.Event.EncounteredError ->
                 engineFailed("VLC could not play this stream.")
             MediaPlayer.Event.LengthChanged -> engineDuration(event.lengthChanged)
+            MediaPlayer.Event.Playing -> {
+                engineReady()
+                refreshTracks()
+                updateVideoSize()
+                // libVLC resets the SPU delay whenever the media changes; apply
+                // the session offset again once the new media is playing.
+                applyEngineSubtitleDelay()
+            }
             MediaPlayer.Event.Vout -> {
                 if (!videoOutSeen) {
                     videoOutSeen = true
@@ -220,24 +223,40 @@ internal class VlcEnginePlayer(
             groups += videoTrackGroup(video.width, video.height, fps)
         }
         player.audioTracks?.forEach { track ->
+            val metadata = trackMetadata(track.id, IMedia.Track.Type.Audio)
             groups += trackGroup(
                 id = "$AUDIO_ID_PREFIX${track.id}",
                 label = track.name,
-                language = null,
+                language = metadata,
                 mimeType = "audio/mpeg",
                 selected = track.id == audioCurrent
             )
         }
         player.spuTracks?.forEach { track ->
+            val metadata = trackMetadata(track.id, IMedia.Track.Type.Text)
             groups += trackGroup(
                 id = "$TEXT_ID_PREFIX${track.id}",
                 label = track.name,
-                language = null,
+                language = metadata,
                 mimeType = "text/vtt",
                 selected = track.id == textCurrent
             )
         }
         engineTracks(Tracks(groups))
+    }
+
+    /** libVLC's player track list has no language field; the parsed media does. */
+    private fun trackMetadata(trackId: Int, type: Int): String? {
+        val current = media ?: return null
+        return runCatching {
+            for (index in 0 until current.trackCount) {
+                val track = current.getTrack(index) ?: continue
+                if (track.id == trackId && track.type == type) {
+                    return@runCatching track.language?.takeIf { it.isNotBlank() }
+                }
+            }
+            null
+        }.getOrNull()
     }
 
     override fun startEngine(item: MediaItem, play: Boolean) {
@@ -260,18 +279,30 @@ internal class VlcEnginePlayer(
                 .firstOrNull { it.key.equals("Origin", true) }
                 ?.value
                 ?.let { addOption(":http-origin=$it") }
-            item.localConfiguration?.subtitleConfigurations?.forEachIndexed { index, subtitle ->
-                runCatching {
-                    addSlave(
-                        IMedia.Slave(IMedia.Slave.Type.Subtitle, 4 + index, subtitle.uri.toString())
-                    )
-                }
-            }
             if (!play) addOption(":start-paused")
         }
         media?.release()
         media = next
         player.setMedia(next)
+        // Add side-loaded subtitles on the player so the default-flagged track
+        // (chosen online or SAF subtitle) starts selected. Adding them to Media
+        // cannot carry the select flag and would auto-select the first slave.
+        val configs = item.localConfiguration?.subtitleConfigurations.orEmpty()
+        val defaultIndex = configs.indexOfFirst {
+            (it.selectionFlags and C.SELECTION_FLAG_DEFAULT) != 0
+        }
+        val selectIndex = if (defaultIndex >= 0) defaultIndex else 0
+        val maySelect = !subtitlesDisabled()
+        configs.forEachIndexed { index, subtitle ->
+            runCatching {
+                player.addSlave(
+                    IMedia.Slave.Type.Subtitle,
+                    subtitle.uri,
+                    maySelect && index == selectIndex
+                )
+            }
+        }
+        applyEngineSubtitleDelay()
         videoOutSeen = false
         startedAtMs = SystemClock.elapsedRealtime()
         if (surfaceReady) {
@@ -280,6 +311,10 @@ internal class VlcEnginePlayer(
             startPending = true
             mainHandler.postDelayed(::flushStart, SURFACE_WAIT_MS)
         }
+    }
+
+    private fun applyEngineSubtitleDelay() {
+        runCatching { player.setSpuDelay(subtitleDelayMs * 1000L) }
     }
 
     private fun flushStart() {
@@ -320,6 +355,10 @@ internal class VlcEnginePlayer(
 
     override fun setEngineVolume(volume: Float) {
         player.setVolume((volume * 100f).roundToInt().coerceIn(0, 100))
+    }
+
+    override fun setEngineSubtitleDelay(offsetMs: Long) {
+        applyEngineSubtitleDelay()
     }
 
     override fun stopEngine() {

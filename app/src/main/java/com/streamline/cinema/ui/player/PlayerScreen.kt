@@ -734,7 +734,7 @@ fun PlayerScreen(
     // read when Media3 parses cues and survives player rebuilds.
     var subtitleSyncMs by remember(playbackUrl, item?.key) { mutableLongStateOf(0L) }
     val subtitleTiming = remember { SubtitleTiming() }
-    LaunchedEffect(playbackUrl, item?.key) {
+    LaunchedEffect(subtitleSyncMs) {
         subtitleTiming.offsetMs = subtitleSyncMs
     }
 

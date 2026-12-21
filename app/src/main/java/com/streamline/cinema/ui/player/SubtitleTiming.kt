@@ -74,12 +74,7 @@ internal fun shiftCuesWithTiming(cues: CuesWithTiming, offsetMs: Long): CuesWith
 internal class OffsetSubtitleParserFactory(
     private val delegate: SubtitleParser.Factory,
     private val timing: SubtitleTiming
-) : SubtitleParser.Factory {
-
-    override fun supportsFormat(format: Format): Boolean = delegate.supportsFormat(format)
-
-    override fun getCueReplacementBehavior(format: Format): Int =
-        delegate.getCueReplacementBehavior(format)
+) : SubtitleParser.Factory by delegate {
 
     override fun create(format: Format): SubtitleParser =
         OffsetSubtitleParser(delegate.create(format), timing)
@@ -88,11 +83,7 @@ internal class OffsetSubtitleParserFactory(
 internal class OffsetSubtitleParser(
     private val delegate: SubtitleParser,
     private val timing: SubtitleTiming
-) : SubtitleParser {
-
-    override fun getCueReplacementBehavior(): Int = delegate.getCueReplacementBehavior()
-
-    override fun reset() = delegate.reset()
+) : SubtitleParser by delegate {
 
     override fun parse(
         data: ByteArray,

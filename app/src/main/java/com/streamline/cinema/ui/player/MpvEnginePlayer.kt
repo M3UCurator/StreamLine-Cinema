@@ -282,7 +282,6 @@ internal class MpvEnginePlayer(
             )
         }
         mpv.command(arrayOf("loadfile", url, "replace"))
-        runCatching { mpv.setPropertyDouble("sub-delay", subtitleDelayMs / 1000.0) }
         mpv.setPropertyBoolean("pause", !play)
     }
 

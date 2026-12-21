@@ -4211,72 +4211,37 @@ fun PlayerScreen(
                             fontSize = 12.sp
                         )
                     }
+                    val applySubtitleSync: (Long) -> Unit = { requested ->
+                        val result = planSubtitleSync(
+                            currentMs = subtitleSyncMs,
+                            requestedMs = requested,
+                            hasPlayer = playerOrNull != null,
+                            isNative = playerOrNull is NativeEnginePlayer,
+                            isLive = isLive,
+                            positionMs = if (isLive || playerOrNull == null) 0L else resumePosition()
+                        )
+                        if (result.offsetMs != subtitleSyncMs) {
+                            subtitleSyncMs = result.offsetMs
+                            subtitleTiming.offsetMs = result.offsetMs
+                            if (result.reload) {
+                                pendingSeekMs = result.seekMs
+                                reloadToken++
+                            }
+                            interaction++
+                        }
+                    }
                     SectionRow("Subtitle sync")
                     StepperRow(
                         label = "Offset",
                         value = formatSubtitleSync(subtitleSyncMs),
-                        onDecrease = {
-                            val result = planSubtitleSync(
-                                currentMs = subtitleSyncMs,
-                                requestedMs = subtitleSyncMs - SUBTITLE_SYNC_STEP_MS,
-                                hasPlayer = playerOrNull != null,
-                                isNative = playerOrNull is NativeEnginePlayer,
-                                isLive = isLive,
-                                positionMs = if (isLive || playerOrNull == null) 0L else resumePosition()
-                            )
-                            if (result.offsetMs != subtitleSyncMs) {
-                                subtitleSyncMs = result.offsetMs
-                                subtitleTiming.offsetMs = result.offsetMs
-                                if (result.reload) {
-                                    pendingSeekMs = result.seekMs
-                                    reloadToken++
-                                }
-                                interaction++
-                            }
-                        },
-                        onIncrease = {
-                            val result = planSubtitleSync(
-                                currentMs = subtitleSyncMs,
-                                requestedMs = subtitleSyncMs + SUBTITLE_SYNC_STEP_MS,
-                                hasPlayer = playerOrNull != null,
-                                isNative = playerOrNull is NativeEnginePlayer,
-                                isLive = isLive,
-                                positionMs = if (isLive || playerOrNull == null) 0L else resumePosition()
-                            )
-                            if (result.offsetMs != subtitleSyncMs) {
-                                subtitleSyncMs = result.offsetMs
-                                subtitleTiming.offsetMs = result.offsetMs
-                                if (result.reload) {
-                                    pendingSeekMs = result.seekMs
-                                    reloadToken++
-                                }
-                                interaction++
-                            }
-                        }
+                        onDecrease = { applySubtitleSync(subtitleSyncMs - SUBTITLE_SYNC_STEP_MS) },
+                        onIncrease = { applySubtitleSync(subtitleSyncMs + SUBTITLE_SYNC_STEP_MS) }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Chip(
                             label = "Reset sync",
                             selected = subtitleSyncMs == 0L,
-                            onClick = {
-                                val result = planSubtitleSync(
-                                    currentMs = subtitleSyncMs,
-                                    requestedMs = 0L,
-                                    hasPlayer = playerOrNull != null,
-                                    isNative = playerOrNull is NativeEnginePlayer,
-                                    isLive = isLive,
-                                    positionMs = if (isLive || playerOrNull == null) 0L else resumePosition()
-                                )
-                                if (result.offsetMs != subtitleSyncMs) {
-                                    subtitleSyncMs = result.offsetMs
-                                    subtitleTiming.offsetMs = result.offsetMs
-                                    if (result.reload) {
-                                        pendingSeekMs = result.seekMs
-                                        reloadToken++
-                                    }
-                                    interaction++
-                                }
-                            }
+                            onClick = { applySubtitleSync(0L) }
                         )
                     }
                     Text(

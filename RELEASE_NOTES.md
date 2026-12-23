@@ -1,3 +1,25 @@
+# StreamLine Cinema v12.144
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.
+
+## New in 12.144 — subtitle reliability and cleaner player controls
+
+Follow-up to 12.141 focused on subtitle handling and the player controls around it.
+
+- **Subtitles auto-select by language.** The first play picks a track from the profile subtitle language, the audio language and the device language. The profile default is **Device language**. **Match audio**, explicit languages and **Off** work as expected.
+- **Subtitles restore after Off then On.** The Off/On toggle, the Tools subtitle chip and track changes keep native engine track selection in sync, so captions come back on the right track. Checked in VLC and MPV logs on an emulator: Off disables the text track and On restores the English track.
+- **Side-loaded subtitles decode cleanly.** The player detects common subtitle encodings and converts them to UTF-8. Embedded CEA-608/708 captions are marked **CC**, and audio-description tracks are marked **SDH**.
+- **Subtitle sync is remembered.** The ±0.5 s sync control (range ±60 s) saves the offset per title, episode or file URL and restores it on the next play. VLC and MPV apply the offset live.
+- **Player controls are grouped in one Tools panel.** The panel starts with the **Drop subtitles** toggle, **Lock touch / controls** and **Gestures** chips, then picture and sound controls. Off/On subtitle chips mirror the selected source, and the dock reads **Subtitles · Off** or **Subtitles · On**.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.144.apk` (armeabi-v7a, for TV boxes) and `Cinema<ddMMyy>v12.144-allabis.apk` (all ABIs). Both use the same Android debug certificate as earlier releases. Sizes and SHA-256 digests are recorded in the attached `.release-manifest.json`.
+
+Install the 32-bit build on Android TV boxes. Install the all-ABI build on emulators and 64-bit devices. To update, install the newer APK over the existing app, or use **Settings → About → DOWNLOAD & INSTALL**.
+
+---
+
 # StreamLine Cinema v12.141
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.

@@ -27,7 +27,7 @@ Requirements: JDK 17+ (Android Studio JBR works), Android SDK with platform 37, 
 ./gradlew assembleRelease -PallAbis=true
 ```
 
-`assembleRelease` also copies its output to the workspace root as `Cinema<ddMMyy>v<iteration>[-allabis].apk`, where `ddMMyy` is the build date and `<iteration>` defaults to `12.116` in `app/build.gradle.kts` (bump it per release with `-PcinemaIteration=<next>`). The iteration also sets `versionName` and derives `versionCode` (`major * 10000 + minor`, so 12.83 → 120083), which is what the in-app updater compares against GitHub release tags.
+`assembleRelease` also copies its output to the workspace root as `Cinema<ddMMyy>v<iteration>[-allabis].apk`, where `ddMMyy` is the build date and `<iteration>` defaults to `12.144` in `app/build.gradle.kts` (bump it per release with `-PcinemaIteration=<next>`). The iteration also sets `versionName` and derives `versionCode` (`major * 10000 + minor`, so 12.83 → 120083), which is what the in-app updater compares against GitHub release tags.
 
 Output:
 
@@ -37,7 +37,7 @@ app/build/outputs/apk/release/app-release.apk
 Cinema<ddMMyy>v<iteration>[-allabis].apk
 ```
 
-`assembleRelease` signs with `signing/debug.keystore` (alias `androiddebugkey`, password `android`) through the `release` `signingConfig`, so the result is a complete v1+v2 signed package instead of an unsigned one the installer rejects. That file is the original key that signed every published release, and it is safe to commit because a debug keystore's password is public; a key generated on another machine has a different certificate and Android refuses it over an existing app. The default release contains only `lib/armeabi-v7a`; `-PallAbis=true` drops that filter for emulator testing only, so the production APK stays 32-bit. The current pair is `Cinema191126v12.116.apk` (32-bit) and `Cinema191126v12.116-allabis.apk`.
+`assembleRelease` signs with `signing/debug.keystore` (alias `androiddebugkey`, password `android`) through the `release` `signingConfig`, so the result is a complete v1+v2 signed package instead of an unsigned one the installer rejects. That file is the original key that signed every published release, and it is safe to commit because a debug keystore's password is public; a key generated on another machine has a different certificate and Android refuses it over an existing app. The default release contains only `lib/armeabi-v7a`; `-PallAbis=true` drops that filter for emulator testing only, so the production APK stays 32-bit.
 
 The APK contains only `lib/armeabi-v7a` (plus pure-Java Compose/Media3 code), so it installs on 32-bit Android TV boxes:
 

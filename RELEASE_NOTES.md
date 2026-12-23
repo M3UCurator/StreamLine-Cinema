@@ -1,16 +1,16 @@
-# StreamLine Cinema v12.146
+# StreamLine Cinema v12.147
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.
 
-## New in 12.146 — clipboard paste in text fields
+## New in 12.147 — clipboard paste in text fields
 
-- **Paste from the clipboard into any text field.** Long-press a field to paste, or use `Ctrl+V` / `Ctrl+C` from a physical keyboard. Paste no longer adds a focus stop to every field.
+- **Paste button is visible.** Fields show a `PASTE` button when the clipboard has content, including text copied from other apps. Long-press and `Ctrl+V` also work.
 - **TMDB key paste works while masked.** Pasting into the masked API key field replaces the stored key and reveals it.
-- **No clipboard read on focus.** The clipboard is read only when paste runs, so Android 13 does not show a clipboard-access toast while moving between fields.
+- **No clipboard read on focus.** The clipboard description is checked on focus; full content is read only when paste runs, so Android 13 does not show a clipboard-access toast while moving between fields.
 
 ## Assets
 
-The release carries `Cinema231226v12.146.apk` (armeabi-v7a, for TV boxes) and `Cinema231226v12.146-allabis.apk` (all ABIs). Both use the same Android debug certificate as earlier releases. Sizes and SHA-256 digests are recorded in the attached `.release-manifest.json`.
+The release carries `Cinema231226v12.147.apk` (armeabi-v7a, for TV boxes) and `Cinema231226v12.147-allabis.apk` (all ABIs). Both use the same Android debug certificate as earlier releases. Sizes and SHA-256 digests are recorded in the attached `.release-manifest.json`.
 
 Install the 32-bit build on Android TV boxes. Install the all-ABI build on emulators and 64-bit devices. To update, install the newer APK over the existing app, or use **Settings → About → DOWNLOAD & INSTALL**.
 

@@ -71,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
@@ -249,6 +250,8 @@ fun TvTextField(
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
     val pasteValue: (String) -> Unit = onPaste ?: onValueChange
+    var hasClipboardText by remember { mutableStateOf(clipboardHasText(context)) }
+    LaunchedEffect(focused) { hasClipboardText = clipboardHasText(context) }
     val shape = RoundedCornerShape(CinemaDimens.CardRadius)
 
     LaunchedEffect(editing) {
@@ -389,7 +392,33 @@ fun TvTextField(
                     }
             )
         }
+        if (hasClipboardText) {
+            TvButton(
+                label = "PASTE",
+                compact = true,
+                style = TvButtonStyle.GHOST,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 8.dp),
+                onClick = {
+                    clipboardText(context)?.takeIf { it.isNotBlank() }?.let(pasteValue)
+                    hasClipboardText = clipboardHasText(context)
+                }
+            )
+        }
     }
+}
+
+fun clipboardHasText(context: Context): Boolean {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
+    val description = clipboard.primaryClipDescription
+    if (description != null) {
+        if (description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
+            description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)) {
+            return true
+        }
+    }
+    return clipboard.hasPrimaryClip()
 }
 
 fun clipboardText(context: Context): String? {

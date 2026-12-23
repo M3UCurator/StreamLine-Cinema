@@ -66,6 +66,7 @@ internal class AdaptiveMediaSourceFactory(
 
     init {
         applySubtitleParserFactory()
+        applyParseSubtitlesDuringExtraction()
     }
 
     override fun setDrmSessionManagerProvider(
@@ -120,11 +121,19 @@ internal class AdaptiveMediaSourceFactory(
         parseSubtitlesDuringExtraction: Boolean
     ): MediaSource.Factory {
         this.parseSubtitlesDuringExtraction = parseSubtitlesDuringExtraction
+        applyParseSubtitlesDuringExtraction()
+        return this
+    }
+
+    // The bare HLS/DASH/SmoothStreaming factories default this to false, which
+    // would leave embedded text tracks (including CEA-608/708) on the legacy
+    // renderer path and bypass the parser factory above.
+    @Suppress("DEPRECATION")
+    private fun applyParseSubtitlesDuringExtraction() {
         progressive.experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction)
         hls.experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction)
         dash.experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction)
         smoothStreaming.experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction)
-        return this
     }
 
     override fun getSupportedTypes(): IntArray = progressive.supportedTypes

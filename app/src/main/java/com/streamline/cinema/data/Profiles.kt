@@ -67,7 +67,8 @@ enum class AudioLanguage(val label: String, val code: String) {
 }
 
 enum class SubtitleLanguageOption(val label: String, val code: String) {
-    OFF("Off", ""),
+    DEVICE("Device language", "device"),
+    OFF("Off", "off"),
     MATCH_AUDIO("Match audio", "auto"),
     ENGLISH("English", "en"),
     SPANISH("Spanish", "es"),
@@ -83,7 +84,7 @@ enum class SubtitleLanguageOption(val label: String, val code: String) {
 
     companion object {
         fun from(code: String?): SubtitleLanguageOption =
-            entries.firstOrNull { it.code == code } ?: OFF
+            entries.firstOrNull { it.code == code } ?: DEVICE
     }
 }
 
@@ -96,7 +97,7 @@ data class CinemaProfile(
     val maturity: MaturityLevel = MaturityLevel.ADULT,
     val avatarIndex: Int = 0,
     val audioLanguage: String = "",
-    val subtitleLanguage: String = "",
+    val subtitleLanguage: String = SubtitleLanguageOption.DEVICE.code,
     val createdAt: Long = System.currentTimeMillis()
 ) {
     val isKids: Boolean get() = maturity == MaturityLevel.KIDS
@@ -123,7 +124,11 @@ data class CinemaProfile(
             avatarIndex = o.optInt("avatarIndex", o.optInt("colorIndex", 0))
                 .coerceIn(0, PROFILE_AVATAR_COUNT - 1),
             audioLanguage = o.optString("audioLanguage"),
-            subtitleLanguage = o.optString("subtitleLanguage"),
+            // Profiles saved before device-language auto-selection existed stored
+            // a blank value (the old default). Treat it as the new automatic
+            // default; an explicit "off" keeps captions off.
+            subtitleLanguage = o.optString("subtitleLanguage").trim()
+                .takeIf { it.isNotEmpty() } ?: SubtitleLanguageOption.DEVICE.code,
             createdAt = o.optLong("createdAt", System.currentTimeMillis())
         )
 

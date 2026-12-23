@@ -150,6 +150,11 @@ internal abstract class NativeEnginePlayer(
 
     protected abstract fun applyTrackSelection(parameters: TrackSelectionParameters)
 
+    /** Applies the current [trackParameters] to the engine; safe to call again. */
+    protected fun applyCurrentTrackSelection() {
+        runCatching { applyTrackSelection(trackParameters) }
+    }
+
     /** Applies a live subtitle delay change in the engine; positive = later. */
     protected open fun setEngineSubtitleDelay(offsetMs: Long) = Unit
 

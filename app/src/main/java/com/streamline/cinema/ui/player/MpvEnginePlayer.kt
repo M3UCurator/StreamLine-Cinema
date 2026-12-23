@@ -69,11 +69,16 @@ internal class MpvEnginePlayer(
                     setEngineSubtitleDelay(subtitleDelayMs)
                     attachPendingSubtitles()
                     refreshTracks()
+                    // Re-apply the facade's track selection (including a subtitle
+                    // track chosen after an Off -> On toggle) now that the track
+                    // list has been published.
+                    applyCurrentTrackSelection()
                     updateVideoSize()
                 }
                 MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
                     engineReady()
                     refreshTracks()
+                    applyCurrentTrackSelection()
                 }
                 MPVLib.MpvEvent.MPV_EVENT_VIDEO_RECONFIG -> updateVideoSize()
                 MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
@@ -345,10 +350,14 @@ internal class MpvEnginePlayer(
             runCatching { mpv.setPropertyInt("aid", id) }
         }
         val textId = nativeTrackId(parameters, C.TRACK_TYPE_TEXT, MPV_TEXT_ID_PREFIX)
+        val disabled = parameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        android.util.Log.d(
+            "StreamLine:engine",
+            "MPV applyTrackSelection sid=${textId ?: "none"} disabled=$disabled"
+        )
         when {
             textId != null -> runCatching { mpv.setPropertyInt("sid", textId) }
-            parameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) ->
-                runCatching { mpv.command(arrayOf("set", "sid", "no")) }
+            disabled -> runCatching { mpv.command(arrayOf("set", "sid", "no")) }
         }
     }
 

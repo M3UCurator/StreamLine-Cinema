@@ -206,7 +206,7 @@ private enum class AspectMode(
     CROP("Crop", AspectRatioFrameLayout.RESIZE_MODE_ZOOM)
 }
 
-private enum class OsdPanel { AUDIO, SUBTITLES, OVERFLOW, TOOLS, TOGGLES, QUALITY, TRANSPORT, INFO, STATS }
+private enum class OsdPanel { AUDIO, SUBTITLES, OVERFLOW, TOOLS, QUALITY, TRANSPORT, INFO, STATS }
 
 private enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK }
 
@@ -314,6 +314,7 @@ fun PlayerScreen(
     val app = context.applicationContext as? StreamLineApp
     val repository = app?.container?.repository
     val settingsStore = app?.container?.settingsStore
+    val subtitleOffsets = app?.container?.subtitleOffsets
     val settings by (settingsStore?.settings
         ?: error("StreamLine container unavailable")).collectAsState()
     val badgeCatalog by (app?.container?.badges?.catalog ?: emptyFlow())
@@ -578,11 +579,43 @@ fun PlayerScreen(
     // edits never re-create an effect, a player, or an audio session.
     val eqState = remember { EqState() }
     val gainState = remember { GainState() }
-    // Captions start off for every title: Media3 otherwise auto-selects the
-    // first embedded text track and burns it over the opening frame. The
-    // profile's subtitle language only biases which track a later caption
-    // switch picks (see preferredSubtitleLanguage).
+    // The player starts with the text track type disabled, then onTracksChanged
+    // auto-selects the track matching the profile or device language. A viewer
+    // choice (Off, a track, a file or addon subtitles) sets the explicit flag so
+    // auto-selection never turns captions back on behind their back.
     var dropSubtitles by remember { mutableStateOf(true) }
+    var subtitleChoiceExplicit by remember { mutableStateOf(false) }
+    val deviceSubtitleLanguages = remember {
+        val locales = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val list = android.os.LocaleList.getDefault()
+            List(list.size()) { list[it] }
+        } else {
+            listOf(Locale.getDefault())
+        }
+        deviceLanguageCodes(locales)
+    }
+    val preferredSubtitleLanguages = remember(
+        activeProfile.subtitleLanguage,
+        activeProfile.audioLanguage,
+        deviceSubtitleLanguages
+    ) {
+        subtitleLanguageCandidates(
+            activeProfile.subtitleLanguage,
+            activeProfile.audioLanguage,
+            deviceSubtitleLanguages
+        )
+    }
+    val subtitleOnLanguages = remember(
+        activeProfile.subtitleLanguage,
+        activeProfile.audioLanguage,
+        deviceSubtitleLanguages
+    ) {
+        subtitleOnLanguageCandidates(
+            activeProfile.subtitleLanguage,
+            activeProfile.audioLanguage,
+            deviceSubtitleLanguages
+        )
+    }
     var gesturesEnabled by remember { mutableStateOf(true) }
     var subtitleScale by remember { mutableFloatStateOf(settings.subtitleScale) }
     var subtitleBackground by remember { mutableIntStateOf(settings.subtitleBackdrop) }
@@ -662,7 +695,7 @@ fun PlayerScreen(
     // again. Armed requests are bound to the first suitable track.
     var autoCaptionsArmed by remember(current?.url, itemKey) { mutableStateOf(false) }
     // Which addon track the reload should mark as default; null means the
-    // first English entry of the fetched list.
+    // first preferred-language entry of the fetched list.
     var preferredAddonSubtitle by remember(current?.url, itemKey) { mutableStateOf<String?>(null) }
 
     val title = when {
@@ -732,9 +765,23 @@ fun PlayerScreen(
     var audioPick by remember(playbackUrl, itemKey) { mutableStateOf<SavedTrackPick?>(null) }
     var textPick by remember(playbackUrl, itemKey) { mutableStateOf<SavedTrackPick?>(null) }
     // Subtitle timing sync: positive values show subtitles later. The holder is
-    // read when Media3 parses cues and survives player rebuilds.
-    var subtitleSyncMs by remember(playbackUrl, itemKey) { mutableLongStateOf(0L) }
-    val subtitleTiming = remember { SubtitleTiming() }
+    // read when Media3 parses cues and survives player rebuilds. The offset is
+    // saved per title/file and restored when that media opens again.
+    val offsetKey = remember(itemKey, activeSeason, activeEpisode, playbackUrl, isLive) {
+        subtitleOffsetKey(
+            itemKey = itemKey,
+            season = activeSeason,
+            episode = activeEpisode,
+            playbackUrl = playbackUrl,
+            isLive = isLive
+        )
+    }
+    // Live offsets are session-only and reset on a channel change.
+    val syncStateKey = offsetKey ?: playbackUrl
+    var subtitleSyncMs by remember(syncStateKey) {
+        mutableLongStateOf(clampSubtitleSync(subtitleOffsets?.offset(offsetKey) ?: 0L))
+    }
+    val subtitleTiming = remember { SubtitleTiming().apply { offsetMs = subtitleSyncMs } }
     LaunchedEffect(subtitleSyncMs) {
         subtitleTiming.offsetMs = subtitleSyncMs
     }
@@ -938,7 +985,7 @@ fun PlayerScreen(
                 isLive = isLive,
                 drm = playbackDrm,
                 subtitlesDisabled = dropSubtitles,
-                subtitleLanguage = preferredSubtitleLanguage(activeProfile),
+                subtitleLanguage = preferredSubtitleLanguages.firstOrNull(),
                 subtitleTiming = subtitleTiming,
                 eqState = eqState,
                 gainState = gainState
@@ -950,6 +997,20 @@ fun PlayerScreen(
     val playerOrNull: Player? = builtPlayer?.player
     LaunchedEffect(playerOrNull, subtitleSyncMs) {
         if (playerOrNull is NativeEnginePlayer) playerOrNull.applySubtitleDelay(subtitleSyncMs)
+    }
+    // Single source of truth for the text-track enabled flag: dropSubtitles
+    // drives it for both Media3 and the native engines, which read it during
+    // startEngine. Keeping it in one place stops a path that flips
+    // dropSubtitles from leaving the player's disabled flag behind.
+    LaunchedEffect(playerOrNull, dropSubtitles) {
+        val target = playerOrNull ?: return@LaunchedEffect
+        val builder = target.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, dropSubtitles)
+        if (dropSubtitles) builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        val updated = builder.build()
+        if (updated != target.trackSelectionParameters) {
+            target.trackSelectionParameters = updated
+        }
     }
     fun saveProgressThrottled(force: Boolean = false) {
         if (isLive) return
@@ -1916,6 +1977,16 @@ fun PlayerScreen(
                 // A saved caption pick must not outlive the viewer switching
                 // captions off: re-applying it here would re-enable the text
                 // renderer behind an "Off" label.
+                val preferredLanguages = subtitleLanguageCandidates(
+                    activeProfile.subtitleLanguage,
+                    activeProfile.audioLanguage,
+                    deviceSubtitleLanguages
+                )
+                val onLanguages = subtitleOnLanguageCandidates(
+                    activeProfile.subtitleLanguage,
+                    activeProfile.audioLanguage,
+                    deviceSubtitleLanguages
+                )
                 if (!dropSubtitles) {
                     var textPinned = false
                     textPick?.let { pick ->
@@ -1928,16 +1999,36 @@ fun PlayerScreen(
                     // Auto captions follow a new item (a live zap or a rebuild):
                     // with no saved pick to restore, bind this item's preferred
                     // embedded track instead of leaving the renderer on with no
-                    // track selected.
+                    // track selected. Device languages stay in the list even
+                    // when the profile's subtitle setting is Off.
                     if (newItem && !textPinned && !onlineSubtitlesOn &&
                         externalSubtitleUri == null
                     ) {
                         preferredTextOverride(
-                            tracksSnapshot, preferredSubtitleLanguage(activeProfile)
+                            tracksSnapshot, onLanguages
                         )?.let {
                             explicit.setOverrideForType(it)
                             hasExplicit = true
                         }
+                    }
+                } else if (!subtitleChoiceExplicit && !onlineSubtitlesOn &&
+                    externalSubtitleUri == null
+                ) {
+                    // First play of an item: turn captions on only when a track
+                    // matches the profile preference or the device language, so
+                    // most viewers never open the subtitle panel.
+                    matchingTextChoice(
+                        buildTrackChoices(tracksSnapshot, C.TRACK_TYPE_TEXT, ::textTrackLabel),
+                        preferredLanguages
+                    )?.let { choice ->
+                        explicit.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        explicit.setOverrideForType(
+                            TrackSelectionOverride(choice.group, choice.index)
+                        )
+                        hasExplicit = true
+                        textPick = SavedTrackPick(choice.label, choice.language)
+                        dropSubtitles = false
+                        autoCaptionsArmed = false
                     }
                 }
                 if (hasExplicit) {
@@ -2286,11 +2377,8 @@ fun PlayerScreen(
                     if (seen.add(subtitle.url)) add(subtitleConfiguration(subtitle))
                 }
                 if (onlineSubtitlesOn) {
-                    val english = addonSubtitles
-                        .filter { it.lang.startsWith("en", ignoreCase = true) }
-                        .ifEmpty { addonSubtitles }
-                    val chosen = english.firstOrNull { it.url == preferredAddonSubtitle }
-                        ?: english.firstOrNull()
+                    val chosen = addonSubtitles.firstOrNull { it.url == preferredAddonSubtitle }
+                        ?: preferredAddonSubtitles(addonSubtitles, subtitleOnLanguages).firstOrNull()
                     addonSubtitles.forEach { subtitle ->
                         if (seen.add(subtitle.url)) {
                             add(subtitleConfiguration(subtitle, default = subtitle.url == chosen?.url))
@@ -2992,6 +3080,11 @@ fun PlayerScreen(
                 )
             }
             val name = queryDisplayName(context, uri) ?: "Subtitles"
+            subtitleChoiceExplicit = true
+            textPick = null
+            autoCaptionsArmed = false
+            onlineSubtitlesOn = false
+            preferredAddonSubtitle = null
             externalSubtitleUri = uri
             externalSubtitleName = name
             externalSubtitleMime = when {
@@ -3028,38 +3121,51 @@ fun PlayerScreen(
     }
 
     fun selectText(choice: TrackChoice?) {
-        val target = playerOrNull ?: return
-        val builder = target.trackSelectionParameters.buildUpon()
+        subtitleChoiceExplicit = true
+        val target = playerOrNull
         if (choice == null) {
             textPick = null
             autoCaptionsArmed = false
-            builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             dropSubtitles = true
+            target?.let {
+                it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+            }
         } else {
             textPick = SavedTrackPick(choice.label, choice.language)
             autoCaptionsArmed = false
-            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                .setOverrideForType(TrackSelectionOverride(choice.group, choice.index))
             dropSubtitles = false
+            if (target != null) {
+                target.trackSelectionParameters = target.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setOverrideForType(TrackSelectionOverride(choice.group, choice.index))
+                    .build()
+            }
         }
-        target.trackSelectionParameters = builder.build()
         panel = null
         interaction++
     }
 
-    fun preferredTextChoice(embedded: List<TrackChoice>): TrackChoice? {
-        val wanted = preferredSubtitleLanguage(activeProfile)
-        return embedded.firstOrNull {
-            wanted?.let { tag -> it.language.startsWith(tag, ignoreCase = true) } == true
-        } ?: embedded.firstOrNull { it.language.startsWith("en", ignoreCase = true) }
+    fun preferredTextChoice(embedded: List<TrackChoice>): TrackChoice? =
+        matchingTextChoice(embedded, subtitleOnLanguages)
+            ?: embedded.firstOrNull { subtitleLanguageMatches(it.language, "en") }
             ?: embedded.firstOrNull()
-    }
 
     fun loadOnlineSubtitles(pick: AddonSubtitle?) {
+        subtitleChoiceExplicit = true
+        textPick = null
+        autoCaptionsArmed = false
+        // Online and local side-loaded tracks share the single side-load slot;
+        // the source loaded last wins and the other UI state is cleared.
+        externalSubtitleUri = null
+        externalSubtitleName = null
+        externalSubtitleMime = MimeTypes.APPLICATION_SUBRIP
         onlineSubtitlesOn = true
         preferredAddonSubtitle = pick?.url
-        autoCaptionsArmed = false
+            ?: preferredAddonSubtitle?.takeIf { url -> addonSubtitles.any { it.url == url } }
+            ?: preferredAddonSubtitles(addonSubtitles, subtitleOnLanguages).firstOrNull()?.url
         dropSubtitles = false
         pendingSeekMs = if (isLive) null else resumePosition().takeIf { it > 1_000 }
         reloadToken++
@@ -3069,28 +3175,32 @@ fun PlayerScreen(
 
     /**
      * The captions switch turns itself on in this order: an embedded (or VTT)
-     * track the viewer can actually show, then the English addon list, then the
-     * file they loaded from disk. A stream that has not published its tracks
-     * yet arms the switch instead, so the preferred track is selected as soon
-     * as it appears; only a ready stream with no tracks at all stays off.
+     * track matching the profile or device language, then a file loaded from
+     * disk, then the addon list in the same language order. A stream that has
+     * not published its tracks yet arms the switch instead, so the preferred
+     * track is selected as soon as it appears; only a ready stream with no
+     * tracks at all stays off.
      */
     fun enableCaptions() {
+        subtitleChoiceExplicit = true
         val embedded = textChoices
         val preferred = preferredTextChoice(embedded)
         if (preferred != null) {
             selectText(preferred)
             return
         }
-        if (addonSubtitles.isNotEmpty()) {
-            loadOnlineSubtitles(pick = null)
-            return
-        }
         if (externalSubtitleUri != null) {
+            textPick = null
+            autoCaptionsArmed = false
             dropSubtitles = false
             pendingSeekMs = if (isLive) null else resumePosition().takeIf { it > 1_000 }
             reloadToken++
             panel = null
             interaction++
+            return
+        }
+        if (addonSubtitles.isNotEmpty()) {
+            loadOnlineSubtitles(pick = null)
             return
         }
         if (tracks?.groups.isNullOrEmpty()) {
@@ -4095,7 +4205,6 @@ fun PlayerScreen(
                 OsdPanel.SUBTITLES -> "Subtitles & captions"
                 OsdPanel.OVERFLOW -> "Playback options"
                 OsdPanel.TOOLS -> "Visuals & audio"
-                OsdPanel.TOGGLES -> "Disable / override"
                 OsdPanel.QUALITY -> "Stream quality"
                 OsdPanel.TRANSPORT -> "Stream route"
                 OsdPanel.INFO -> "Stream info"
@@ -4131,6 +4240,12 @@ fun PlayerScreen(
                     }
                 }
                 OsdPanel.SUBTITLES -> {
+                    val onlineActive = onlineSubtitlesOn && !dropSubtitles && textPick == null
+                    val externalActive = externalSubtitleUri != null && !dropSubtitles &&
+                        textPick == null && !onlineSubtitlesOn
+                    val autoSelected = !dropSubtitles && textPick == null &&
+                        textChoices.none { it.selected } &&
+                        !onlineSubtitlesOn && externalSubtitleUri == null
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Chip(
                             label = "Off",
@@ -4139,14 +4254,15 @@ fun PlayerScreen(
                         )
                         Chip(
                             label = "ON · auto",
-                            selected = !dropSubtitles && textChoices.none { it.selected },
+                            selected = autoSelected,
                             onClick = { enableCaptions() }
                         )
                     }
                     textChoices.forEach { choice ->
+                        val active = choice.selected && !dropSubtitles
                         Chip(
-                            label = choice.label + if (choice.selected) "  ·  ON" else "",
-                            selected = choice.selected && !dropSubtitles,
+                            label = choice.label + if (active) "  ·  ON" else "",
+                            selected = active,
                             onClick = { selectText(choice) }
                         )
                     }
@@ -4158,7 +4274,7 @@ fun PlayerScreen(
                             "LOAD .SRT / .VTT FILE"
                         },
                         icon = AppIcon.PLUS,
-                        style = TvButtonStyle.SECONDARY,
+                        style = if (externalActive) TvButtonStyle.PRIMARY else TvButtonStyle.SECONDARY,
                         compact = true,
                         onClick = {
                             subtitlePicker.launch(
@@ -4172,32 +4288,30 @@ fun PlayerScreen(
                             )
                         }
                     )
-                    val englishAddons = remember(addonSubtitles) {
-                        addonSubtitles
-                            .filter { it.lang.startsWith("en", ignoreCase = true) }
-                            .ifEmpty { addonSubtitles }
+                    val preferredAddons = remember(addonSubtitles, subtitleOnLanguages) {
+                        preferredAddonSubtitles(addonSubtitles, subtitleOnLanguages)
                     }
-                    if (englishAddons.isNotEmpty()) {
+                    if (preferredAddons.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
                         TvButton(
-                            label = if (onlineSubtitlesOn) {
-                                "ENGLISH SUBTITLES · ON (${englishAddons.size})"
-                            } else {
-                                "LOAD ${englishAddons.size} ENGLISH SUBTITLES"
+                            label = when {
+                                onlineActive -> "ONLINE SUBTITLES · ON (${preferredAddons.size})"
+                                onlineSubtitlesOn -> "TURN ON ONLINE SUBTITLES (${preferredAddons.size})"
+                                else -> "LOAD ${preferredAddons.size} ONLINE SUBTITLES"
                             },
                             glyph = "☁",
-                            style = if (onlineSubtitlesOn) TvButtonStyle.PRIMARY else TvButtonStyle.SECONDARY,
+                            style = if (onlineActive) TvButtonStyle.PRIMARY else TvButtonStyle.SECONDARY,
                             compact = true,
                             onClick = { loadOnlineSubtitles(pick = null) }
                         )
-                        // Every English entry from the addons is a one-press
-                        // choice once loaded; picking one re-prepares the same
+                        // Preferred-language addon entries are one-press
+                        // choices once loaded; picking one re-prepares the same
                         // source with that track as the default.
-                        englishAddons.take(6).forEach { subtitle ->
+                        preferredAddons.take(6).forEach { subtitle ->
                             Chip(
                                 label = subtitle.label?.take(34)
-                                    ?: "English · ${subtitle.url.substringAfterLast('/').take(24)}",
-                                selected = onlineSubtitlesOn && preferredAddonSubtitle == subtitle.url,
+                                    ?: "${subtitle.lang.uppercase(Locale.ROOT).ifBlank { "Subtitles" }} · ${subtitle.url.substringAfterLast('/').take(24)}",
+                                selected = onlineActive && preferredAddonSubtitle == subtitle.url,
                                 onClick = { loadOnlineSubtitles(pick = subtitle) }
                             )
                         }
@@ -4225,6 +4339,7 @@ fun PlayerScreen(
                         if (result.offsetMs != subtitleSyncMs) {
                             subtitleSyncMs = result.offsetMs
                             subtitleTiming.offsetMs = result.offsetMs
+                            subtitleOffsets?.record(offsetKey, result.offsetMs)
                             if (result.reload) {
                                 pendingSeekMs = result.seekMs
                                 reloadToken++
@@ -4426,6 +4541,37 @@ fun PlayerScreen(
                     }
                 }
                 OsdPanel.TOOLS -> {
+                    SectionRow("Disable / override")
+                    Chip(
+                        label = if (dropSubtitles) "Subtitles dropped" else "Drop subtitles",
+                        selected = dropSubtitles,
+                        onClick = {
+                            if (dropSubtitles) enableCaptions() else selectText(null)
+                        }
+                    )
+                    Chip(
+                        label = "Lock touch / controls",
+                        selected = locked,
+                        onClick = {
+                            locked = true
+                            panel = null
+                            hideOsd()
+                        }
+                    )
+                    Chip(
+                        label = if (gesturesEnabled) "Gestures enabled" else "Gestures overridden",
+                        selected = !gesturesEnabled,
+                        onClick = {
+                            gesturesEnabled = !gesturesEnabled
+                            interaction++
+                        }
+                    )
+                    Text(
+                        "Gestures drive tap-to-show and drag-to-seek. Locking hides every control until you hold the unlock key.",
+                        color = Cinema.TextMuted,
+                        fontSize = 12.sp
+                    )
+                    SectionRow("Picture & sound")
                     StepperRow(
                         label = "Brightness",
                         value = "${(brightness * 100).toInt()}%",
@@ -4522,35 +4668,6 @@ fun PlayerScreen(
                             }
                         )
                     }
-                }
-                OsdPanel.TOGGLES -> {
-                    Chip(
-                        label = if (dropSubtitles) "Subtitles dropped" else "Drop subtitles",
-                        selected = dropSubtitles,
-                        onClick = { selectText(null) }
-                    )
-                    Chip(
-                        label = "Lock touch / controls",
-                        selected = locked,
-                        onClick = {
-                            locked = true
-                            panel = null
-                            hideOsd()
-                        }
-                    )
-                    Chip(
-                        label = if (gesturesEnabled) "Gestures enabled" else "Gestures overridden",
-                        selected = !gesturesEnabled,
-                        onClick = {
-                            gesturesEnabled = !gesturesEnabled
-                            interaction++
-                        }
-                    )
-                    Text(
-                        "Gestures drive tap-to-show and drag-to-seek. Locking hides every control until you hold the unlock key.",
-                        color = Cinema.TextMuted,
-                        fontSize = 12.sp
-                    )
                 }
                 OsdPanel.QUALITY -> {
                     if (liveQualityChoices.isNotEmpty()) {
@@ -5211,6 +5328,18 @@ private fun subtitleConfiguration(subtitle: AddonSubtitle, default: Boolean = fa
     return builder.build()
 }
 
+private fun preferredAddonSubtitles(
+    addons: List<AddonSubtitle>,
+    languages: List<String>
+): List<AddonSubtitle> {
+    val matched = languages.flatMap { code ->
+        addons.filter { subtitleLanguageMatches(it.lang, code) }
+    }.distinctBy { it.url }
+    if (matched.isNotEmpty()) return matched
+    val english = addons.filter { subtitleLanguageMatches(it.lang, "en") }
+    return english.ifEmpty { addons }
+}
+
 private fun subtitleMimeType(url: String): String {
     val path = url.substringBefore('?').lowercase()
     return when {
@@ -5327,6 +5456,16 @@ private fun buildPlayer(
             }
         }
         PlaybackEngine.AUTO, PlaybackEngine.BUILT_IN, PlaybackEngine.EXTERNAL -> null
+    }
+    native?.let { engine ->
+        // Native engines read the disabled flag from trackParameters during
+        // startEngine (for side-loaded subtitles), so seed it here instead of
+        // leaving the default (text enabled) behind an "Off" caption state.
+        runCatching {
+            engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitlesDisabled)
+                .build()
+        }
     }
     return native?.let { BuiltPlayer(it) } ?: buildExoPlayer(
         context = context,
@@ -5735,17 +5874,6 @@ private fun audioTrackLabel(format: androidx.media3.common.Format, index: Int): 
         format.label,
         if (format.channelCount > 0) "${format.channelCount} ch" else null
     ).ifEmpty { listOf("Track ${index + 1}") }.joinToString(" · ")
-}
-
-private fun textTrackLabel(format: androidx.media3.common.Format, index: Int): String {
-    val language = format.language?.let { tag ->
-        runCatching { Locale.forLanguageTag(tag).displayLanguage }.getOrNull()
-    }
-    return listOfNotNull(
-        language?.takeIf { it.isNotBlank() },
-        format.label,
-        if (format.sampleMimeType == MimeTypes.TEXT_VTT) "WebVTT" else null
-    ).ifEmpty { listOf("Subtitles ${index + 1}") }.joinToString(" · ")
 }
 
 /**
@@ -6270,16 +6398,15 @@ private fun fallbackCreditsStartMs(durationMs: Long): Long? = when {
     else -> null
 }
 
-/**
- * Caption language the viewer prefers for a title. Captions themselves still
- * start off; this only decides which track the first manual "on" lands on.
- */
-private fun preferredSubtitleLanguage(profile: CinemaProfile): String? =
-    when (val code = profile.subtitleLanguage) {
-        "" -> null
-        "auto" -> profile.audioLanguage.ifBlank { null }
-        else -> code
+private fun matchingTextChoice(
+    choices: List<TrackChoice>,
+    languages: List<String>
+): TrackChoice? {
+    for (wanted in languages) {
+        choices.firstOrNull { subtitleLanguageMatches(it.language, wanted) }?.let { return it }
     }
+    return null
+}
 
 private fun trackOverride(tracks: Tracks, type: Int, languageCode: String): TrackSelectionOverride? {
     if (languageCode.isBlank()) return null
@@ -6296,8 +6423,11 @@ private fun trackOverride(tracks: Tracks, type: Int, languageCode: String): Trac
     return null
 }
 
-/** Preferred subtitle track: the profile's language, then English, then any. */
-private fun preferredTextOverride(tracks: Tracks, languageCode: String?): TrackSelectionOverride? {
+/** Preferred subtitle track: the preferred languages, then English, then any. */
+private fun preferredTextOverride(
+    tracks: Tracks,
+    languageCodes: List<String>
+): TrackSelectionOverride? {
     val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
     fun pick(matches: (String?) -> Boolean): TrackSelectionOverride? {
         groups.forEach { group ->
@@ -6310,9 +6440,10 @@ private fun preferredTextOverride(tracks: Tracks, languageCode: String?): TrackS
         }
         return null
     }
-    return pick { language ->
-        languageCode != null && language?.startsWith(languageCode, ignoreCase = true) == true
-    } ?: pick { language -> language?.startsWith("en", ignoreCase = true) == true }
+    languageCodes.forEach { code ->
+        pick { language -> subtitleLanguageMatches(language, code) }?.let { return it }
+    }
+    return pick { language -> subtitleLanguageMatches(language, "en") }
         ?: pick { true }
 }
 

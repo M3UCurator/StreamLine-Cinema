@@ -185,6 +185,10 @@ internal class VlcEnginePlayer(
                 engineReady()
                 refreshTracks()
                 updateVideoSize()
+                // Re-apply the facade's track selection (including a subtitle
+                // track chosen after an Off -> On toggle) once the media is
+                // playing and its track list has settled.
+                applyCurrentTrackSelection()
                 // libVLC resets the SPU delay whenever the media changes; apply
                 // the session offset again once the new media is playing.
                 applyEngineSubtitleDelay()
@@ -403,9 +407,14 @@ internal class VlcEnginePlayer(
         val audio = nativeTrackId(parameters, C.TRACK_TYPE_AUDIO, AUDIO_ID_PREFIX)
         if (audio != null) runCatching { player.setAudioTrack(audio) }
         val text = nativeTrackId(parameters, C.TRACK_TYPE_TEXT, TEXT_ID_PREFIX)
+        val disabled = parameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        Log.d(
+            "StreamLine:engine",
+            "VLC applyTrackSelection text=${text ?: "none"} disabled=$disabled"
+        )
         if (text != null) {
             runCatching { player.setSpuTrack(text) }
-        } else if (parameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) {
+        } else if (disabled) {
             runCatching { player.setSpuTrack(-1) }
         }
     }

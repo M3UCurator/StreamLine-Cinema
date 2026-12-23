@@ -70,6 +70,7 @@ import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.Episode
 import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.Season
+import com.streamline.cinema.data.SubtitleLanguageOption
 import com.streamline.cinema.data.WatchProgress
 import com.streamline.cinema.data.isSeasonWatched
 import com.streamline.cinema.data.newEpisodeCount
@@ -551,12 +552,14 @@ fun DetailScreen(
                                     Cinema.TextSecondary,
                                     Cinema.PanelRaised
                                 )
+                                val subtitleBadge = when (val code = profile.subtitleLanguage) {
+                                    SubtitleLanguageOption.OFF.code, "" -> "SUBS · OFF"
+                                    SubtitleLanguageOption.DEVICE.code,
+                                    SubtitleLanguageOption.MATCH_AUDIO.code -> "SUBS · AUTO"
+                                    else -> "SUBS · ${code.uppercase(Locale.ROOT)}"
+                                }
                                 InfoPill(
-                                    if (profile.subtitleLanguage.isBlank()) {
-                                        "SUBS · OFF"
-                                    } else {
-                                        "SUBS · ${profile.subtitleLanguage.uppercase(Locale.ROOT)}"
-                                    },
+                                    subtitleBadge,
                                     Cinema.TextSecondary,
                                     Cinema.PanelRaised
                                 )

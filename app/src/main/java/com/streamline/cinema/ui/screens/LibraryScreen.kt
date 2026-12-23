@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.streamline.cinema.CinemaViewModel
 import com.streamline.cinema.data.CatalogItem
+import com.streamline.cinema.data.BROWSE_GENRES
 import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.SortMode
 import com.streamline.cinema.data.sortedFor
@@ -61,6 +62,10 @@ fun LibraryScreen(
     val settings by vm.settings.collectAsState()
     val home by vm.home.collectAsState()
     val progress by vm.progress.collectAsState()
+    val addonMovies by vm.addonMovies.collectAsState()
+    val addonShows by vm.addonShows.collectAsState()
+    val addonMovieFilters by vm.addonMovieFilters.collectAsState()
+    val addonShowFilters by vm.addonShowFilters.collectAsState()
     val favorites by vm.favorites.collectAsState()
 
     val items = library.filter { it.type == type }.sortedFor(settings.sortMode)
@@ -77,6 +82,8 @@ fun LibraryScreen(
     val favoriteKeys = remember(favorites) { favorites.map { it.key }.toSet() }
     val posterStyle = LocalPosterStyle.current
     val isMoviePage = type == MediaType.MOVIE
+    val addonItems = if (isMoviePage) addonMovies else addonShows
+    val loadMoreAddons = if (isMoviePage) ({ vm.loadMoreAddonMovies() }) else ({ vm.loadMoreAddonShows() })
     val focusMemory = LocalFocusMemory.current
     val gridSurface = if (isMoviePage) "movies.grid" else "shows.grid"
     val restoring = focusMemory.recall(gridSurface) != null
@@ -192,6 +199,67 @@ fun LibraryScreen(
                         )
                     }
                 }
+                if (addonItems.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(Modifier.padding(top = 12.dp)) {
+                            val addonFilters = if (isMoviePage) addonMovieFilters else addonShowFilters
+                            Text("Addon filters", color = Cinema.TextMuted, fontSize = 11.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BROWSE_GENRES.take(6).forEach { genre ->
+                                    Chip(
+                                        label = genre.name,
+                                        selected = addonFilters["genre"] == genre.name,
+                                        onClick = {
+                                            if (isMoviePage) {
+                                                vm.setAddonMovieFilter(
+                                                    "genre",
+                                                    if (addonFilters["genre"] == genre.name) "" else genre.name
+                                                )
+                                            } else {
+                                                vm.setAddonShowFilter(
+                                                    "genre",
+                                                    if (addonFilters["genre"] == genre.name) "" else genre.name
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                (2026 downTo 2020).forEach { year ->
+                                    Chip(
+                                        label = year.toString(),
+                                        selected = addonFilters["year"] == year.toString(),
+                                        onClick = {
+                                            if (isMoviePage) {
+                                                vm.setAddonMovieFilter(
+                                                    "year",
+                                                    if (addonFilters["year"] == year.toString()) "" else year.toString()
+                                                )
+                                            } else {
+                                                vm.setAddonShowFilter(
+                                                    "year",
+                                                    if (addonFilters["year"] == year.toString()) "" else year.toString()
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            PosterRow(
+                                title = if (isMoviePage) "Addon Movies" else "Addon TV Shows",
+                                items = addonItems,
+                                onItemClick = onOpenDetail,
+                                actionLabel = "LOAD MORE",
+                                onAction = loadMoreAddons,
+                                focusSurface = if (isMoviePage) "movies.addon" else "shows.addon"
+                            )
+                        }
+                    }
+                }
             }
         } else {
             // The retained state keeps the exact row the viewer left; the old
@@ -261,6 +329,67 @@ fun LibraryScreen(
                             favorite = item.key in favoriteKeys,
                             onToggleFavorite = { vm.toggleFavorite(item) }
                         )
+                    }
+                }
+                if (addonItems.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(Modifier.padding(top = 12.dp)) {
+                            val addonFilters = if (isMoviePage) addonMovieFilters else addonShowFilters
+                            Text("Addon filters", color = Cinema.TextMuted, fontSize = 11.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BROWSE_GENRES.take(6).forEach { genre ->
+                                    Chip(
+                                        label = genre.name,
+                                        selected = addonFilters["genre"] == genre.name,
+                                        onClick = {
+                                            if (isMoviePage) {
+                                                vm.setAddonMovieFilter(
+                                                    "genre",
+                                                    if (addonFilters["genre"] == genre.name) "" else genre.name
+                                                )
+                                            } else {
+                                                vm.setAddonShowFilter(
+                                                    "genre",
+                                                    if (addonFilters["genre"] == genre.name) "" else genre.name
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                (2026 downTo 2020).forEach { year ->
+                                    Chip(
+                                        label = year.toString(),
+                                        selected = addonFilters["year"] == year.toString(),
+                                        onClick = {
+                                            if (isMoviePage) {
+                                                vm.setAddonMovieFilter(
+                                                    "year",
+                                                    if (addonFilters["year"] == year.toString()) "" else year.toString()
+                                                )
+                                            } else {
+                                                vm.setAddonShowFilter(
+                                                    "year",
+                                                    if (addonFilters["year"] == year.toString()) "" else year.toString()
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            PosterRow(
+                                title = if (isMoviePage) "Addon Movies" else "Addon TV Shows",
+                                items = addonItems,
+                                onItemClick = onOpenDetail,
+                                actionLabel = "LOAD MORE",
+                                onAction = loadMoreAddons,
+                                focusSurface = if (isMoviePage) "movies.addon" else "shows.addon"
+                            )
+                        }
                     }
                 }
             }

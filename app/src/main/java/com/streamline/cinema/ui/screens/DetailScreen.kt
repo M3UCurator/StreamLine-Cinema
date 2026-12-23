@@ -268,7 +268,7 @@ fun DetailScreen(
     LaunchedEffect(seed.key, detailRetry) {
         loading = true
         error = null
-        if (settings.hasTmdbAccess) {
+        if (settings.hasTmdbAccess && seed.tmdbId > 0) {
             try {
                 val loaded = vm.loadDetails(seed.tmdbId, seed.type)
                 item = loaded

@@ -2149,9 +2149,9 @@ fun SettingsScreen(
                                             }
                                             addonBusy = false
                                             outcome.onSuccess { manifest ->
-                                                if (!manifest.supportsStreams && !manifest.supportsSubtitles) {
+                                                if (!manifest.supportsStreams && !manifest.supportsSubtitles && !manifest.supportsCatalogs) {
                                                     addonError =
-                                                        "Manifest has no stream or subtitle resource · nothing to use"
+                                                        "Manifest has no stream, subtitle or catalog resource · nothing to use"
                                                 } else {
                                                     val error = vm.addAddon(
                                                         manifest.name.ifBlank { addonName },

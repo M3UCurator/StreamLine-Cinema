@@ -113,6 +113,112 @@ class StremioAddonTest {
     }
 
     @Test
+    fun addonManifestStreamResourceIsDetected() {
+        val streamOnly = AddonManifest(
+            id = "a", name = "A", version = "1", description = null,
+            resources = listOf("stream"), types = listOf("movie"), idPrefixes = null
+        )
+        val subtitleOnly = AddonManifest(
+            id = "b", name = "B", version = "1", description = null,
+            resources = listOf(mapOf("name" to "subtitles")), types = listOf("movie"), idPrefixes = null
+        )
+        assertTrue(streamOnly.supportsStreams)
+        assertFalse(streamOnly.supportsSubtitles)
+        assertFalse(subtitleOnly.supportsStreams)
+        assertTrue(subtitleOnly.supportsSubtitles)
+    }
+
+    @Test
+    fun liveChannelConvertsToCatalogItem() {
+        val channel = LiveChannel(
+            id = "tt123", name = "The Movie", type = "movie",
+            addonUrl = "https://cinemeta/manifest.json", poster = "https://poster",
+            description = "Overview", releaseInfo = "2024-01-01"
+        )
+        val item = channel.toCatalogItem("Cinemeta", MediaType.MOVIE)
+        assertEquals(MediaType.MOVIE, item.type)
+        assertEquals("The Movie", item.title)
+        assertEquals("2024", item.year)
+        assertEquals("Overview", item.overview)
+        assertEquals("https://poster", item.posterUrl)
+        assertEquals("tt123", item.imdbId)
+        assertEquals("Cinemeta", item.source)
+    }
+
+    @Test
+    fun numericLiveChannelIdBecomesTmdbId() {
+        val channel = LiveChannel(
+            id = "42", name = "Movie", type = "movie",
+            addonUrl = "https://x/manifest.json"
+        )
+        assertEquals(42, channel.toCatalogItem("Addon", MediaType.MOVIE).tmdbId)
+    }
+
+    @Test
+    fun nonNumericLiveChannelIdsGetUniqueSyntheticIds() {
+        val first = LiveChannel(
+            id = "tt1", name = "A", type = "movie", addonUrl = "https://a/manifest.json"
+        ).toCatalogItem("Addon", MediaType.MOVIE)
+        val second = LiveChannel(
+            id = "tt2", name = "B", type = "movie", addonUrl = "https://a/manifest.json"
+        ).toCatalogItem("Addon", MediaType.MOVIE)
+        assertTrue(first.tmdbId != second.tmdbId)
+        assertTrue(first.tmdbId < -1_000_000)
+    }
+
+    @Test
+    fun addonCatalogConversionKeepsDistinctKeys() {
+        val channels = listOf(
+            LiveChannel(id = "tt1", name = "A", type = "movie", addonUrl = "https://a/manifest.json"),
+            LiveChannel(id = "tt1", name = "A", type = "movie", addonUrl = "https://a/manifest.json")
+        )
+        val items = channels.map { it.toCatalogItem("Addon", MediaType.MOVIE) }
+        assertEquals(1, items.distinctBy { it.key }.size)
+    }
+
+    @Test
+    fun addonSupportedExtrasDropsUnsupportedFilters() {
+        val extras = mapOf("genre" to "Action", "country" to "US", "language" to "en")
+        assertEquals(
+            mapOf("genre" to "Action"),
+            AddonFilters.supported(extras, setOf("genre", "year"))
+        )
+    }
+
+    @Test
+    fun streamAddonsFilterBySupportsStreams() {
+        val addons = listOf(
+            AddonSource(url = "https://stream.example/manifest.json", name = "Stream"),
+            AddonSource(url = "https://subs.example/manifest.json", name = "Subs")
+        )
+        val manifests = mapOf(
+            addons[0] to AddonManifest("s", "S", "1", null, listOf("stream"), listOf("movie"), null),
+            addons[1] to AddonManifest("u", "U", "1", null, listOf("subtitles"), listOf("movie"), null)
+        )
+        assertEquals(listOf(addons[0]), AddonFilters.streamAddons(addons, manifests))
+    }
+
+    @Test
+    fun subtitleAddonsFilterBySupportsSubtitles() {
+        val addons = listOf(
+            AddonSource(url = "https://stream.example/manifest.json", name = "Stream"),
+            AddonSource(url = "https://subs.example/manifest.json", name = "Subs")
+        )
+        val manifests = mapOf(
+            addons[0] to AddonManifest("s", "S", "1", null, listOf("stream"), listOf("movie"), null),
+            addons[1] to AddonManifest("u", "U", "1", null, listOf("subtitles"), listOf("movie"), null)
+        )
+        assertEquals(listOf(addons[1]), AddonFilters.subtitleAddons(addons, manifests))
+    }
+
+    @Test
+    fun addonFilterUpdateSetsAndClearsValues() {
+        val start = mapOf("genre" to "Action")
+        assertEquals(mapOf("genre" to "Action", "year" to "2024"), AddonFilters.update(start, "year", "2024"))
+        assertEquals(emptyMap<String, String>(), AddonFilters.update(start, "genre", ""))
+    }
+
+    @Test
     fun subtitleSourcesDoNotFetchOpenSubtitlesTwice() {
         val sources = StremioAddons.subtitleSources(
             listOf(" https://opensubtitles-v3.strem.io/manifest.json/ ", "")

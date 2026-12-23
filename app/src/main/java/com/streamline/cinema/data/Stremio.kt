@@ -101,6 +101,10 @@ data class AddonManifest(
     val supportsSubtitles: Boolean
         get() = hasResource("subtitles")
 
+    /** Catalog-only addons publish browsable lists without streams or subtitles. */
+    val supportsCatalogs: Boolean
+        get() = catalogs.isNotEmpty()
+
     private fun hasResource(name: String): Boolean = resources.any { resource ->
         when (resource) {
             is String -> resource == name
@@ -444,6 +448,31 @@ data class LiveChannel(
             sourceId = o.stringOrNull("sourceId")
         )
     }
+}
+
+/** Converts a live catalog entry into a browsable movie or series item. */
+fun LiveChannel.toCatalogItem(
+    addonName: String,
+    type: MediaType,
+    tmdbId: Int? = null,
+    imdbId: String? = null
+): CatalogItem {
+    val resolvedTmdbId = tmdbId ?: id.toIntOrNull() ?: run {
+        val hash = (id + "|" + addonUrl).hashCode()
+        val base = if (hash == Int.MIN_VALUE) 1 else kotlin.math.abs(hash)
+        -(base + 1_000_000)
+    }
+    val resolvedImdbId = imdbId ?: if (id.startsWith("tt", ignoreCase = true)) id else ""
+    return CatalogItem(
+        tmdbId = resolvedTmdbId,
+        type = type,
+        title = name,
+        year = releaseInfo?.take(4),
+        overview = description.orEmpty(),
+        posterUrl = poster,
+        imdbId = resolvedImdbId,
+        source = addonName
+    )
 }
 
 /**

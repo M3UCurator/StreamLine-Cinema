@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.streamline.cinema.data.AddonFilters
 import com.streamline.cinema.data.AddonSource
 import com.streamline.cinema.data.AppSettings
 import com.streamline.cinema.data.CatalogExtra
@@ -56,6 +57,7 @@ import com.streamline.cinema.data.watchedEpisodesFor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -252,6 +254,18 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
     private var lastSniffAt = 0L
 
     private val _home = MutableStateFlow(HomeFeed())
+    private val _addonMovies = MutableStateFlow<List<CatalogItem>>(emptyList())
+    val addonMovies: StateFlow<List<CatalogItem>> = _addonMovies.asStateFlow()
+    private val _addonShows = MutableStateFlow<List<CatalogItem>>(emptyList())
+    val addonShows: StateFlow<List<CatalogItem>> = _addonShows.asStateFlow()
+    private val _addonMovieFilters = MutableStateFlow<Map<String, String>>(emptyMap())
+    val addonMovieFilters: StateFlow<Map<String, String>> = _addonMovieFilters.asStateFlow()
+    private val _addonShowFilters = MutableStateFlow<Map<String, String>>(emptyMap())
+    val addonShowFilters: StateFlow<Map<String, String>> = _addonShowFilters.asStateFlow()
+    private var addonMoviesInFlight = false
+    private var addonShowsInFlight = false
+    private var addonMoviesJob: Job? = null
+    private var addonShowsJob: Job? = null
     // Kids profiles only ever see approved titles in every rail. Filtering the
     // published feed here keeps Home, Movies and TV discover rows consistent.
     val home: StateFlow<HomeFeed> = combine(
@@ -385,6 +399,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         if (!settings.value.hasTmdbAccess) {
             _home.update { it.copy(loading = false, error = "Add a TMDB API key to load the discovery catalog") }
             refreshRecommendations()
+            viewModelScope.launch { refreshAddonCatalogs(force = true) }
             return
         }
         if (_home.value.loading) return
@@ -412,11 +427,117 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
                 refreshRecommendations(force = true)
+                refreshAddonCatalogs(force = true)
             }.onFailure { t ->
                 _home.update {
                     it.copy(loading = false, error = t.message ?: "Could not reach TMDB")
                 }
                 refreshRecommendations()
+                refreshAddonCatalogs(force = true)
+            }
+        }
+    }
+
+    suspend fun refreshAddonCatalogs(force: Boolean = false) {
+        refreshAddonMovies(force)
+        refreshAddonShows(force)
+    }
+
+    suspend fun refreshAddonMovies(force: Boolean = false) {
+        if (force) {
+            addonMoviesJob?.cancelAndJoin()
+            addonMoviesInFlight = false
+            repository.resetAddonCatalogPagination(MediaType.MOVIE)
+            _addonMovies.value = emptyList()
+        }
+        if (!addonMoviesInFlight) {
+            addonMoviesInFlight = true
+            val filters = _addonMovieFilters.value
+            addonMoviesJob = viewModelScope.launch {
+                try {
+                    val movies = withContext(Dispatchers.IO) {
+                        runCatching { repository.addonCatalogItems(MediaType.MOVIE, filters) }.getOrDefault(emptyList())
+                    }
+                    if (movies.isNotEmpty()) {
+                        _addonMovies.update { (it + movies).distinctBy { item -> item.key } }
+                    }
+                } finally {
+                    addonMoviesInFlight = false
+                    addonMoviesJob = null
+                }
+            }
+        }
+    }
+
+    suspend fun refreshAddonShows(force: Boolean = false) {
+        if (force) {
+            addonShowsJob?.cancelAndJoin()
+            addonShowsInFlight = false
+            repository.resetAddonCatalogPagination(MediaType.TV)
+            _addonShows.value = emptyList()
+        }
+        if (!addonShowsInFlight) {
+            addonShowsInFlight = true
+            val filters = _addonShowFilters.value
+            addonShowsJob = viewModelScope.launch {
+                try {
+                    val shows = withContext(Dispatchers.IO) {
+                        runCatching { repository.addonCatalogItems(MediaType.TV, filters) }.getOrDefault(emptyList())
+                    }
+                    if (shows.isNotEmpty()) {
+                        _addonShows.update { (it + shows).distinctBy { item -> item.key } }
+                    }
+                } finally {
+                    addonShowsInFlight = false
+                    addonShowsJob = null
+                }
+            }
+        }
+    }
+
+    fun setAddonMovieFilter(key: String, value: String) {
+        _addonMovieFilters.value = AddonFilters.update(_addonMovieFilters.value, key, value)
+        viewModelScope.launch { refreshAddonMovies(force = true) }
+    }
+
+    fun setAddonShowFilter(key: String, value: String) {
+        _addonShowFilters.value = AddonFilters.update(_addonShowFilters.value, key, value)
+        viewModelScope.launch { refreshAddonShows(force = true) }
+    }
+
+    fun loadMoreAddonMovies() {
+        if (addonMoviesInFlight) return
+        addonMoviesInFlight = true
+        val filters = _addonMovieFilters.value
+        addonMoviesJob = viewModelScope.launch {
+            try {
+                val movies = withContext(Dispatchers.IO) {
+                    runCatching { repository.addonCatalogItems(MediaType.MOVIE, filters) }.getOrDefault(emptyList())
+                }
+                if (movies.isNotEmpty()) {
+                    _addonMovies.update { (it + movies).distinctBy { item -> item.key } }
+                }
+            } finally {
+                addonMoviesInFlight = false
+                addonMoviesJob = null
+            }
+        }
+    }
+    fun loadMoreAddonShows() {
+        if (addonShowsInFlight) return
+        addonShowsInFlight = true
+        val filters = _addonShowFilters.value
+        addonShowsJob = viewModelScope.launch {
+            try {
+                val shows = withContext(Dispatchers.IO) {
+                    runCatching { repository.addonCatalogItems(MediaType.TV, filters) }.getOrDefault(emptyList())
+                }
+                if (shows.isNotEmpty()) {
+                    _addonShows.update { (it + shows).distinctBy { item -> item.key } }
+                }
+            } finally {
+                addonShowsInFlight = false
+                addonShowsJob = null
             }
         }
     }
@@ -597,10 +718,12 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         val local = localMatches(query, filter)
         val offlineError = "TMDB access is offline. Add an API key or proxy URL in Settings."
         if (!settings.value.hasTmdbAccess) {
+            val addonItems = addonSearchItems(query, filter)
+                .filterNot { it.key in local.map { item -> item.key }.toSet() }
             _search.update {
                 // Local results show at once; the offline error waits for the
                 // debounced live match so it does not flash before the scan.
-                it.copy(results = local, loading = false, error = null)
+                it.copy(results = playroomResults(local + addonItems), loading = false, error = null)
             }
             // The live match scans every cached playlist and may pull a channel
             // cache off disk, so it settles with the debounce on a worker
@@ -662,11 +785,14 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                     keywordHits
                 }
                 val combined = (visible + keywordVisible).distinctBy { it.key }
+                val merged = mergeWithLibrary(rankByLanguage(combined, ranking), query, filter)
+                val addonItems = addonSearchItems(query, filter)
+                    .filterNot { it.key in merged.map { item -> item.key }.toSet() }
                 _search.update {
                     it.copy(
                         query = query,
                         filter = filter,
-                        results = mergeWithLibrary(rankByLanguage(combined, ranking), query, filter),
+                        results = playroomResults(merged + addonItems),
                         loading = false,
                         error = null
                     )
@@ -699,14 +825,16 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         // The type pills must also narrow the default page, not just text searches.
         val filter = state.filter
         val local = playroomResults(library.value.filter { filter == null || it.type == filter })
+        val addonItems = addonSearchItems("", filter)
+            .filterNot { it.key in local.map { item -> item.key }.toSet() }
         if (!settings.value.hasTmdbAccess) {
             _search.update {
                 it.copy(
                     query = "",
-                    results = local,
+                    results = playroomResults(local + addonItems),
                     channels = emptyList(),
                     loading = false,
-                    error = if (local.isEmpty()) {
+                    error = if (local.isEmpty() && addonItems.isEmpty()) {
                         "Add a TMDB API key in Settings, or import a list to fill the Playroom"
                     } else null
                 )
@@ -724,7 +852,9 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                 val results = mergeWithLibrary(
                     rankByLanguage(remote, settings.value.effectiveRankingLanguage()), "", filter
                 )
-                _search.update { it.copy(results = results, loading = false, error = null) }
+                val addonItems = addonSearchItems("", filter)
+                    .filterNot { it.key in results.map { item -> item.key }.toSet() }
+                _search.update { it.copy(results = playroomResults(results + addonItems), loading = false, error = null) }
             } catch (t: CancellationException) {
                 throw t
             } catch (t: Throwable) {
@@ -895,6 +1025,16 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         return playroomResults(library.value.filter { item ->
             (filter == null || item.type == filter) && item.genres.any { it in names }
         })
+    }
+
+    private fun addonSearchItems(query: String, filter: MediaType?): List<CatalogItem> {
+        val pool = when (filter) {
+            MediaType.MOVIE -> addonMovies.value
+            MediaType.TV -> addonShows.value
+            else -> addonMovies.value + addonShows.value
+        }
+        if (query.isBlank()) return pool
+        return pool.filter { it.title.contains(query, ignoreCase = true) }
     }
 
     private fun mergeWithLibrary(remote: List<CatalogItem>, query: String, filter: MediaType?): List<CatalogItem> {

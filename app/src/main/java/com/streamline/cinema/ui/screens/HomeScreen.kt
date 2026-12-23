@@ -118,6 +118,8 @@ fun HomeScreen(
     val home by vm.home.collectAsState()
     val library by vm.library.collectAsState()
     val progress by vm.progress.collectAsState()
+    val addonMovies by vm.addonMovies.collectAsState()
+    val addonShows by vm.addonShows.collectAsState()
     val favorites by vm.favorites.collectAsState()
     val settings by vm.settings.collectAsState()
     val profile by vm.activeProfile.collectAsState()
@@ -541,6 +543,30 @@ fun HomeScreen(
                     onItemClick = onOpenDetail,
                     onAction = { onNavigate(AppTab.SHOWS) },
                     focusSurface = "home.popularShows"
+                )
+            }
+        }
+        if (addonMovies.isNotEmpty()) {
+            item(key = "addonMovies", span = { GridItemSpan(maxLineSpan) }) {
+                PosterRow(
+                    title = "Addon Movies",
+                    items = addonMovies,
+                    onItemClick = onOpenDetail,
+                    actionLabel = "LOAD MORE",
+                    onAction = { vm.loadMoreAddonMovies() },
+                    focusSurface = "home.addonMovies"
+                )
+            }
+        }
+        if (addonShows.isNotEmpty()) {
+            item(key = "addonShows", span = { GridItemSpan(maxLineSpan) }) {
+                PosterRow(
+                    title = "Addon TV Shows",
+                    items = addonShows,
+                    onItemClick = onOpenDetail,
+                    actionLabel = "LOAD MORE",
+                    onAction = { vm.loadMoreAddonShows() },
+                    focusSurface = "home.addonShows"
                 )
             }
         }

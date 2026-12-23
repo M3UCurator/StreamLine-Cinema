@@ -573,7 +573,11 @@ class CinemaRepository(
         }
 
         val addons = settingsStore.settings.value.addons.filter { it.enabled && it.url.isNotBlank() }
-        if (addons.isEmpty()) {
+        // Subtitle-only addons do not provide playable streams; keep them out
+        // of the stream search so they cannot trigger a source switch.
+        val manifests = addons.associateWith { addon -> runCatching { cachedManifest(addon) }.getOrNull() }
+        val streamAddons = AddonFilters.streamAddons(addons, manifests)
+        if (streamAddons.isEmpty()) {
             report(
                 StreamSearchStep(
                     key = "addons",
@@ -608,7 +612,7 @@ class CinemaRepository(
             send(StreamSearchEvent.Finished(emptyList(), steps.toList()))
             return@channelFlow
         }
-        val sources = addons.mapIndexed { index, addon ->
+        val sources = streamAddons.mapIndexed { index, addon ->
             Triple("addon:$index:${addon.url}", addon.name.ifBlank { "Addon ${index + 1}" }, addon)
         }
         sources.forEach { (key, label, _) ->
@@ -754,9 +758,14 @@ class CinemaRepository(
         episode: Int? = null
     ): List<AddonSubtitle> {
         val addons = settingsStore.settings.value.addons.filter { it.enabled && it.url.isNotBlank() }
+        // Only addons that declare a subtitles resource contribute tracks; stream
+        // addons that merely answer /subtitles are ignored to avoid tying
+        // captions to another source.
+        val manifests = addons.associateWith { addon -> runCatching { cachedManifest(addon) }.getOrNull() }
+        val subtitleAddons = AddonFilters.subtitleAddons(addons, manifests)
         // A viewer who has not added a subtitle addon still gets captions: the
         // built-in OpenSubtitles endpoint joins whatever is configured.
-        val sources = StremioAddons.subtitleSources(addons.map { it.url })
+        val sources = StremioAddons.subtitleSources(subtitleAddons.map { it.url })
         // Subtitle ids must belong to this title too; an unverified stored `tt…`
         // would list another title's tracks over the video.
         val identity = verifiedIdentity(item)
@@ -778,6 +787,64 @@ class CinemaRepository(
             .distinctBy { it.url }
             .sortedBy { if (it.lang.startsWith("en", ignoreCase = true)) 0 else 1 }
             .take(60)
+    }
+
+    private val addonCatalogSkip = mutableMapOf<String, Int>()
+    private val addonCatalogExhausted = mutableSetOf<String>()
+
+    fun resetAddonCatalogPagination(type: MediaType? = null) {
+        if (type == null) {
+            addonCatalogSkip.clear()
+            addonCatalogExhausted.clear()
+        } else {
+            val prefix = "${type.name}|"
+            val keys = addonCatalogSkip.keys.filter { it.startsWith(prefix) }
+            keys.forEach { addonCatalogSkip.remove(it) }
+            val exhausted = addonCatalogExhausted.filter { it.startsWith(prefix) }
+            addonCatalogExhausted.removeAll(exhausted)
+        }
+    }
+
+    suspend fun addonCatalogItems(type: MediaType, extras: Map<String, String> = emptyMap()): List<CatalogItem> {
+        val wantedTypes = if (type == MediaType.MOVIE) setOf("movie") else setOf("series", "tv")
+        val addons = settingsStore.settings.value.addons.filter { it.enabled && it.url.isNotBlank() }
+        val collected = mutableListOf<CatalogItem>()
+        for (addon in addons) {
+            val manifest = runCatching { cachedManifest(addon) }.getOrNull() ?: continue
+            val label = addon.name.ifBlank { manifest.name }
+            for (catalog in manifest.catalogs) {
+                if (catalog.type.lowercase(Locale.ROOT) !in wantedTypes) continue
+                val pageKey = "${type.name}|${addon.url}|${catalog.id}"
+                if (pageKey in addonCatalogExhausted) continue
+                val skip = addonCatalogSkip.getOrElse(pageKey) { 0 }
+                val advertised = catalog.extras.map { it.name }.toSet()
+                val supportedExtras = AddonFilters.supported(extras, advertised)
+                val channels = runCatching {
+                    StremioAddons.fetchCatalog(addon.url, catalog.type, catalog.id, supportedExtras, skip)
+                }.getOrDefault(emptyList())
+                if (channels.isEmpty()) {
+                    addonCatalogExhausted.add(pageKey)
+                } else {
+                    addonCatalogSkip[pageKey] = skip + channels.size
+                    for (channel in channels) {
+                        val resolvedTmdbId = if (channel.id.toIntOrNull() != null) {
+                            channel.id.toInt()
+                        } else if (channel.id.startsWith("tt", ignoreCase = true)) {
+                            runCatching { tmdb.findByImdb(channel.id, type)?.tmdbId }.getOrNull()
+                        } else {
+                            null
+                        }
+                        collected += channel.toCatalogItem(
+                            label,
+                            type,
+                            tmdbId = resolvedTmdbId,
+                            imdbId = if (channel.id.startsWith("tt", ignoreCase = true)) channel.id else null
+                        )
+                    }
+                }
+            }
+        }
+        return collected.distinctBy { it.key }
     }
 
     suspend fun liveCatalogs(refreshIptv: Boolean = false): LiveCatalogLoad {

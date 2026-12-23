@@ -1,3 +1,24 @@
+# StreamLine Cinema v12.148
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.
+
+## New in 12.148 — addon catalogs and safer episode handling
+
+- **Addon movie and TV show catalogs browse in-app.** Enabled addons that publish movie or TV catalogs now appear in Home, Movies, TV Shows, Playroom, and Search.
+- **Addon items map to TMDB IDs.** Numeric addon IDs are used as TMDB IDs. IMDb-style IDs resolve to TMDB IDs. Other IDs use a stable negative ID.
+- **Addon series use TMDB seasons.** Series items load TMDB seasons and episodes. Items without a TMDB ID fall back safely.
+- **Filter chips for addon catalogs.** Movies and TV Shows show genre and year filters. Unsupported filters are ignored.
+- **Pagination and in-flight guards.** Catalog pages load per catalog and stop when exhausted.
+- **Stream and subtitle addons are separated.** Stream search uses stream addons only. Subtitle search uses subtitle addons only.
+
+## Assets
+
+The release carries `Cinema231226v12.148.apk` (armeabi-v7a, for TV boxes) and `Cinema231226v12.148-allabis.apk` (all ABIs). Both use the same Android debug certificate as earlier releases. Sizes and SHA-256 digests are recorded in the attached `.release-manifest.json`.
+
+Install the 32-bit build on Android TV boxes. Install the all-ABI build on emulators and 64-bit devices. To update, install the newer APK over the existing app, or use **Settings → About → DOWNLOAD & INSTALL**.
+
+---
+
 # StreamLine Cinema v12.147
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists, built for 32-bit TV boxes.

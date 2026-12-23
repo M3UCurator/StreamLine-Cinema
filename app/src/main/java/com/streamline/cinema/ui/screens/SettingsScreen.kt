@@ -1119,7 +1119,11 @@ fun SettingsScreen(
                                     TvTextField(
                                         value = if (keyMasked) "*****" else keyDraft,
                                         onValueChange = { if (!keyMasked) keyDraft = it },
-                                        placeholder = "e.g. 8f4c1d… or eyJhbGciOi…"
+                                        placeholder = "e.g. 8f4c1d… or eyJhbGciOi…",
+                                        onPaste = { pasted ->
+                                            keyDraft = pasted
+                                            keyHidden = pasted.isBlank()
+                                        }
                                     )
                                     if (keyStored) {
                                         Spacer(Modifier.height(8.dp))

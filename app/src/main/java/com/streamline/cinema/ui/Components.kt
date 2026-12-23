@@ -70,6 +70,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -234,7 +237,8 @@ fun TvTextField(
     minLines: Int = 1,
     maxLines: Int = 1,
     leadingGlyph: String? = null,
-    focusRequester: FocusRequester? = null
+    focusRequester: FocusRequester? = null,
+    onPaste: ((String) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     // The IME is opt-in: D-pad focus alone must never throw a phone keyboard over
@@ -243,6 +247,8 @@ fun TvTextField(
     val fieldFocus = remember { focusRequester ?: FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
+    val pasteValue: (String) -> Unit = onPaste ?: onValueChange
     val shape = RoundedCornerShape(CinemaDimens.CardRadius)
 
     LaunchedEffect(editing) {
@@ -275,6 +281,22 @@ fun TvTextField(
                 }
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val ctrlPressed = event.nativeKeyEvent.isCtrlPressed ||
+                        (event.nativeKeyEvent.metaState and android.view.KeyEvent.META_CTRL_ON) != 0 ||
+                        (event.nativeKeyEvent.metaState and android.view.KeyEvent.META_META_ON) != 0
+                    if (ctrlPressed) {
+                        when (event.key) {
+                            Key.V -> {
+                                clipboardText(context)?.takeIf { it.isNotBlank() }?.let(pasteValue)
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.C -> {
+                                copyToClipboard(context, value)
+                                return@onPreviewKeyEvent true
+                            }
+                            else -> { }
+                        }
+                    }
                     when (event.key) {
                         Key.DirectionCenter, Key.Enter -> {
                             editing = true
@@ -355,14 +377,31 @@ fun TvTextField(
                 Modifier
                     .matchParentSize()
                     .pointerInput(Unit) {
-                        detectTapGestures(onTap = {
-                            editing = true
-                            runCatching { fieldFocus.requestFocus() }
-                        })
+                        detectTapGestures(
+                            onTap = {
+                                editing = true
+                                runCatching { fieldFocus.requestFocus() }
+                            },
+                            onLongPress = {
+                                clipboardText(context)?.takeIf { it.isNotBlank() }?.let(pasteValue)
+                            }
+                        )
                     }
             )
         }
     }
+}
+
+fun clipboardText(context: Context): String? {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
+    val clip = clipboard.primaryClip ?: return null
+    if (clip.itemCount == 0) return null
+    return clip.getItemAt(0).coerceToText(context)?.toString()
+}
+
+fun copyToClipboard(context: Context, text: String, label: String = "Text") {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
 @Composable

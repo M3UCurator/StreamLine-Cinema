@@ -25,13 +25,15 @@
  * the token is carried into rewritten playlist URLs automatically.
  */
 
-const { Readable } = require('node:stream');
+const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const MAX_PLAYLIST_BYTES = 4 * 1024 * 1024;
+const UPSTREAM_TIMEOUT_MS = 30_000;
+const REMEMBERED_URL_LIMIT = 512;
 const PASS_THROUGH_HEADERS = [
   'content-type',
   'content-length',
@@ -40,7 +42,8 @@ const PASS_THROUGH_HEADERS = [
   'etag',
   'last-modified',
   'cache-control',
-  'expires'
+  'expires',
+  'retry-after'
 ];
 const FORWARD_REQUEST_HEADERS = new Set([
   'user-agent',
@@ -53,7 +56,7 @@ const FORWARD_REQUEST_HEADERS = new Set([
   'accept',
   'accept-language'
 ]);
-const URI_ATTRIBUTE = /URI="([^"]+)"/g;
+const URI_ATTRIBUTE = /URI=(?:"([^"]+)"|([^,\s]+))/gi;
 
 // Explicit stream types. Native players pick their demuxer from Content-Type,
 // so a provider that omits the header or answers application/octet-stream must
@@ -125,7 +128,7 @@ function applyCors(res) {
   );
   res.setHeader(
     'Access-Control-Expose-Headers',
-    'Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified'
+    'Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified, Retry-After'
   );
 }
 
@@ -173,6 +176,65 @@ function decodeHeaderBlob(raw) {
   }
 }
 
+const goneTargets = new Map();
+const limitedTargets = new Map();
+
+function pruneMemory(map, now) {
+  for (const [key, until] of map) {
+    if (map === limitedTargets && until <= now) map.delete(key);
+  }
+  while (map.size > REMEMBERED_URL_LIMIT) {
+    map.delete(map.keys().next().value);
+  }
+}
+
+function rememberGone(target, limitTarget) {
+  const now = Date.now();
+  pruneMemory(goneTargets, now);
+  goneTargets.set(target, now);
+  pruneMemory(limitedTargets, now);
+  limitedTargets.delete(limitTarget);
+}
+
+// 429 memory is keyed by origin + path, not the full query string. A provider
+// that rotates its token on each retry must not get a fresh probe per token.
+function limitKeyFor(url) {
+  return `${url.origin}${url.pathname}`;
+}
+
+function rememberLimited(target, retryAfterSeconds) {
+  const now = Date.now();
+  const seconds = Number.isFinite(retryAfterSeconds)
+    ? Math.min(180, Math.max(5, Math.trunc(retryAfterSeconds)))
+    : 60;
+  pruneMemory(limitedTargets, now);
+  limitedTargets.set(target, now + seconds * 1000);
+  while (limitedTargets.size > REMEMBERED_URL_LIMIT) {
+    limitedTargets.delete(limitedTargets.keys().next().value);
+  }
+}
+
+function rememberedBlock(target, limitTarget) {
+  const now = Date.now();
+  pruneMemory(goneTargets, now);
+  pruneMemory(limitedTargets, now);
+  if (goneTargets.has(target)) return { status: 410 };
+  const until = limitedTargets.get(limitTarget);
+  if (until && until > now) {
+    return { status: 429, retryAfter: Math.ceil((until - now) / 1000) };
+  }
+  return null;
+}
+
+function parseRetryAfterSeconds(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return null;
+  if (/^\d+$/.test(value)) return Number(value);
+  const at = Date.parse(value);
+  if (Number.isFinite(at)) return Math.max(0, Math.ceil((at - Date.now()) / 1000));
+  return null;
+}
+
 function upstreamHeaders(req, query) {
   const headers = { 'user-agent': BROWSER_UA, accept: '*/*' };
   Object.assign(headers, decodeHeaderBlob(query.get('h')));
@@ -193,14 +255,40 @@ function proxyBase(req) {
   return `${proto}://${host}/api/p`;
 }
 
-function proxiedLink(absolute, base, headerBlob, token) {
+function headerBlobForLink(absolute, allowedOrigin, headerBlob) {
+  if (!headerBlob) return '';
+  try {
+    const origin = new URL(absolute).origin;
+    if (origin === allowedOrigin) return headerBlob;
+    // Never send cookies or Authorization to a different origin. Other
+    // headers (for example Referer) stay so a CDN-bound segment still plays.
+    const parsed = JSON.parse(Buffer.from(headerBlob, 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '';
+    let changed = false;
+    for (const key of Object.keys(parsed)) {
+      const lower = key.toLowerCase();
+      if (lower === 'authorization' || lower === 'cookie') {
+        delete parsed[key];
+        changed = true;
+      }
+    }
+    return changed
+      ? Buffer.from(JSON.stringify(parsed), 'utf8').toString('base64url')
+      : headerBlob;
+  } catch {
+    return '';
+  }
+}
+
+function proxiedLink(absolute, base, headerBlob, token, allowedOrigin) {
   const params = new URLSearchParams({ url: absolute });
-  if (headerBlob) params.set('h', headerBlob);
+  const blob = headerBlobForLink(absolute, allowedOrigin, headerBlob);
+  if (blob) params.set('h', blob);
   if (token) params.set('token', token);
   return `${base}?${params.toString()}`;
 }
 
-function rewritePlaylist(text, playlistUrl, base, headerBlob, token) {
+function rewritePlaylist(text, playlistUrl, base, headerBlob, token, allowedOrigin) {
   return text
     .split('\n')
     .map((raw) => {
@@ -208,13 +296,17 @@ function rewritePlaylist(text, playlistUrl, base, headerBlob, token) {
       const trimmed = line.trim();
       if (!trimmed) return '';
       if (trimmed.startsWith('#')) {
-        return trimmed.replace(URI_ATTRIBUTE, (match, uri) => {
-          const absolute = resolve(uri, playlistUrl);
-          return absolute ? `URI="${proxiedLink(absolute, base, headerBlob, token)}"` : match;
+        return trimmed.replace(URI_ATTRIBUTE, (match, quoted, bare) => {
+          const absolute = resolve(quoted || bare, playlistUrl);
+          return absolute
+            ? `URI="${proxiedLink(absolute, base, headerBlob, token, allowedOrigin)}"`
+            : match;
         });
       }
       const absolute = resolve(trimmed, playlistUrl);
-      return absolute ? proxiedLink(absolute, base, headerBlob, token) : trimmed;
+      return absolute
+        ? proxiedLink(absolute, base, headerBlob, token, allowedOrigin)
+        : trimmed;
     })
     .join('\n');
 }
@@ -238,6 +330,39 @@ function isPlaylist(response, target) {
   } catch {
     return false;
   }
+}
+
+async function readPlaylistBody(body, maxBytes, onChunk) {
+  if (!body) return Buffer.alloc(0);
+  const reader = body.getReader();
+  const chunks = [];
+  let total = 0;
+  let exceeded = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (onChunk) onChunk();
+      total += value.byteLength;
+      if (total > maxBytes) {
+        exceeded = true;
+        const error = new Error('Playlist is too large to rewrite');
+        error.code = 'PLAYLIST_TOO_LARGE';
+        throw error;
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    if (exceeded) {
+      try {
+        await reader.cancel();
+      } catch {
+        // The body is already aborted or closed.
+      }
+    }
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
 }
 
 async function handler(req, res) {
@@ -283,6 +408,30 @@ async function handler(req, res) {
 
   const headerBlob = query.get('h') || '';
   const token = query.get('token') || '';
+  const targetKey = parsed.toString();
+  const limitKey = limitKeyFor(parsed);
+  const blocked = rememberedBlock(targetKey, limitKey);
+  if (blocked) {
+    if (blocked.retryAfter) res.setHeader('Retry-After', String(blocked.retryAfter));
+    return sendError(
+      res,
+      blocked.status,
+      blocked.status === 410
+        ? 'Stream unavailable this session'
+        : 'Provider is limiting this stream'
+    );
+  }
+
+  let timedOut = false;
+  let upstreamTimer = null;
+  const armUpstreamTimeout = () => {
+    if (upstreamTimer) clearTimeout(upstreamTimer);
+    upstreamTimer = setTimeout(() => {
+      timedOut = true;
+      abort.abort();
+    }, UPSTREAM_TIMEOUT_MS);
+  };
+  armUpstreamTimeout();
 
   let upstream;
   try {
@@ -293,16 +442,33 @@ async function handler(req, res) {
       signal: abort.signal
     });
   } catch (error) {
+    clearTimeout(upstreamTimer);
     // An abort here is the client leaving before any byte went upstream.
     if (clientGone) return;
+    if (timedOut) return sendError(res, 504, 'Upstream timed out');
     return sendError(res, 502, `Upstream unreachable: ${error.message}`);
+  }
+
+  if (upstream.status === 404 || upstream.status === 410) {
+    rememberGone(targetKey, limitKey);
+  } else if (upstream.status === 429) {
+    rememberLimited(limitKey, parseRetryAfterSeconds(upstream.headers.get('retry-after')));
   }
 
   try {
     if (isPlaylist(upstream, parsed.toString())) {
-      const buffer = Buffer.from(await upstream.arrayBuffer());
-      if (buffer.length > MAX_PLAYLIST_BYTES) {
-        return sendError(res, 502, 'Playlist is too large to rewrite');
+      let buffer;
+      try {
+        buffer = await readPlaylistBody(
+          upstream.body,
+          MAX_PLAYLIST_BYTES,
+          armUpstreamTimeout
+        );
+      } catch (error) {
+        if (error && error.code === 'PLAYLIST_TOO_LARGE') {
+          return sendError(res, 502, 'Playlist is too large to rewrite');
+        }
+        throw error;
       }
       const text = buffer.toString('utf8');
       const finalUrl = upstream.url || parsed.toString();
@@ -311,7 +477,8 @@ async function handler(req, res) {
         finalUrl,
         proxyBase(req),
         headerBlob,
-        token
+        token,
+        parsed.origin
       );
       res.statusCode = upstream.status;
       res.setHeader(
@@ -360,8 +527,14 @@ async function handler(req, res) {
     // so the player's range retry re-fetches it instead of accepting a short
     // read as a complete segment.
     const stream = Readable.fromWeb(upstream.body);
+    const idleWatch = new Transform({
+      transform(chunk, encoding, callback) {
+        armUpstreamTimeout();
+        callback(null, chunk);
+      }
+    });
     try {
-      await pipeline(stream, res);
+      await pipeline(stream, idleWatch, res);
     } catch (error) {
       if (error && error.code !== 'ERR_STREAM_PREMATURE_CLOSE' && !clientGone) {
         res.destroy(error);
@@ -369,7 +542,13 @@ async function handler(req, res) {
     }
     return;
   } catch (error) {
-    sendError(res, 502, `Proxy failed: ${error.message}`);
+    if (timedOut && !res.headersSent) {
+      sendError(res, 504, 'Upstream timed out');
+    } else {
+      sendError(res, 502, `Proxy failed: ${error.message}`);
+    }
+  } finally {
+    clearTimeout(upstreamTimer);
   }
 }
 

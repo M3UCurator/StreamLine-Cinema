@@ -579,6 +579,8 @@ object PinKeyCapture {
     }
 }
 
+private val PosterFallbackBrush = Brush.linearGradient(listOf(Cinema.Panel, Cinema.PanelRaised))
+
 @Composable
 fun PosterImage(
     url: String?,
@@ -587,15 +589,26 @@ fun PosterImage(
     title: String = "",
     // Cards that carry their own spoken description pass null so the artwork is
     // not announced twice through the merged semantics node.
-    description: String? = title
+    description: String? = title,
+    targetWidth: Int = 0,
+    targetHeight: Int = 0
 ) {
     val context = LocalContext.current
     // Coil restarts a request whenever it is handed a new instance, and every
     // focus change recomposes the card: one remembered request per URL keeps a
     // D-pad run through a rail from re-dispatching artwork already on screen.
-    val request = remember(url, context) {
+    val request = remember(url, context, targetWidth, targetHeight) {
         url?.takeIf { it.isNotBlank() }
-            ?.let { data -> ImageRequest.Builder(context).data(data).build() }
+            ?.let { data ->
+                ImageRequest.Builder(context)
+                    .data(data)
+                    .apply {
+                        if (targetWidth > 0 && targetHeight > 0) {
+                            size(targetWidth, targetHeight)
+                        }
+                    }
+                    .build()
+            }
     }
     Box(modifier = modifier.background(Cinema.Panel)) {
         if (request != null) {
@@ -609,7 +622,7 @@ fun PosterImage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Brush.linearGradient(listOf(Cinema.Panel, Cinema.PanelRaised))),
+                    .background(PosterFallbackBrush),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

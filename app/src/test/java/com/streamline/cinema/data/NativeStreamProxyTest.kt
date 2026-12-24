@@ -676,4 +676,84 @@ class NativeStreamProxyTest {
             server.close()
         }
     }
+
+    @Test
+    fun replacingASessionCancelsTheOldLeaseAndServesTheNewOne() {
+        val server = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 10_000
+        val firstSeen = java.util.concurrent.CountDownLatch(1)
+        val playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg.ts\n"
+        Thread {
+            runCatching {
+                // First connection: accept the request, then hold without answering.
+                server.accept().use { client ->
+                    client.soTimeout = 10_000
+                    client.getInputStream().bufferedReader(Charsets.ISO_8859_1).apply {
+                        readLine()
+                        while (readLine()?.isNotEmpty() == true) Unit
+                    }
+                    firstSeen.countDown()
+                    // Wait for the lease cancel to close this socket.
+                    runCatching { client.getInputStream().read() }
+                }
+            }
+            runCatching {
+                server.accept().use { client ->
+                    client.soTimeout = 10_000
+                    client.getInputStream().bufferedReader(Charsets.ISO_8859_1).apply {
+                        readLine()
+                        while (readLine()?.isNotEmpty() == true) Unit
+                    }
+                    val body = playlist.toByteArray()
+                    client.getOutputStream().apply {
+                        write(
+                            ("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\n" +
+                                "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n")
+                                .toByteArray(Charsets.US_ASCII)
+                        )
+                        write(body)
+                        flush()
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+        try {
+            val base = "http://localhost:${server.localPort}/live/index.m3u8"
+            val first = NativeStreamProxy.proxyHls(base, "UA-lease")
+                ?: error("proxy did not start")
+            val firstResult = java.util.concurrent.CompletableFuture<Int>()
+            Thread {
+                val code = runCatching {
+                    val connection = java.net.URL(first.url).openConnection()
+                    connection.connectTimeout = 5_000
+                    connection.readTimeout = 10_000
+                    connection.getInputStream().use { it.readBytes() }
+                    200
+                }.getOrDefault(-1)
+                firstResult.complete(code)
+            }.apply {
+                isDaemon = true
+                start()
+            }
+            assertTrue(firstSeen.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val second = NativeStreamProxy.proxyHls(base, "UA-lease")
+                ?: error("proxy did not start")
+            assertEquals(first.streamId, second.streamId)
+            assertNotEquals(first.leaseId, second.leaseId)
+            // The old request must end quickly once the lease is replaced.
+            firstResult.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            val connection = java.net.URL(second.url).openConnection()
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            val body = connection.getInputStream().use {
+                it.readBytes().toString(Charsets.UTF_8)
+            }
+            assertTrue(body.startsWith("#EXTM3U"))
+        } finally {
+            server.close()
+        }
+    }
 }

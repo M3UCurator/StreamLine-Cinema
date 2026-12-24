@@ -184,9 +184,19 @@ internal class StallWatchdog(
         }
         val position = player.currentPosition
         val buffered = player.bufferedPosition
-        val moved = anchorPosition == Long.MIN_VALUE ||
-            abs(position - anchorPosition) >= minProgressMs ||
+        val positionMoved = anchorPosition == Long.MIN_VALUE ||
+            abs(position - anchorPosition) >= minProgressMs
+        val bufferedMoved = anchorBuffered == Long.MIN_VALUE ||
             abs(buffered - anchorBuffered) >= minProgressMs
+        // A READY player must advance its playhead to count as alive. Loader
+        // growth while presentation is frozen (decoder stall, audio underrun)
+        // used to reset the stall timer, hiding a frozen picture behind a full
+        // buffer. Buffer growth is progress only while the player is refilling.
+        val moved = if (player.playbackState == Player.STATE_READY) {
+            positionMoved
+        } else {
+            positionMoved || bufferedMoved
+        }
         if (moved) {
             anchorPosition = position
             anchorBuffered = buffered

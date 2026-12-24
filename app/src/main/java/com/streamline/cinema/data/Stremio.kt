@@ -180,7 +180,9 @@ data class AddonManifest(
 data class AddonSubtitle(
     val url: String,
     val lang: String = "",
-    val label: String? = null
+    val label: String? = null,
+    /** Request headers kept out of the subtitle URI and read via SubtitleUriRegistry. */
+    val headers: Map<String, String> = emptyMap()
 ) {
     companion object {
         fun fromJson(o: JSONObject): AddonSubtitle? {
@@ -507,7 +509,9 @@ data class StreamProbe(
     /** Manifest body when the probe fetched one; DRM detection reuses it. */
     val manifest: String? = null,
     /** HLS/DASH/Smooth detected from the redirect target or its Content-Type. */
-    val kind: StreamKind? = null
+    val kind: StreamKind? = null,
+    /** True when a 2xx response was inspected, even if [kind] stayed null. */
+    val kindChecked: Boolean = false
 ) {
     val playable: Boolean get() = error == null
 
@@ -1313,39 +1317,89 @@ object StremioAddons {
                     val finalHttp = finalUrl.toHttpUrlOrNull()
                         ?: return@withContext StreamProbe(url, "invalid redirect target")
                     val contentType = resolved.contentType.orEmpty()
-                    val kind = StreamUrls.kindOf(finalUrl, contentType)
-                    if (kind == null || kind == StreamKind.SMOOTH) {
-                        return@withContext StreamProbe(finalUrl, kind = kind)
+                    var kind = StreamUrls.kindOf(finalUrl, contentType)
+                    var sniffedManifest: String? = null
+                    if (kind == null) {
+                        // An extensionless endpoint labeled octet-stream can still
+                        // be a manifest. Sniff a small prefix here so the player
+                        // does not fetch the same URL a second time to decide.
+                        val responseBody = response.body
+                        if (responseBody != null) {
+                            val stream = responseBody.byteStream()
+                            try {
+                                val head = ByteArray(4096)
+                                var headLength = 0
+                                while (headLength < head.size) {
+                                    val read = stream.read(head, headLength, head.size - headLength)
+                                    if (read < 0) break
+                                    headLength += read
+                                }
+                                val prefix = String(head, 0, headLength, Charsets.UTF_8)
+                                kind = StreamUrls.kindOf(finalUrl, contentType, prefix)
+                                if (kind == StreamKind.HLS || kind == StreamKind.DASH) {
+                                    val out = ByteArrayOutputStream()
+                                    out.write(head, 0, headLength)
+                                    val chunk = ByteArray(16 * 1024)
+                                    while (true) {
+                                        val read = stream.read(chunk)
+                                        if (read < 0) break
+                                        if (out.size() + read > 512 * 1024) {
+                                            throw IOException("Response exceeds 512 KiB probe limit")
+                                        }
+                                        out.write(chunk, 0, read)
+                                    }
+                                    sniffedManifest = String(out.toByteArray(), Charsets.UTF_8)
+                                }
+                            } finally {
+                                stream.close()
+                            }
+                        }
+                    }
+                    if (kind == null) {
+                        return@withContext StreamProbe(finalUrl, kind = null, kindChecked = true)
+                    }
+                    if (kind == StreamKind.SMOOTH) {
+                        return@withContext StreamProbe(finalUrl, kind = kind, kindChecked = true)
                     }
                     val isDash = kind == StreamKind.DASH
-                    val body = response.bodyStringCapped(512 * 1024)
+                    val body = sniffedManifest ?: response.bodyStringCapped(512 * 1024)
                     if (isDash) {
                         // The manifest body carries <ContentProtection>/<ms:laurl>,
                         // which Media3 ignores; the caller parses it for DRM.
                         return@withContext if (body.isBlank()) {
-                            StreamProbe(finalUrl, "empty manifest", kind = kind)
+                            StreamProbe(finalUrl, "empty manifest", kind = kind, kindChecked = true)
                         } else {
-                            StreamProbe(finalUrl, manifest = body, kind = kind)
+                            StreamProbe(finalUrl, manifest = body, kind = kind, kindChecked = true)
                         }
                     }
                     if (body.isBlank()) {
-                        return@withContext StreamProbe(finalUrl, "empty playlist", kind = kind)
+                        return@withContext StreamProbe(finalUrl, "empty playlist", kind = kind, kindChecked = true)
                     }
                     // Some CDNs answer with a header-only master (no variants) that
                     // would leave the player spinning forever.
                     if (!body.contains("#EXT-X-STREAM-INF") && !body.contains("#EXTINF")) {
-                        return@withContext StreamProbe(finalUrl, "empty playlist", kind = kind)
+                        return@withContext StreamProbe(finalUrl, "empty playlist", kind = kind, kindChecked = true)
                     }
                     // Media playlists point straight at segments; only masters list variants.
                     if (!body.contains("#EXT-X-STREAM-INF")) {
-                        return@withContext StreamProbe(finalUrl, manifest = body, kind = kind)
+                        return@withContext StreamProbe(finalUrl, manifest = body, kind = kind, kindChecked = true)
                     }
                     val variant = body.lineSequence()
                         .map(String::trim)
                         .firstOrNull { it.startsWith("http") || (it.isNotBlank() && !it.startsWith("#")) }
-                        ?: return@withContext StreamProbe(finalUrl, manifest = body, kind = kind)
+                        ?: return@withContext StreamProbe(
+                            finalUrl,
+                            manifest = body,
+                            kind = kind,
+                            kindChecked = true
+                        )
                     val variantUrl = finalHttp.resolve(variant)
-                        ?: return@withContext StreamProbe(finalUrl, manifest = body, kind = kind)
+                        ?: return@withContext StreamProbe(
+                            finalUrl,
+                            manifest = body,
+                            kind = kind,
+                            kindChecked = true
+                        )
                     probeClient.awaitRedirects(request(variantUrl)).use { copy ->
                         if (copy.code !in 200..299) {
                             if (copy.code == 404 || copy.code == 410) {
@@ -1359,7 +1413,13 @@ object StremioAddons {
                                     )
                                 )
                             }
-                            StreamProbe(url, "link expired (HTTP ${copy.code})", copy.code, kind = kind)
+                            StreamProbe(
+                                url,
+                                "link expired (HTTP ${copy.code})",
+                                copy.code,
+                                kind = kind,
+                                kindChecked = true
+                            )
                         } else {
                             // Some packagers put SAMPLE-AES KEY tags only in the
                             // media playlist, not in the master.
@@ -1369,7 +1429,12 @@ object StremioAddons {
                             } else {
                                 body
                             }
-                            StreamProbe(finalUrl, manifest = combined, kind = kind)
+                            StreamProbe(
+                                finalUrl,
+                                manifest = combined,
+                                kind = kind,
+                                kindChecked = true
+                            )
                         }
                     }
                 }

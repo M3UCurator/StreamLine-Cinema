@@ -54,12 +54,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -153,6 +155,8 @@ import com.streamline.cinema.data.PlaybackOption
 import com.streamline.cinema.data.PlaybackPlan
 import com.streamline.cinema.data.PlayerUaPreset
 import com.streamline.cinema.data.RelayService
+import com.streamline.cinema.data.SeriesEpisodeTarget
+import com.streamline.cinema.data.PlaybackTelemetry
 import com.streamline.cinema.data.SessionUrlMemory
 import com.streamline.cinema.data.SkipKind
 import com.streamline.cinema.data.SkipSegments
@@ -165,6 +169,10 @@ import com.streamline.cinema.data.StreamSearchPhase
 import com.streamline.cinema.data.StreamSearchStep
 import com.streamline.cinema.data.StreamUrls
 import com.streamline.cinema.data.StremioAddons
+import com.streamline.cinema.data.SubtitleHandler
+import com.streamline.cinema.data.SubtitleLanguages
+import com.streamline.cinema.data.SubtitleUriRegistry
+import com.streamline.cinema.data.SubtitleUris
 import com.streamline.cinema.data.TransportVerdict
 import com.streamline.cinema.data.WatchProgress
 import com.streamline.cinema.data.awaitText
@@ -188,8 +196,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
@@ -209,6 +215,21 @@ private enum class AspectMode(
 private enum class OsdPanel { AUDIO, SUBTITLES, OVERFLOW, TOOLS, QUALITY, TRANSPORT, INFO, STATS }
 
 private enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK }
+
+private val OsdScrimBrush = Brush.verticalGradient(
+    listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent)
+)
+private val NextUpScrimBrush = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.10f),
+    1f to Color.Black.copy(alpha = 0.66f)
+)
+private val OsdPillShape = RoundedCornerShape(CinemaDimens.PillRadius)
+private val OsdControlShape = RoundedCornerShape(CinemaDimens.ControlRadius)
+private val OsdCardShape = RoundedCornerShape(CinemaDimens.CardRadius)
+private val OsdSideSheetShape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
+private val OsdSliderShape = RoundedCornerShape(4.dp)
+private val OsdTrackShape = RoundedCornerShape(2.dp)
+private val NetworkBpsProbe: () -> Long = { PlaybackBandwidth.estimateBps() }
 
 // Live edge policy for HLS and DASH. Keep a practical cushion (4.5 s target)
 // and only nudge speed gently around it. A forward jump happens only when the
@@ -323,6 +344,9 @@ fun PlayerScreen(
     // language defaults are read once rather than observed.
     val activeProfile = app?.container?.profileStore?.active?.value ?: CinemaProfile.default()
     val itemKey = item?.key
+    DisposableEffect(Unit) {
+        onDispose { SubtitleUriRegistry.clearAll() }
+    }
 
     // A series launched without episode context starts at its first real slot.
     // Blindly falling back to S1E1 is what made the player search (and play) an
@@ -638,7 +662,7 @@ fun PlayerScreen(
         mutableStateOf<List<AddonSubtitle>>(emptyList())
     }
 
-    LaunchedEffect(itemKey, activeSeason, activeEpisode) {
+    LaunchedEffect(itemKey, activeSeason, activeEpisode, preferredSubtitleLanguages) {
         val target = item
         val repo = repository
         // The built-in subtitle addon serves a fresh install too, so this no
@@ -648,7 +672,9 @@ fun PlayerScreen(
             return@LaunchedEffect
         }
         addonSubtitles = withTimeoutOrNull(6_000L) {
-            runCatching { repo.addonSubtitles(target, activeSeason, activeEpisode) }.getOrDefault(emptyList())
+            runCatching {
+                repo.addonSubtitles(target, activeSeason, activeEpisode, preferredSubtitleLanguages)
+            }.getOrDefault(emptyList())
         }.orEmpty()
     }
 
@@ -865,6 +891,7 @@ fun PlayerScreen(
     val playbackKind = remember(current) {
         current?.streamKind ?: StreamUrls.kindOf(current?.url)
     }
+    val kindChecked = remember(current) { current?.kindChecked == true }
     // HLS can play either from the origin or through the loopback proxy, which
     // re-sends playlists, keys and segments with the configured browser profile.
     // AUTO starts direct and falls back to the proxy when the origin refuses the
@@ -1108,11 +1135,6 @@ fun PlayerScreen(
     LaunchedEffect(builtPlayer, profile.userAgent, profile.headers) {
         builtPlayer?.liveHeaders?.update(profile.userAgent, profile.headers)
     }
-    // The preferred display mode is owned by the player window; hand the
-    // launcher back its original rate instead of leaving it at 24 Hz.
-    DisposableEffect(Unit) {
-        onDispose { FrameRateMatching.restore(activity) }
-    }
 
     // Android 12+ can retime the HDMI link without blanking (HDMI 2.1a QMS),
     // but only when the request goes through the strategy-aware frame-rate
@@ -1281,6 +1303,7 @@ fun PlayerScreen(
     // player is pushed out of its retry loop instead of waiting it out.
     val proxyTrips = remember(playbackUrl) { MutableSharedFlow<String>(extraBufferCapacity = 4) }
     var proxyStreamId by remember(playbackUrl) { mutableStateOf<String?>(null) }
+    var proxyLeaseId by remember(playbackUrl) { mutableLongStateOf(0L) }
     var lastRecoveryAt by remember(playbackUrl) { mutableLongStateOf(0L) }
 
     // A frozen playhead otherwise keeps the loader retrying for over a minute.
@@ -1308,6 +1331,7 @@ fun PlayerScreen(
     }
 
     fun recoverStalledPlayback(title: String, detail: String) {
+        PlaybackTelemetry.record(PlaybackTelemetry.Counter.RECOVERY_ATTEMPT)
         // Most stalls are the provider recycling a session, so re-prepare the
         // same source before the panel (and its failover) takes over. The
         // budget is shared with error reconnects: a source that keeps freezing
@@ -1387,6 +1411,7 @@ fun PlayerScreen(
             reloadToken++
             return
         }
+        PlaybackTelemetry.record(PlaybackTelemetry.Counter.RECOVERY_PANEL)
         nativeError = PlaybackFailure(
             kind = FailureKind.NETWORK,
             title = title,
@@ -1589,7 +1614,6 @@ fun PlayerScreen(
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(false) }
     var positionMs by remember { mutableStateOf(0L) }
-    var bufferedMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
 
     // Credits start minutes before the file ends, so that marker — not EOF —
@@ -1603,49 +1627,36 @@ fun PlayerScreen(
                 ?: if (segmentsResolved) fallbackCreditsStartMs(durationMs) else null
         }
     }
-    val upNextState = when (val offer = nextUpOffer) {
-        null -> UpNextState()
-        else -> when (val countdown = offer.countdown) {
-            is NextUpCountdown.Playhead -> calculateUpNextState(
+    // Compute the arm condition without reading positionMs in the root body,
+    // so the 1 s playhead poll does not recompose the whole player.
+    val nextUpReady by remember(
+        creditsStartMs, durationMs, nextSlot, nextUpSlot, nextUpCancelled, isLive, item?.isSeries
+    ) {
+        derivedStateOf {
+            if (nextSlot == null || isLive || nextUpCancelled || nextUpSlot != null) {
+                return@derivedStateOf false
+            }
+            val offer = calculateUpNextState(
                 currentPositionMs = positionMs,
                 durationMs = durationMs,
                 creditsStartMs = creditsStartMs,
                 isMovie = item?.isSeries != true,
                 isDismissed = nextUpCancelled
             )
-            // End-of-file offer: the player is parked on the last frame, so feed
-            // the countdown a synthetic window driven by wall time.
-            is NextUpCountdown.WallClock -> calculateUpNextState(
-                currentPositionMs = countdown.totalMs - countdown.remainingMs,
-                durationMs = countdown.totalMs,
-                creditsStartMs = 0L,
-                isMovie = false,
-                isDismissed = nextUpCancelled
-            )
+            if (!offer.isVisible) return@derivedStateOf false
+            // Seeking into the final seconds should not switch episodes on its own;
+            // the offer only arms while there is still something to hand off to.
+            positionMs < durationMs - CREDITS_END_MARGIN_S * 1_000L
         }
     }
-    LaunchedEffect(
-        creditsStartMs, positionMs, durationMs, nextSlot, nextUpSlot, nextUpCancelled, isLive,
-        item?.isSeries
-    ) {
+    LaunchedEffect(nextUpReady) {
+        if (!nextUpReady) return@LaunchedEffect
         val slot = nextSlot ?: return@LaunchedEffect
-        if (isLive || nextUpCancelled || nextUpSlot != null) return@LaunchedEffect
-        val offer = calculateUpNextState(
-            currentPositionMs = positionMs,
-            durationMs = durationMs,
-            creditsStartMs = creditsStartMs,
-            isMovie = item?.isSeries != true,
-            isDismissed = nextUpCancelled
-        )
-        if (!offer.isVisible) return@LaunchedEffect
         val dueAt = durationMs - CREDITS_END_MARGIN_S * 1_000L
-        // Seeking into the final seconds should not switch episodes on its own;
-        // the offer only arms while there is still something to hand off to.
-        if (positionMs >= dueAt) return@LaunchedEffect
         nextUpOffer = UpNextOffer(slot, NextUpCountdown.Playhead(dueAt))
     }
 
-    LaunchedEffect(nextUpSlot, nextUpOffer?.countdown is NextUpCountdown.WallClock) {
+    LaunchedEffect(nextUpSlot, nextUpOffer?.countdown) {
         val offer = nextUpOffer ?: return@LaunchedEffect
         when (val countdown = offer.countdown) {
             is NextUpCountdown.Playhead -> {
@@ -1654,17 +1665,9 @@ fun PlayerScreen(
                 while (positionMs < countdown.dueAtMs) delay(200L)
             }
             is NextUpCountdown.WallClock -> {
-                val deadline = SystemClock.elapsedRealtime() + countdown.remainingMs
-                while (true) {
-                    val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-                    val current = nextUpOffer
-                    if (current == null || current.slot != offer.slot) return@LaunchedEffect
-                    nextUpOffer = current.copy(
-                        countdown = NextUpCountdown.WallClock(remaining, countdown.totalMs)
-                    )
-                    if (remaining <= 0L) break
-                    delay(100L)
-                }
+                val remaining = (countdown.deadlineMs - SystemClock.elapsedRealtime())
+                    .coerceAtLeast(0L)
+                if (remaining > 0L) delay(remaining)
             }
         }
         nextUpOffer = null
@@ -1672,7 +1675,6 @@ fun PlayerScreen(
     }
 
     var liveGuide by remember { mutableStateOf(EpgGuide.EMPTY) }
-    var liveNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var audioAudit by remember { mutableStateOf<AudioAudit?>(null) }
     var videoPixelSize by remember { mutableStateOf(IntSize.Zero) }
     var isScrubbing by remember { mutableStateOf(false) }
@@ -1713,9 +1715,10 @@ fun PlayerScreen(
                 // takes the rate through QMS when the TV/link can do it and
                 // otherwise leaves the display alone.
                 seamlessRate.request(seamlessRequestRate(rate, target.playbackParameters.speed))
-            } else {
-                FrameRateMatching.apply(activity, rate)
             }
+            // Android 11 and older have no seamless switch. Setting a display
+            // mode there forces a full HDMI mode change and blanks the screen,
+            // so the display rate stays untouched.
         }
         // A retained live engine carries the previous channel's overrides, so
         // the preferred language and the saved picks are scoped to the item,
@@ -1750,7 +1753,10 @@ fun PlayerScreen(
                         val windowMs = NEXT_UP_SECONDS * 1_000L
                         nextUpOffer = UpNextOffer(
                             slot,
-                            NextUpCountdown.WallClock(windowMs, windowMs)
+                            NextUpCountdown.WallClock(
+                                deadlineMs = SystemClock.elapsedRealtime() + windowMs,
+                                totalMs = windowMs
+                            )
                         )
                     } else if (isLive) {
                         // A provider that ends its live playlist (placeholder
@@ -1905,7 +1911,7 @@ fun PlayerScreen(
                 // hiccup is not gating, and the next tune still starts direct.
                 if (proxyCapable && directRoute && !directFailed &&
                     transportMode == TransportMode.AUTO &&
-                    error.isRetryableInPlace() &&
+                    error.shouldRetryDirectThroughProxy() &&
                     !error.isLicenceAcquisitionFailure()
                 ) {
                     directFailed = true
@@ -2088,7 +2094,25 @@ fun PlayerScreen(
         resetKey = healthResetToken,
         onIssue = { issue ->
             lastHealthIssue = issue
+            PlaybackTelemetry.record(
+                when (issue.kind) {
+                    PlaybackHealthIssueKind.AV_CLOCK_DRIFT ->
+                        PlaybackTelemetry.Counter.HEALTH_DRIFT
+                    PlaybackHealthIssueKind.SEGMENT_DISCONTINUITY ->
+                        PlaybackTelemetry.Counter.HEALTH_DISCONTINUITY
+                    PlaybackHealthIssueKind.AUDIO_UNDERRUN ->
+                        PlaybackTelemetry.Counter.HEALTH_AUDIO_UNDERRUN
+                    PlaybackHealthIssueKind.SOFTWARE_VIDEO_DECODER ->
+                        PlaybackTelemetry.Counter.HEALTH_SOFTWARE_DECODER
+                }
+            )
             Log.w("StreamLine:health", "${issue.kind.label} · ${issue.detail}")
+            if (issue.kind == PlaybackHealthIssueKind.AUDIO_UNDERRUN) {
+                recoverStalledPlayback(
+                    title = if (isLive) "Channel stalled" else "Playback stalled",
+                    detail = "Audio stopped advancing: ${issue.detail}."
+                )
+            }
         }
     )
 
@@ -2240,7 +2264,7 @@ fun PlayerScreen(
         // UnrecognizedInputFormatException on a playlist.
         val cached = discoveredSource
         val discovered = cached ?: if (
-            playbackKind == null && StreamUrls.needsKindDiscovery(directUrl)
+            playbackKind == null && !kindChecked && StreamUrls.needsKindDiscovery(directUrl)
         ) {
             StremioAddons.resolveSource(directUrl, playbackHeaders, settings.userAgentString)
         } else {
@@ -2287,6 +2311,7 @@ fun PlayerScreen(
             directRoute = false
             proxyFallback = false
             proxyStreamId = null
+            proxyLeaseId = 0L
             liveStallRetryMs = null
             retryPlanMs = null
             reconnectNotice = null
@@ -2320,6 +2345,7 @@ fun PlayerScreen(
             directRoute = false
             proxyFallback = false
             proxyStreamId = null
+            proxyLeaseId = 0L
             liveStallRetryMs = null
             retryPlanMs = null
             reconnectNotice = null
@@ -2337,6 +2363,7 @@ fun PlayerScreen(
         // normal mode/verdict/directFailed policy again.
         proxyFallback = false
         proxyStreamId = proxied?.streamId
+        proxyLeaseId = proxied?.leaseId ?: 0L
         val sourceUrl = proxied?.url ?: resolvedUrl
         // A slow kind discovery or proxy rewrite must not overtake a newer zap.
         if (!isActive) return@LaunchedEffect
@@ -2371,17 +2398,22 @@ fun PlayerScreen(
             if (isLive && liveAdaptive) {
                 builder.setLiveConfiguration(LIVE_ITEM_CONFIGURATION)
             }
+            val subtitleTarget = item?.let { catalogItem ->
+                SubtitleHandler.parse(StremioAddons.contentId(catalogItem, activeSeason, activeEpisode))
+                    ?.takeIf { it.isSeries }
+                    ?.let { SeriesEpisodeTarget(it.season!!, it.episode!!) }
+            }
             val subtitleConfigs = buildList {
                 val seen = mutableSetOf<String>()
                 media.subtitles.forEach { subtitle ->
-                    if (seen.add(subtitle.url)) add(subtitleConfiguration(subtitle))
+                    if (seen.add(subtitle.url)) add(subtitleConfiguration(subtitle, target = subtitleTarget))
                 }
                 if (onlineSubtitlesOn) {
                     val chosen = addonSubtitles.firstOrNull { it.url == preferredAddonSubtitle }
                         ?: preferredAddonSubtitles(addonSubtitles, subtitleOnLanguages).firstOrNull()
                     addonSubtitles.forEach { subtitle ->
                         if (seen.add(subtitle.url)) {
-                            add(subtitleConfiguration(subtitle, default = subtitle.url == chosen?.url))
+                            add(subtitleConfiguration(subtitle, target = subtitleTarget, default = subtitle.url == chosen?.url))
                         }
                     }
                 }
@@ -2397,6 +2429,7 @@ fun PlayerScreen(
                     )
                 }
             }
+            SubtitleUriRegistry.retain(subtitleConfigs.map { it.uri.toString() }.toSet())
             if (subtitleConfigs.isNotEmpty()) {
                 builder.setSubtitleConfigurations(subtitleConfigs)
             }
@@ -2583,6 +2616,16 @@ fun PlayerScreen(
         }
     }
 
+    // One lease per source. Leaving the source releases it and cancels any
+    // upstream call still on the wire, so the next source never shares a lease.
+    DisposableEffect(proxyStreamId, proxyLeaseId) {
+        val id = proxyStreamId
+        val lease = proxyLeaseId
+        onDispose {
+            if (id != null && lease != 0L) NativeStreamProxy.releaseStream(id, lease)
+        }
+    }
+
     DisposableEffect(playerOrNull, playbackUrl) {
         val listener = NativeStreamProxy.UpstreamFailureListener { id -> proxyTrips.tryEmit(id) }
         NativeStreamProxy.addUpstreamFailureListener(listener)
@@ -2634,11 +2677,9 @@ fun PlayerScreen(
                 val live = target.currentPosition.coerceAtLeast(0)
                 positionMs = live
                 if (live > 0) lastKnownPositionMs = live
-                bufferedMs = target.bufferedPosition.coerceAtLeast(0)
             }
             val duration = target.duration
             if (duration > 0) durationMs = duration
-            if (isLive) liveNowMs = System.currentTimeMillis()
             delay(1_000)
         }
     }
@@ -2652,19 +2693,26 @@ fun PlayerScreen(
     }
 
     val liveChannel = channels.getOrNull(liveIndex)
-    val liveProgram: LiveProgramInfo? = if (isLive && liveChannel != null) {
-        liveGuide.nowNext(liveChannel.epgId, liveChannel.name, liveNowMs)?.let { nowNext ->
-            val now = nowNext.now
-            LiveProgramInfo(
-                title = now?.title.orEmpty(),
-                startMs = now?.startMs ?: 0L,
-                stopMs = now?.stopMs ?: 0L,
-                nextTitle = nowNext.next?.title,
-                nextStartMs = nowNext.next?.startMs
-            )
+    // The live row owns its 1 s clock. Resolve the guide at the timestamp the
+    // row passes so the root does not recompose every second.
+    val liveProgramAt: (Long) -> LiveProgramInfo? = remember(liveChannel, liveGuide) {
+        val channel = liveChannel
+        if (channel == null) {
+            { null }
+        } else {
+            { nowMs ->
+                liveGuide.nowNext(channel.epgId, channel.name, nowMs)?.let { nowNext ->
+                    val now = nowNext.now
+                    LiveProgramInfo(
+                        title = now?.title.orEmpty(),
+                        startMs = now?.startMs ?: 0L,
+                        stopMs = now?.stopMs ?: 0L,
+                        nextTitle = nowNext.next?.title,
+                        nextStartMs = nowNext.next?.startMs
+                    )
+                }
+            }
         }
-    } else {
-        null
     }
 
     // Keep the saved playhead close to the running position so Continue
@@ -2913,8 +2961,10 @@ fun PlayerScreen(
     // a stand-in for episodes the database has nothing on (offline, unknown
     // title); a titled episode with no intro segment is a cold open, so the
     // fallback stays off once an answer arrives.
-    val skipOffer = remember(skipSegments, positionMs, durationMs, isLive) {
-        if (isLive) null else skipSegments?.offerAt(positionMs, durationMs)
+    val skipOffer by remember(skipSegments, durationMs, isLive) {
+        derivedStateOf {
+            if (isLive) null else skipSegments?.offerAt(positionMs, durationMs)
+        }
     }
     val fallbackIntroEndMs = remember(itemKey, segmentsResolved, durationMs, isLive) {
         when {
@@ -2924,25 +2974,33 @@ fun PlayerScreen(
             else -> 0L
         }
     }
-    val fallbackIntroActive = skipSegments == null && fallbackIntroEndMs > 0 &&
-        positionMs >= 12_000L && positionMs < fallbackIntroEndMs
+    val fallbackIntroActive by remember(skipSegments, fallbackIntroEndMs) {
+        derivedStateOf {
+            skipSegments == null && fallbackIntroEndMs > 0 &&
+                positionMs >= 12_000L && positionMs < fallbackIntroEndMs
+        }
+    }
     // While the next-up card is on screen the credits are already accounted for.
     val skipLabel = when {
         nextUpSlot != null -> null
-        skipOffer != null -> skipOffer.kind.short
+        skipOffer != null -> skipOffer?.kind?.short
         fallbackIntroActive -> SkipKind.INTRO.short
         else -> null
     }
     val skipHint = when {
         nextUpSlot != null -> ""
-        skipOffer != null -> skipOffer.kind.label
+        skipOffer != null -> skipOffer?.kind?.label.orEmpty()
         fallbackIntroActive -> SkipKind.INTRO.label
         else -> ""
     }
     val skipTargetMs = skipOffer?.targetMs ?: fallbackIntroEndMs
-    val nextHighlight = !isLive && nextSlot != null && durationMs > 0 &&
-        (creditsStartMs?.let { positionMs >= it } == true ||
-            (durationMs - positionMs) <= 90_000L)
+    val nextHighlight by remember(isLive, nextSlot, durationMs, creditsStartMs) {
+        derivedStateOf {
+            !isLive && nextSlot != null && durationMs > 0 &&
+                (creditsStartMs?.let { positionMs >= it } == true ||
+                    (durationMs - positionMs) <= 90_000L)
+        }
+    }
 
     fun applySkip() {
         val target = skipTargetMs
@@ -2971,35 +3029,11 @@ fun PlayerScreen(
         runCatching { seekFocus.requestFocus() }
     }
 
-    val displayPosition = if (isScrubbing && durationMs > 0) {
-        (scrubFraction * durationMs).toLong()
-    } else {
-        positionMs
-    }
-
     val anyDialog = panel != null || showPicker || openWithOpen
     LaunchedEffect(osdVisible, interaction, locked, anyDialog, isScrubbing) {
         if (!osdVisible || locked || anyDialog || isScrubbing) return@LaunchedEffect
         delay(3_000)
         hideOsd()
-    }
-
-    val clockFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    var clockText by remember { mutableStateOf(clockFormatter.format(Date())) }
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            clockText = clockFormatter.format(Date())
-            delay(10_000)
-        }
-    }
-
-    // Live line speed for the top-right zone and the buffering spinner.
-    var networkBps by remember { mutableStateOf(0L) }
-    LaunchedEffect(playerOrNull, playbackUrl) {
-        while (isActive) {
-            networkBps = runCatching { PlaybackBandwidth.estimateBps() }.getOrDefault(0L)
-            delay(1_000L)
-        }
     }
 
     val headerTitleText = remember(
@@ -3498,7 +3532,8 @@ fun PlayerScreen(
     }
 
     val tintAlpha = (((1f - contrast) * 0.35f) + ((1f - saturation) * 0.25f)).coerceIn(0f, 0.55f)
-    val captionStyle = captionStyle(subtitleBackground)
+    val captionStyle = remember(subtitleBackground) { captionStyle(subtitleBackground) }
+    val surfaceUpdate = remember { PlayerSurfaceUpdateState() }
 
     Box(
         Modifier
@@ -3751,11 +3786,20 @@ fun PlayerScreen(
                                 }
                             },
                             update = { view ->
-                                view.player = playerOrNull
-                                view.resizeMode = aspectMode.resizeMode
-                                view.subtitleView?.apply {
-                                    setStyle(captionStyle)
-                                    setFractionalTextSize(0.0533f * subtitleScale)
+                                if (view.player !== playerOrNull) view.player = playerOrNull
+                                val resizeMode = aspectMode.resizeMode
+                                if (view.resizeMode != resizeMode) view.resizeMode = resizeMode
+                                val newView = surfaceUpdate.view !== view
+                                surfaceUpdate.view = view
+                                if (newView || surfaceUpdate.captionStyle != captionStyle ||
+                                    surfaceUpdate.subtitleScale != subtitleScale
+                                ) {
+                                    surfaceUpdate.captionStyle = captionStyle
+                                    surfaceUpdate.subtitleScale = subtitleScale
+                                    view.subtitleView?.apply {
+                                        setStyle(captionStyle)
+                                        setFractionalTextSize(0.0533f * subtitleScale)
+                                    }
                                 }
                                 // PlayerView creates its SurfaceView in the
                                 // constructor, so the QMS request lands on the
@@ -3764,6 +3808,11 @@ fun PlayerScreen(
                             },
                             onRelease = { view ->
                                 view.player = null
+                                if (surfaceUpdate.view === view) {
+                                    surfaceUpdate.view = null
+                                    surfaceUpdate.captionStyle = null
+                                    surfaceUpdate.subtitleScale = Float.NaN
+                                }
                                 seamlessRate.detach(view.videoSurfaceView)
                             },
                             modifier = Modifier.size(frame.width, frame.height)
@@ -3784,12 +3833,7 @@ fun PlayerScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = Cinema.Gold, strokeWidth = 3.dp)
                     Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = formatKbps(networkBps),
-                        color = Cinema.TextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    BufferingSpeedLabel()
                 }
             }
         }
@@ -3848,11 +3892,20 @@ fun PlayerScreen(
 
         // The pill owns the clean video surface; with the OSD up, its transport
         // and NEXT button already cover the same hand-off.
-        if (!osdVisible && !locked && upNextState.isVisible) {
+        if (!osdVisible && !locked && !nextUpCancelled) {
             nextUpOffer?.let { offer ->
                 NextUpCard(
                     slot = offer.slot,
-                    state = upNextState,
+                    countdown = offer.countdown,
+                    currentPositionMs = if (offer.countdown is NextUpCountdown.Playhead) {
+                        positionMs
+                    } else {
+                        0L
+                    },
+                    durationMs = durationMs,
+                    creditsStartMs = creditsStartMs,
+                    isMovie = item?.isSeries != true,
+                    isDismissed = nextUpCancelled,
                     onPlayNow = { playSlot(offer.slot) },
                     onDismiss = { dismissNextUp() },
                     modifier = Modifier
@@ -3969,7 +4022,7 @@ fun PlayerScreen(
                     fontSize = 13.sp,
                     lineHeight = 16.sp,
                     modifier = Modifier
-                        .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(CinemaDimens.PillRadius))
+                        .background(Color.Black.copy(alpha = 0.72f), OsdPillShape)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
@@ -3997,11 +4050,7 @@ fun PlayerScreen(
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .height(200.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent)
-                            )
-                        )
+                        .background(OsdScrimBrush)
                 )
 
                 PlayerTopHeader(
@@ -4009,7 +4058,7 @@ fun PlayerScreen(
                     meta = headerMeta,
                     status = externalMessage ?: failoverNote ?: skipNotice
                         ?: searchStatus.takeIf { current != null },
-                    networkBps = { networkBps },
+                    networkBps = NetworkBpsProbe,
                     backFocus = backFocus,
                     onBack = { leavePlayer() },
                     onBackFocusChange = { focused ->
@@ -4139,7 +4188,7 @@ fun PlayerScreen(
                     onExternal = { openOpenWith() },
                     onOverflow = { panel = OsdPanel.OVERFLOW },
                     isLive = isLive,
-                    liveProgramAt = { liveProgram },
+                    liveProgramAt = liveProgramAt,
                     liveChannelName = liveChannel?.name.orEmpty(),
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
@@ -4157,7 +4206,7 @@ fun PlayerScreen(
                     .align(Alignment.BottomEnd)
                     .padding(end = 48.dp, bottom = 56.dp)
                     .glassSurface(
-                        shape = RoundedCornerShape(CinemaDimens.PillRadius),
+                        shape = OsdPillShape,
                         base = Glass.Sheet,
                         sheen = 0.5f
                     )
@@ -4847,6 +4896,28 @@ fun PlayerScreen(
                         add("Audio decoder" to (osdStats.audioDecoder ?: "—"))
                         add("Playback health" to (lastHealthIssue?.kind?.label ?: "OK"))
                         add(
+                            "Health events" to buildString {
+                                append("drift ${PlaybackTelemetry.count(PlaybackTelemetry.Counter.HEALTH_DRIFT)}")
+                                append(" · jump ${PlaybackTelemetry.count(PlaybackTelemetry.Counter.HEALTH_DISCONTINUITY)}")
+                                append(" · audio ${PlaybackTelemetry.count(PlaybackTelemetry.Counter.HEALTH_AUDIO_UNDERRUN)}")
+                            }
+                        )
+                        add(
+                            "Recoveries" to "${PlaybackTelemetry.count(PlaybackTelemetry.Counter.RECOVERY_ATTEMPT)} tried · " +
+                                "${PlaybackTelemetry.count(PlaybackTelemetry.Counter.RECOVERY_PANEL)} panel(s)"
+                        )
+                        add(
+                            "Proxy events" to buildString {
+                                append("cache ${PlaybackTelemetry.count(PlaybackTelemetry.Counter.PROXY_PLAYLIST_CACHE_HIT)}")
+                                append(
+                                    " · blocked " +
+                                        (PlaybackTelemetry.count(PlaybackTelemetry.Counter.PROXY_MEMORY_GONE) +
+                                            PlaybackTelemetry.count(PlaybackTelemetry.Counter.PROXY_MEMORY_LIMITED))
+                                )
+                                append(" · leases ${PlaybackTelemetry.count(PlaybackTelemetry.Counter.PROXY_LEASE_RELEASED)}")
+                            }
+                        )
+                        add(
                             "Engine" to describeRunningEngine(playerOrNull, nativeFallback)
                         )
                         add("Buffer" to describeBuffer(profile))
@@ -4878,7 +4949,7 @@ fun PlayerScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Counters come from Media3 and refresh every second while this panel is open.",
+                        "Media3 counters refresh every second. Proxy and recovery counters cover this app launch.",
                         color = Cinema.TextMuted,
                         fontSize = 11.sp
                     )
@@ -5037,7 +5108,7 @@ private fun EqBandRow(label: String, level: Int, onAdjust: (Int) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.ControlRadius),
+                shape = OsdControlShape,
                 focused = focused,
                 base = Glass.Control,
                 scale = FocusScale.ROW,
@@ -5074,7 +5145,7 @@ private fun EqBandRow(label: String, level: Int, onAdjust: (Int) -> Unit) {
             Modifier
                 .weight(1f)
                 .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
+                .clip(OsdSliderShape)
                 .background(Cinema.PanelRaised)
         ) {
             val half = maxWidth / 2
@@ -5177,11 +5248,7 @@ private fun OsdPanelDialog(
                         }
                     )
                     .glassSurface(
-                        shape = if (sideSheet) {
-                            RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
-                        } else {
-                            RoundedCornerShape(CinemaDimens.CardRadius)
-                        },
+                        shape = if (sideSheet) OsdSideSheetShape else OsdCardShape,
                         base = Glass.Sheet
                     )
                     .padding(if (sideSheet) 12.dp else 22.dp)
@@ -5284,7 +5351,7 @@ private fun UnlockButton(
                 )
             }
             .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.PillRadius),
+                shape = OsdPillShape,
                 focused = holding,
                 base = Color.Black.copy(alpha = 0.55f),
                 tint = if (holding) Glass.AccentWash else Color.Transparent
@@ -5305,7 +5372,7 @@ private fun UnlockButton(
             Modifier
                 .width(120.dp)
                 .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(OsdTrackShape)
                 .background(Color.White.copy(alpha = 0.18f))
         ) {
             Box(
@@ -5318,10 +5385,15 @@ private fun UnlockButton(
     }
 }
 
-private fun subtitleConfiguration(subtitle: AddonSubtitle, default: Boolean = false): MediaItem.SubtitleConfiguration {
-    val builder = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
-        .setMimeType(subtitleMimeType(subtitle.url))
-        .setLanguage(subtitle.lang.ifBlank { "und" })
+private fun subtitleConfiguration(
+    subtitle: AddonSubtitle,
+    target: SeriesEpisodeTarget? = null,
+    default: Boolean = false
+): MediaItem.SubtitleConfiguration {
+    val prepared = SubtitleUris.prepare(subtitle.url, target = target, headers = subtitle.headers)
+    val builder = MediaItem.SubtitleConfiguration.Builder(Uri.parse(prepared))
+        .setMimeType(subtitleMimeType(prepared))
+        .setLanguage(SubtitleLanguages.code(subtitle.lang))
         .setId("addon:${subtitle.url}")
     if (default) builder.setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
     subtitle.label?.takeIf { it.isNotBlank() }?.let { builder.setLabel(it.take(48)) }
@@ -5341,7 +5413,9 @@ private fun preferredAddonSubtitles(
 }
 
 private fun subtitleMimeType(url: String): String {
-    val path = url.substringBefore('?').lowercase()
+    if (SubtitleUris.isZipScheme(url)) return MimeTypes.APPLICATION_SUBRIP
+    val target = SubtitleUris.decode(url) ?: url
+    val path = target.substringBefore('?').substringBefore('#').lowercase()
     return when {
         path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
         path.endsWith(".ass") || path.endsWith(".ssa") -> "text/x-ssa"
@@ -5733,7 +5807,7 @@ private fun buildExoPlayer(
     // because C.LENGTH_UNSET still gives Media3 a ~137–200 MiB track-based
     // target), the back buffer + keyframe retention, and time priority (off
     // when a byte budget must bind).
-    val loadControl = DefaultLoadControl.Builder()
+    val baseLoadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(
             loadSettings.minBufferMs,
             loadSettings.maxBufferMs,
@@ -5750,6 +5824,20 @@ private fun buildExoPlayer(
         )
         .setPrioritizeTimeOverSizeThresholds(loadSettings.prioritizeTimeOverSizeThresholds)
         .build()
+    // A bounded low-RAM budget cannot hold the reference gate at a higher
+    // measured peak. Keep the stock control for unbounded devices, and clamp
+    // the start/re-buffer gate for bounded ones without rebuilding the player.
+    val loadControl = if (plan.budget != null) {
+        PeakAwareLoadControl(
+            base = baseLoadControl,
+            forwardBudgetBytes = plan.forwardBudgetBytes,
+            plannedStartGateMs = loadSettings.bufferForPlaybackMs,
+            plannedRebufferGateMs = loadSettings.bufferForPlaybackAfterRebufferMs,
+            targetBufferBytes = loadSettings.targetBufferBytes
+        )
+    } else {
+        baseLoadControl
+    }
 
     val renderersFactory = CinemaRenderersFactory(
         context,
@@ -5791,7 +5879,9 @@ private fun buildExoPlayer(
         subtitleParserFactory = OffsetSubtitleParserFactory(
             DefaultSubtitleParserFactory(),
             subtitleTiming
-        )
+        ),
+        subtitleUserAgent = profile.userAgent,
+        subtitleHeaders = profile.headers
     )
     // Encrypted feeds only decode once a DRM session manager is attached; the
     // license callback (local ClearKey JSON or a Widevine/PlayReady server) is
@@ -6152,7 +6242,7 @@ private fun SearchProgressPill(done: Int, total: Int, modifier: Modifier = Modif
     Row(
         modifier
             .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.PillRadius),
+                shape = OsdPillShape,
                 base = Glass.Sheet,
                 sheen = 0.5f
             )
@@ -6188,8 +6278,8 @@ private sealed interface NextUpCountdown {
     /** Credits offer: hand off when the playhead reaches [dueAtMs]. */
     data class Playhead(val dueAtMs: Long) : NextUpCountdown
 
-    /** End-of-file offer: wall-clock countdown while the last frame is parked. */
-    data class WallClock(val remainingMs: Long, val totalMs: Long) : NextUpCountdown
+    /** End-of-file offer: wall-clock countdown until [deadlineMs] on the elapsed clock. */
+    data class WallClock(val deadlineMs: Long, val totalMs: Long) : NextUpCountdown
 }
 
 private data class UpNextOffer(
@@ -6197,19 +6287,90 @@ private data class UpNextOffer(
     val countdown: NextUpCountdown
 )
 
+/** Remembers what was last written to a PlayerView so updates skip equal values. */
+private class PlayerSurfaceUpdateState {
+    var view: PlayerView? = null
+    var captionStyle: CaptionStyleCompat? = null
+    var subtitleScale: Float = Float.NaN
+}
+
+@Composable
+private fun BufferingSpeedLabel() {
+    val bps by produceState(PlaybackBandwidth.estimateBps()) {
+        while (isActive) {
+            value = PlaybackBandwidth.estimateBps()
+            delay(1_000L)
+        }
+    }
+    Text(
+        text = formatKbps(bps),
+        color = Cinema.TextSecondary,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+}
+
 @Composable
 private fun NextUpCard(
     slot: EpisodeSlot,
-    state: UpNextState,
+    countdown: NextUpCountdown,
+    currentPositionMs: Long,
+    durationMs: Long,
+    creditsStartMs: Long?,
+    isMovie: Boolean,
+    isDismissed: Boolean,
     onPlayNow: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Wall-clock countdowns tick inside the card, so the player root stays idle
+    // while the last frame is parked.
+    val wallInitial = if (countdown is NextUpCountdown.WallClock) {
+        val remaining = (countdown.deadlineMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        calculateUpNextState(
+            currentPositionMs = countdown.totalMs - remaining,
+            durationMs = countdown.totalMs,
+            creditsStartMs = 0L,
+            isMovie = false,
+            isDismissed = isDismissed
+        )
+    } else {
+        null
+    }
+    val wallState by produceState(
+        initialValue = wallInitial,
+        key1 = countdown,
+        key2 = isDismissed
+    ) {
+        val wall = countdown as? NextUpCountdown.WallClock ?: return@produceState
+        while (true) {
+            val remaining = (wall.deadlineMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            value = calculateUpNextState(
+                currentPositionMs = wall.totalMs - remaining,
+                durationMs = wall.totalMs,
+                creditsStartMs = 0L,
+                isMovie = false,
+                isDismissed = isDismissed
+            )
+            if (remaining <= 0L) break
+            delay(250L)
+        }
+    }
+    val state = when (countdown) {
+        is NextUpCountdown.Playhead -> calculateUpNextState(
+            currentPositionMs = currentPositionMs,
+            durationMs = durationMs,
+            creditsStartMs = creditsStartMs,
+            isMovie = isMovie,
+            isDismissed = isDismissed
+        )
+        is NextUpCountdown.WallClock -> wallState ?: UpNextState()
+    }
     Column(
         modifier
             .width(240.dp)
             .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.ControlRadius),
+                shape = OsdControlShape,
                 base = Glass.Sheet,
                 sheen = 0.6f
             )
@@ -6224,17 +6385,14 @@ private fun NextUpCard(
                 title = slot.title.orEmpty(),
                 // The card already names the episode, so the still stays silent.
                 description = null,
+                targetWidth = 480,
+                targetHeight = 218,
                 modifier = Modifier.fillMaxSize()
             )
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.10f),
-                            1f to Color.Black.copy(alpha = 0.66f)
-                        )
-                    )
+                    .background(NextUpScrimBrush)
             )
             Text(
                 "UP NEXT",
@@ -6245,7 +6403,7 @@ private fun NextUpCard(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(CinemaDimens.PillRadius))
+                    .background(Color.Black.copy(alpha = 0.55f), OsdPillShape)
                     .padding(horizontal = 7.dp, vertical = 3.dp)
             )
             Box(
@@ -6333,7 +6491,7 @@ private fun ResumeCard(
         modifier
             .width(260.dp)
             .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.ControlRadius),
+                shape = OsdControlShape,
                 base = Glass.Sheet,
                 sheen = 0.6f
             )

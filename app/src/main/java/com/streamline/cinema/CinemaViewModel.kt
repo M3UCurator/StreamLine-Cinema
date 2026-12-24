@@ -255,9 +255,22 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _home = MutableStateFlow(HomeFeed())
     private val _addonMovies = MutableStateFlow<List<CatalogItem>>(emptyList())
-    val addonMovies: StateFlow<List<CatalogItem>> = _addonMovies.asStateFlow()
     private val _addonShows = MutableStateFlow<List<CatalogItem>>(emptyList())
-    val addonShows: StateFlow<List<CatalogItem>> = _addonShows.asStateFlow()
+    // Kids profiles only ever see approved addon titles; adult profiles see all.
+    val addonMovies: StateFlow<List<CatalogItem>> = combine(
+        _addonMovies,
+        container.profileStore.active,
+        container.kidsMode.approved
+    ) { items, profile, approved ->
+        if (profile.isKids) items.filter { it.key in approved } else items
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, _addonMovies.value)
+    val addonShows: StateFlow<List<CatalogItem>> = combine(
+        _addonShows,
+        container.profileStore.active,
+        container.kidsMode.approved
+    ) { items, profile, approved ->
+        if (profile.isKids) items.filter { it.key in approved } else items
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, _addonShows.value)
     private val _addonMovieFilters = MutableStateFlow<Map<String, String>>(emptyMap())
     val addonMovieFilters: StateFlow<Map<String, String>> = _addonMovieFilters.asStateFlow()
     private val _addonShowFilters = MutableStateFlow<Map<String, String>>(emptyMap())

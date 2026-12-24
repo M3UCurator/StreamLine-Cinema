@@ -96,6 +96,40 @@ class StreamSourceTest {
     }
 
     @Test
+    fun probeStreamSniffsAnUnknownManifestInOneRequest() = runBlocking {
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val base = start(
+            "/tok" to { exchange ->
+                requests.incrementAndGet()
+                exchange.responseHeaders.add("Content-Type", "application/octet-stream")
+                text(exchange, "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg.ts\n")
+            }
+        )
+        val probe = StremioAddons.probeStream("$base/tok", emptyMap())
+        assertEquals(StreamKind.HLS, probe.kind)
+        assertTrue(probe.kindChecked)
+        assertTrue(probe.manifest.orEmpty().contains("#EXTM3U"))
+        // The probe itself consumed the manifest; the player must not fetch it again.
+        assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun probeStreamMarksAnUnknownProgressiveBodyAsChecked() = runBlocking {
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val base = start(
+            "/file" to { exchange ->
+                requests.incrementAndGet()
+                exchange.responseHeaders.add("Content-Type", "application/octet-stream")
+                text(exchange, "ftypisom-not-a-manifest")
+            }
+        )
+        val probe = StremioAddons.probeStream("$base/file", emptyMap())
+        assertNull(probe.kind)
+        assertTrue(probe.kindChecked)
+        assertEquals(1, requests.get())
+    }
+
+    @Test
     fun resolveSourceKeepsTheOriginalUrlWhenNothingAnswers() = runBlocking {
         val unresolved = "http://127.0.0.1:1/nowhere"
         val resolved = StremioAddons.resolveSource(unresolved, emptyMap())

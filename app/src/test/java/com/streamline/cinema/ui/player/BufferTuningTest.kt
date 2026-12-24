@@ -364,6 +364,59 @@ class BufferTuningTest {
     }
 
     @Test
+    fun byteCapStarvationClampsTheRebufferGateAtTheMeasuredPeak() {
+        // 16 MiB holds 6.71 s at the 20 Mbps reference. A 35 Mbps peak only
+        // holds 3.83 s, so the reference gate would be starved by the byte cap.
+        val lowRam = bufferWindow(BufferTier.BALANCED, adaptive = true, lowLatency = true, lowRam = true)
+        val budget = byteBudget(LOW_RAM_ADAPTIVE_BUFFER_BYTES, maxMemoryBytes = 256L * 1024 * 1024)
+        val peak = 35_000_000L
+        val referencePlan = planBuffer(lowRam, budget, bandwidthCapBps = 0)
+        val peakPlan = planBuffer(lowRam, budget, bandwidthCapBps = 0, peakBitrateBps = peak)
+        val capacityMs = budget.effectiveBytes * 8_000L / peak
+
+        assertTrue(
+            "the 20 Mbps reference gate must starve at the measured peak",
+            referencePlan.window.bufferForPlaybackAfterRebufferMs > capacityMs
+        )
+        assertEquals(capacityMs.toInt(), peakPlan.window.bufferForPlaybackAfterRebufferMs)
+        assertTrue(
+            "the clamped rebuffer gate must fit the forward budget",
+            peakPlan.window.bufferForPlaybackAfterRebufferMs.toLong() <= capacityMs
+        )
+        assertTrue(peakPlan.window.bufferForPlaybackMs.toLong() <= capacityMs)
+        assertEquals(peak, peakPlan.planningBitrateBps)
+        assertEquals(capacityMs, peakPlan.forwardBudgetBytes * 8_000L / peak)
+        val held = peakPlan.window.maxBufferMs.toLong() * (peak / 8_000)
+        assertTrue(held <= budget.effectiveBytes)
+        assertEquals(
+            peakPlan.window.bufferForPlaybackAfterRebufferMs,
+            reachableGateMs(8_000, peakPlan.forwardBudgetBytes, peak)
+        )
+
+        // The progressive budget (24 MiB) has the same failure above 25.17 Mbps.
+        val progressiveWindow = bufferWindow(
+            BufferTier.BALANCED, adaptive = false, lowLatency = true, lowRam = true
+        )
+        val progressiveBudget = byteBudget(
+            LOW_RAM_PROGRESSIVE_BUFFER_BYTES, maxMemoryBytes = 256L * 1024 * 1024
+        )
+        val progressivePeak = 30_000_000L
+        val progressiveReference = planBuffer(progressiveWindow, progressiveBudget, bandwidthCapBps = 0)
+        val progressivePlan = planBuffer(
+            progressiveWindow, progressiveBudget, bandwidthCapBps = 0, peakBitrateBps = progressivePeak
+        )
+        val progressiveCapacityMs = progressiveBudget.effectiveBytes * 8_000L / progressivePeak
+        assertTrue(
+            progressiveReference.window.bufferForPlaybackAfterRebufferMs > progressiveCapacityMs
+        )
+        assertTrue(
+            progressivePlan.window.bufferForPlaybackAfterRebufferMs.toLong() <= progressiveCapacityMs
+        )
+        val progressiveHeld = progressivePlan.window.maxBufferMs.toLong() * (progressivePeak / 8_000)
+        assertTrue(progressiveHeld <= progressiveBudget.effectiveBytes)
+    }
+
+    @Test
     fun unbudgetedDevicesKeepTheirWindow() {
         val window = bufferWindow(BufferTier.GENEROUS, adaptive = false, lowLatency = false, lowRam = false)
         val plan = planBuffer(window, budget = null, bandwidthCapBps = 0)

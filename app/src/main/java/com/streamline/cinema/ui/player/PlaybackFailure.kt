@@ -234,6 +234,14 @@ internal fun isProviderLimitStatus(code: Int?): Boolean =
 internal fun PlaybackException.isOriginDenial(): Boolean =
     httpStatus().let { it == 401 || it == 403 || it == 407 || it == 451 }
 
+/**
+ * Direct failures one proxy retry can cure. Besides transport faults, a 404
+ * on a known HLS URL can come from relative segment URIs resolved against a
+ * redirect path; the proxy rewrites them against the final response URL.
+ */
+internal fun PlaybackException.shouldRetryDirectThroughProxy(): Boolean =
+    isRetryableInPlace() || httpStatus() == 404
+
 internal fun PlaybackException.httpStatus(): Int? =
     cause.httpResponse()?.responseCode
 

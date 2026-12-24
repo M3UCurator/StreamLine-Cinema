@@ -12,11 +12,13 @@ class PlaybackHealthTest {
         playing: Boolean = true,
         frameOffsetUs: Long = 0L,
         frames: Int = 0,
-        software: Boolean = false
+        software: Boolean = false,
+        audioUnderruns: Int = 0
     ) = PlaybackHealthSample(
         wallMs = wallMs,
         positionMs = positionMs,
         playing = playing,
+        audioUnderruns = audioUnderruns,
         videoFrameProcessingOffsetUs = frameOffsetUs,
         renderedVideoFrames = frames,
         softwareDecoder = software
@@ -79,6 +81,26 @@ class PlaybackHealthTest {
         val issue = monitor.sample(sample(0L, 0L, software = true))
         assertEquals(PlaybackHealthIssueKind.SOFTWARE_VIDEO_DECODER, issue?.kind)
         assertNull(monitor.sample(sample(1_000L, 1_000L, software = true)))
+    }
+
+    @Test
+    fun sustainedAudioUnderrunsAreReported() {
+        val monitor = PlaybackHealthMonitor()
+        assertNull(monitor.sample(sample(0L, 5_000L, audioUnderruns = 0)))
+        // One rising sample can be a seek; the second consecutive one while the
+        // playhead stays put is the fault that recovery should handle.
+        assertNull(monitor.sample(sample(1_000L, 5_000L, audioUnderruns = 1)))
+        val issue = monitor.sample(sample(2_000L, 5_000L, audioUnderruns = 2))
+        assertEquals(PlaybackHealthIssueKind.AUDIO_UNDERRUN, issue?.kind)
+    }
+
+    @Test
+    fun risingAudioUnderrunsWithAMovingPlayheadDoNotRecover() {
+        val monitor = PlaybackHealthMonitor()
+        assertNull(monitor.sample(sample(0L, 0L, audioUnderruns = 0)))
+        assertNull(monitor.sample(sample(1_000L, 1_000L, audioUnderruns = 1)))
+        assertNull(monitor.sample(sample(2_000L, 2_000L, audioUnderruns = 2)))
+        assertNull(monitor.sample(sample(3_000L, 3_000L, audioUnderruns = 3)))
     }
 
     @Test

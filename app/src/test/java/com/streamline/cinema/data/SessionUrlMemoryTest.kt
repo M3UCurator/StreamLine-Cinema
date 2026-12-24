@@ -60,6 +60,25 @@ class SessionUrlMemoryTest {
     }
 
     @Test
+    fun limitFollowsThePathAcrossRotatingQueryTokens() {
+        val now = System.currentTimeMillis()
+        SessionUrlMemory.markLimited(
+            "https://cdn/token.m3u8?token=aaa&exp=1",
+            retryAfterMs = 30_000L,
+            nowMs = now
+        )
+        assertEquals(
+            30_000L,
+            SessionUrlMemory.limitedFor("https://cdn/token.m3u8?token=bbb&exp=2", nowMs = now)
+        )
+        assertEquals(
+            "rate-limited by the provider",
+            SessionUrlMemory.blockReason("https://cdn/token.m3u8?token=ccc")
+        )
+        assertNull(SessionUrlMemory.blockReason("https://cdn/other.m3u8?token=bbb"))
+    }
+
+    @Test
     fun goneVerdictReplacesALimit() {
         SessionUrlMemory.markLimited("https://cdn/token.m3u8", retryAfterMs = 30_000L, nowMs = now)
         SessionUrlMemory.markUnavailable("https://cdn/token.m3u8")

@@ -158,6 +158,8 @@ fun SettingsScreen(
     var keyDraft by remember { mutableStateOf("") }
     var keyHidden by remember { mutableStateOf(true) }
     var proxyDraft by remember { mutableStateOf("") }
+    var openSubtitlesDraft by remember(settings.openSubtitlesApiKey) { mutableStateOf(settings.openSubtitlesApiKey) }
+    var subdlDraft by remember(settings.subdlApiKey) { mutableStateOf(settings.subdlApiKey) }
     var dnsDraft by remember { mutableStateOf("") }
     var dnsError by remember { mutableStateOf<String?>(null) }
     var addonName by remember { mutableStateOf("") }
@@ -954,6 +956,25 @@ fun SettingsScreen(
                                 onSelect = { backdrop ->
                                     vm.saveSettings { it.copy(subtitleBackdrop = backdrop) }
                                 }
+                            )
+                            FieldLabel("OpenSubtitles API key (optional)")
+                            TvTextField(
+                                value = openSubtitlesDraft,
+                                onValueChange = {
+                                    openSubtitlesDraft = it
+                                    vm.saveSettings { s -> s.copy(openSubtitlesApiKey = it.trim()) }
+                                },
+                                placeholder = "REST API v1 key"
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            FieldLabel("SubDL API key (optional)")
+                            TvTextField(
+                                value = subdlDraft,
+                                onValueChange = {
+                                    subdlDraft = it
+                                    vm.saveSettings { s -> s.copy(subdlApiKey = it.trim()) }
+                                },
+                                placeholder = "SubDL API key"
                             )
                         }
                         SettingsGroup(

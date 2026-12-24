@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -13,6 +14,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+
+private val DefaultGlassShape = RoundedCornerShape(CinemaDimens.CardRadius)
+private val BackdropBrush = Brush.verticalGradient(listOf(Cinema.InkSoft, Cinema.Ink), endY = 720f)
 
 /**
  * Glass material tokens. Surfaces stay inside a tight 10–40% opacity band so a
@@ -43,7 +47,7 @@ object Glass {
  * rows and pills.
  */
 fun Modifier.glassSurface(
-    shape: RoundedCornerShape = RoundedCornerShape(CinemaDimens.CardRadius),
+    shape: RoundedCornerShape = DefaultGlassShape,
     focused: Boolean = false,
     base: Color = Glass.Sheet,
     tint: Color = Color.Transparent,
@@ -53,6 +57,13 @@ fun Modifier.glassSurface(
     lift: Float = FocusTokens.FillLift
 ): Modifier = composed {
     val amount = rememberFocusAmount(focused = focused && indicator)
+    val sheenBrush = remember(sheen) {
+        Brush.verticalGradient(
+            0f to Glass.Sheen.copy(alpha = Glass.Sheen.alpha * sheen),
+            0.45f to Color.White.copy(alpha = 0.02f * sheen),
+            1f to Color.Black.copy(alpha = 0.10f * sheen)
+        )
+    }
     Modifier
         // The scale layer wraps the clip: growth has to happen outside the
         // rounded bounds or the clip would eat every visible millimetre. A
@@ -68,13 +79,7 @@ fun Modifier.glassSurface(
         .clip(shape)
         .drawBehind {
             drawRect(base)
-            drawRect(
-                Brush.verticalGradient(
-                    0f to Glass.Sheen.copy(alpha = Glass.Sheen.alpha * sheen),
-                    0.45f to Color.White.copy(alpha = 0.02f * sheen),
-                    1f to Color.Black.copy(alpha = 0.10f * sheen)
-                )
-            )
+            drawRect(sheenBrush)
             if (tint.alpha > 0f) drawRect(tint)
             if (amount.value > 0.01f) {
                 drawRect(Color.White.copy(alpha = lift * amount.value))
@@ -93,7 +98,7 @@ fun Modifier.glassSurface(
  * a quiet 4% so the ring never floats on a surface that ignored focus.
  */
 fun Modifier.glassFrame(
-    shape: RoundedCornerShape = RoundedCornerShape(CinemaDimens.CardRadius),
+    shape: RoundedCornerShape = DefaultGlassShape,
     focused: Boolean = false,
     indicator: Boolean = true,
     scale: FocusScale = FocusScale.NONE
@@ -138,6 +143,6 @@ fun AmbientGlassBackdrop(modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Cinema.InkSoft, Cinema.Ink), endY = 720f))
+            .background(BackdropBrush)
     )
 }

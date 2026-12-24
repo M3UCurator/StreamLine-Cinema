@@ -124,6 +124,9 @@ class CinemaRepository(
     /** Addon manifests fetched this session, keyed by normalized addon url. */
     private val addonManifestCache = ConcurrentHashMap<String, AddonManifest>()
 
+    /** IMDb → TMDB ids resolved from addon catalogs, keyed by media type and IMDb id. */
+    private val addonTmdbIdCache = ConcurrentHashMap<String, Int>()
+
     init {
         startEnrichmentQueue()
     }
@@ -670,7 +673,8 @@ class CinemaRepository(
                                             )
                                             option.copy(
                                                 url = resolved.url,
-                                                streamKind = resolved.kind ?: option.streamKind
+                                                streamKind = resolved.kind ?: option.streamKind,
+                                                kindChecked = true
                                             )
                                         } else {
                                             option
@@ -755,7 +759,8 @@ class CinemaRepository(
     suspend fun addonSubtitles(
         item: CatalogItem,
         season: Int? = null,
-        episode: Int? = null
+        episode: Int? = null,
+        languages: List<String> = emptyList()
     ): List<AddonSubtitle> {
         val addons = settingsStore.settings.value.addons.filter { it.enabled && it.url.isNotBlank() }
         // Only addons that declare a subtitles resource contribute tracks; stream
@@ -772,8 +777,10 @@ class CinemaRepository(
         val type = if (identity.isSeries) "series" else "movie"
         val ids = StremioAddons.contentIds(identity, season, episode)
         if (ids.isEmpty()) return emptyList()
+        val query = ids.firstNotNullOfOrNull { SubtitleHandler.parse(it) }
+        val settings = settingsStore.settings.value
         val collected = coroutineScope {
-            sources.map { source ->
+            val fromAddons = sources.map { source ->
                 async(Dispatchers.IO) {
                     ids.firstNotNullOfOrNull { id ->
                         runCatching { StremioAddons.fetchSubtitles(source, type, id) }
@@ -781,7 +788,13 @@ class CinemaRepository(
                             .takeIf { it.isNotEmpty() }
                     }.orEmpty()
                 }
-            }.awaitAll().flatten()
+            }
+            val fromProviders = async(Dispatchers.IO) {
+                query?.let {
+                    runCatching { SubtitleHandler.fetch(it, settings, languages) }.getOrDefault(emptyList())
+                }.orEmpty()
+            }
+            fromAddons.awaitAll().flatten() + fromProviders.await()
         }
         return collected
             .distinctBy { it.url }
@@ -827,13 +840,7 @@ class CinemaRepository(
                 } else {
                     addonCatalogSkip[pageKey] = skip + channels.size
                     for (channel in channels) {
-                        val resolvedTmdbId = if (channel.id.toIntOrNull() != null) {
-                            channel.id.toInt()
-                        } else if (channel.id.startsWith("tt", ignoreCase = true)) {
-                            runCatching { tmdb.findByImdb(channel.id, type)?.tmdbId }.getOrNull()
-                        } else {
-                            null
-                        }
+                        val resolvedTmdbId = resolveAddonTmdbId(channel.id, type)
                         collected += channel.toCatalogItem(
                             label,
                             type,
@@ -845,6 +852,16 @@ class CinemaRepository(
             }
         }
         return collected.distinctBy { it.key }
+    }
+
+    private suspend fun resolveAddonTmdbId(id: String, type: MediaType): Int? {
+        id.toIntOrNull()?.let { return it }
+        if (!id.startsWith("tt", ignoreCase = true)) return null
+        val cacheKey = "${type.name}|${id.lowercase(Locale.ROOT)}"
+        addonTmdbIdCache[cacheKey]?.let { return it }
+        val resolved = runCatching { tmdb.findByImdb(id, type)?.tmdbId }.getOrNull() ?: return null
+        addonTmdbIdCache[cacheKey] = resolved
+        return resolved
     }
 
     suspend fun liveCatalogs(refreshIptv: Boolean = false): LiveCatalogLoad {
@@ -1355,7 +1372,8 @@ class CinemaRepository(
                         name = channel.name,
                         url = resolved.url,
                         headers = parsed.headers,
-                        streamKind = resolved.kind
+                        streamKind = resolved.kind,
+                        kindChecked = true
                     )
                 )
             } else {
@@ -1394,9 +1412,13 @@ class CinemaRepository(
             val probe = StremioAddons.probeStream(option.url, option.headers, userAgent)
             if (probe.error == null) {
                 var playable = if (probe.url != option.url || probe.kind != null) {
-                    option.copy(url = probe.url, streamKind = probe.kind ?: option.streamKind)
+                    option.copy(
+                        url = probe.url,
+                        streamKind = probe.kind ?: option.streamKind,
+                        kindChecked = true
+                    )
                 } else {
-                    option
+                    option.copy(kindChecked = true)
                 }
                 // Direct manifests can carry their own protection. Media3 ignores
                 // <ms:laurl>/SESSION-KEY, so the DRM session must come from here.
@@ -1484,10 +1506,11 @@ class CinemaRepository(
                     option.copy(
                         url = probe.url,
                         streamKind = probe.kind ?: option.streamKind,
-                        drm = drm
+                        drm = drm,
+                        kindChecked = true
                     )
                 } else {
-                    option.copy(drm = drm)
+                    option.copy(drm = drm, kindChecked = true)
                 }
                 if (drm != null) Log.i("StreamLine:live", "${channel.name} drm=${drm.scheme} · ${option.url.take(160)}")
                 return@withContext LiveStreamResult(option = option, externalUrl = pageUrl)

@@ -161,6 +161,26 @@ class PlaybackWatchdogTest {
     }
 
     @Test
+    fun readyFrozenPlayheadStallsEvenWhileTheBufferGrows() {
+        val watchdog = StallWatchdog(stallMs = 15_000L, minProgressMs = 250L)
+        val player = FakePlayer(
+            playbackState = Player.STATE_READY,
+            currentPosition = 10_000L,
+            bufferedPosition = 30_000L
+        )
+        assertEquals(StallDecision.Progress, watchdog.tick(player, 0L, scrubbing = false))
+        var now = 0L
+        repeat(15) {
+            now += 1_000L
+            player.bufferedPosition += 1_000L
+            if (now < 15_000L) {
+                assertEquals(StallDecision.Idle, watchdog.tick(player, now, scrubbing = false))
+            }
+        }
+        assertEquals(StallDecision.Stalled, watchdog.tick(player, now, scrubbing = false))
+    }
+
+    @Test
     fun subThresholdJitterIsNotProgress() {
         val watchdog = StallWatchdog(stallMs = 15_000L, minProgressMs = 250L)
         val player = FakePlayer(playbackState = Player.STATE_READY, currentPosition = 10_000L)

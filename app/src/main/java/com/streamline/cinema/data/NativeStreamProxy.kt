@@ -2,6 +2,7 @@ package com.streamline.cinema.data
 
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -27,6 +28,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Loopback HLS proxy for the built-in player.
@@ -78,13 +80,39 @@ object NativeStreamProxy {
         val userAgent: String,
         val headers: Map<String, String>
     ) {
+        val leaseId: Long = leaseIds.incrementAndGet()
         // Set once the provider accepts the browser profile, so later segments
         // skip the deny round-trip.
         @Volatile var browserMasked = false
+        @Volatile var cancelled = false
+        private val calls = CopyOnWriteArrayList<Call>()
+
+        fun track(call: Call): Call {
+            calls.add(call)
+            if (cancelled) call.cancel()
+            return call
+        }
+
+        fun untrack(call: Call?) {
+            if (call != null) calls.remove(call)
+        }
+
+        /** Ends this lease and aborts any upstream call still on the wire. */
+        fun cancel() {
+            if (cancelled) return
+            cancelled = true
+            calls.forEach { runCatching { it.cancel() } }
+            calls.clear()
+            PlaybackTelemetry.record(PlaybackTelemetry.Counter.PROXY_LEASE_RELEASED)
+        }
     }
 
-    /** A registered stream: the loopback URL to hand Media3 and its id. */
-    data class ProxyHandle(val url: String, val streamId: String)
+    /** A registered stream: the loopback URL to hand Media3 and its lease. */
+    data class ProxyHandle(
+        val url: String,
+        val streamId: String,
+        val leaseId: Long = 0L
+    )
 
     fun interface UpstreamFailureListener {
         fun onUpstreamFailure(streamId: String)
@@ -124,10 +152,14 @@ object NativeStreamProxy {
 
     // Access-ordered LRU so a long session with many sources stays bounded.
     private val streams = object : LinkedHashMap<String, Upstream>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Upstream>?): Boolean =
-            size > MAX_STREAMS
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Upstream>?): Boolean {
+            if (size <= MAX_STREAMS) return false
+            eldest?.value?.cancel()
+            return true
+        }
     }
 
+    private val leaseIds = AtomicLong()
     private val lock = Any()
     private val token = randomToken()
     private var server: ServerSocket? = null
@@ -334,21 +366,52 @@ object NativeStreamProxy {
         val port = ensureStarted() ?: return null
         val cleanHeaders = StreamUrls.sanitize(headers)
         val id = streamId(clean, userAgent, cleanHeaders)
+        val entry = Upstream(
+            url = clean,
+            // Providers bind tokens and session limits to their app's UA.
+            // Losing the configured UA here made every proxied request fall
+            // back to a browser UA and come back 403/404.
+            userAgent = userAgent.ifBlank { Http.BROWSER_USER_AGENT },
+            headers = cleanHeaders
+        )
+        val previous: Upstream?
         synchronized(lock) {
-            streams[id] = Upstream(
-                url = clean,
-                // Providers bind tokens and session limits to their app's UA.
-                // Losing the configured UA here made every proxied request fall
-                // back to a browser UA and come back 403/404.
-                userAgent = userAgent.ifBlank { Http.BROWSER_USER_AGENT },
-                headers = cleanHeaders
-            )
+            previous = streams.put(id, entry)
             upstreamFailures.remove(id)
         }
+        // One active lease per stream id: replacing it cancels calls still
+        // draining for the old session so two plays never load side by side.
+        previous?.cancel()
         // A reconnect reuses the same stream id; drop cached playlists so the
         // first reload gets fresh segment tokens instead of a stale copy.
-        playlistGate.clear()
-        return ProxyHandle("http://$HOST:$port/$token/hls/$id/$tail", id)
+        // Only this stream's entries are cleared; zapping one channel must not
+        // drop pacing for other streams still playing or being probed.
+        playlistGate.clearStream(id)
+        return ProxyHandle("http://$HOST:$port/$token/hls/$id/$tail", id, entry.leaseId)
+    }
+
+    /** Releases [handle]'s lease, cancelling any upstream call still in flight. */
+    fun release(handle: ProxyHandle) = releaseStream(handle.streamId, handle.leaseId)
+
+    /**
+     * Releases a stream lease. With [leaseId] 0 the current lease for [streamId]
+     * is released; otherwise only a matching lease is removed, so a late
+     * disposal from an old screen cannot drop a newer session.
+     */
+    fun releaseStream(streamId: String, leaseId: Long = 0L) {
+        val removed: Upstream? = synchronized(lock) {
+            val current = streams[streamId]
+            if (current != null && (leaseId == 0L || current.leaseId == leaseId)) {
+                streams.remove(streamId)
+                upstreamFailures.remove(streamId)
+                current
+            } else {
+                null
+            }
+        }
+        if (removed == null) return
+        removed.cancel()
+        playlistGate.clearStream(streamId)
     }
 
     private fun ensureStarted(): Int? = synchronized(lock) {
@@ -544,6 +607,10 @@ object NativeStreamProxy {
         // as Retry-After so the player waits the same window.
         if (SessionUrlMemory.blockReason(target) != null) {
             val gone = SessionUrlMemory.isUnavailable(target)
+            PlaybackTelemetry.record(
+                if (gone) PlaybackTelemetry.Counter.PROXY_MEMORY_GONE
+                else PlaybackTelemetry.Counter.PROXY_MEMORY_LIMITED
+            )
             val waitMs = SessionUrlMemory.limitedFor(target)
             return writeText(
                 output,
@@ -563,6 +630,7 @@ object NativeStreamProxy {
         // requests, which keeps 429s away during channel surfing and retries.
         if (isPlaylistTarget(targetUrl.toString())) {
             playlistGate.cached("$id|${targetUrl.toString()}", System.currentTimeMillis())?.let { body ->
+                PlaybackTelemetry.record(PlaybackTelemetry.Counter.PROXY_PLAYLIST_CACHE_HIT)
                 Log.d(TAG, "Playlist cache hit · ${targetUrl.encodedPath}")
                 val persistent = !request.headers["connection"].orEmpty().contains("close", true)
                 return writeResponse(
@@ -590,6 +658,10 @@ object NativeStreamProxy {
             Log.d(TAG, "Player closed the connection · ${error.cause?.javaClass?.simpleName}")
             false
         } catch (error: IOException) {
+            if (entry.cancelled) {
+                Log.d(TAG, "Lease released · dropping in-flight request")
+                return false
+            }
             noteUpstreamFailure(id)
             val host = targetUrl.host
             Log.w(TAG, "Upstream $host${targetUrl.encodedPath} failed: ${error.javaClass.simpleName}: ${error.message}")
@@ -653,8 +725,10 @@ object NativeStreamProxy {
         beforePlayerWrite: () -> Unit
     ): Boolean {
         val playlistShaped = isPlaylistTarget(targetUrl.toString())
+        if (entry.cancelled) return false
         val client = if (playlistShaped) playlistClient else upstreamClient
         val persistent = !request.headers["connection"].orEmpty().contains("close", true)
+        var activeCall: Call? = null
 
         fun upstream(mask: Boolean): Response {
             val source =
@@ -665,7 +739,12 @@ object NativeStreamProxy {
             val builder = Request.Builder().url(targetUrl)
             headers.forEach { (key, value) -> runCatching { builder.header(key, value) } }
             if (request.method == "HEAD") builder.head() else builder.get()
-            fun call(): Response = client.newCall(builder.build()).execute()
+            fun call(): Response {
+                val call = entry.track(client.newCall(builder.build()))
+                activeCall?.let { entry.untrack(it) }
+                activeCall = call
+                return call.execute()
+            }
             if (playlistShaped) return call()
             // Idempotent GET: a reset before the response head reached the
             // player is invisible when the immediate retry succeeds. Playlists
@@ -684,6 +763,7 @@ object NativeStreamProxy {
         }
 
         var masked = entry.browserMasked
+        try {
         var response = upstream(masked)
         if (!masked && response.code in 401..403) {
             // A CDN that gates on the browser profile denies every player
@@ -694,6 +774,7 @@ object NativeStreamProxy {
             response.close()
             Log.i(TAG, "Retrying $code as a browser · $path")
             masked = true
+            PlaybackTelemetry.record(PlaybackTelemetry.Counter.PROXY_BROWSER_MASK)
             response = upstream(true)
         }
         if (masked && response.code in 200..299) entry.browserMasked = true
@@ -704,11 +785,17 @@ object NativeStreamProxy {
             // link is never dialled again this session, and a throttled token
             // stays parked for its Retry-After window.
             when (response.code) {
-                404, 410 -> SessionUrlMemory.markUnavailable(targetUrl.toString())
-                429 -> SessionUrlMemory.markLimited(
-                    targetUrl.toString(),
-                    parseRetryAfterMs(response.header("Retry-After"), System.currentTimeMillis())
-                )
+                404, 410 -> {
+                    SessionUrlMemory.markUnavailable(targetUrl.toString())
+                    PlaybackTelemetry.record(PlaybackTelemetry.Counter.PROXY_UPSTREAM_GONE)
+                }
+                429 -> {
+                    SessionUrlMemory.markLimited(
+                        targetUrl.toString(),
+                        parseRetryAfterMs(response.header("Retry-After"), System.currentTimeMillis())
+                    )
+                    PlaybackTelemetry.record(PlaybackTelemetry.Counter.PROXY_UPSTREAM_LIMITED)
+                }
             }
             if (response.code !in 200..299) {
                 // Token/session limits surface here long before Media3 sees
@@ -791,6 +878,15 @@ object NativeStreamProxy {
                 append("Connection: ${if (keepAlive) "keep-alive" else "close"}\r\n\r\n")
             }.toByteArray(Charsets.US_ASCII)
             writeLocal(output, head)
+            // Flush the response head now. Otherwise it can sit in the 8 KiB
+            // buffer until the first body chunk (or the final flush), which
+            // also keeps the client-write watchdog from arming while a
+            // segment body stalls.
+            try {
+                output.flush()
+            } catch (error: IOException) {
+                throw LocalConnectionFailure(error)
+            }
             if (request.method != "HEAD") {
                 var written = 0L
                 bodyStream.use { source ->
@@ -813,6 +909,9 @@ object NativeStreamProxy {
                 throw LocalConnectionFailure(error)
             }
             return keepAlive
+        }
+        } finally {
+            activeCall?.let { entry.untrack(it) }
         }
     }
 

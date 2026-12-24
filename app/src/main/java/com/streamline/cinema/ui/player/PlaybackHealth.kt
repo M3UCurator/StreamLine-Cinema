@@ -20,6 +20,7 @@ internal data class PlaybackHealthSample(
 internal enum class PlaybackHealthIssueKind(val label: String) {
     AV_CLOCK_DRIFT("A/V clock drift"),
     SEGMENT_DISCONTINUITY("Segment-boundary discontinuity"),
+    AUDIO_UNDERRUN("Audio underrun"),
     SOFTWARE_VIDEO_DECODER("Software video decoder")
 }
 
@@ -41,10 +42,12 @@ internal class PlaybackHealthMonitor(
     private val clockDriftThresholdMs: Long = 1_500L,
     private val discontinuityThresholdMs: Long = 3_000L,
     private val frameOffsetThresholdMs: Long = 80L,
-    private val issueCooldownMs: Long = 15_000L
+    private val issueCooldownMs: Long = 15_000L,
+    private val underrunPlayheadStallMs: Long = 250L
 ) {
     private var previous: PlaybackHealthSample? = null
     private var driftStreak = 0
+    private var audioUnderrunStreak = 0
     private var lastIssueAtMs = Long.MIN_VALUE
     private var lastIssueKind: PlaybackHealthIssueKind? = null
     private var softwareReported = false
@@ -52,6 +55,7 @@ internal class PlaybackHealthMonitor(
     fun reset() {
         previous = null
         driftStreak = 0
+        audioUnderrunStreak = 0
     }
 
     fun sample(sample: PlaybackHealthSample): PlaybackHealthIssue? {
@@ -67,14 +71,33 @@ internal class PlaybackHealthMonitor(
         if (previousSample == null) return null
         if (!sample.playing || !previousSample.playing) {
             driftStreak = 0
+            audioUnderrunStreak = 0
             return null
+        }
+        // One underrun can be a seek or a single late frame. Two consecutive
+        // samples with a growing counter mean the audio clock is losing data,
+        // but only a stopped playhead makes that a real stall. A moving
+        // playhead with a rising counter can be normal decoder catch-up.
+        val positionDelta = sample.positionMs - previousSample.positionMs
+        val playheadStopped = abs(positionDelta) < underrunPlayheadStallMs
+        if (sample.audioUnderruns > previousSample.audioUnderruns && playheadStopped) {
+            audioUnderrunStreak += 1
+        } else {
+            audioUnderrunStreak = 0
+        }
+        if (audioUnderrunStreak >= 2) {
+            audioUnderrunStreak = 0
+            return issue(
+                PlaybackHealthIssueKind.AUDIO_UNDERRUN,
+                "audio underruns rose to ${sample.audioUnderruns} while the playhead stayed put",
+                sample.wallMs
+            )
         }
         val wallDelta = sample.wallMs - previousSample.wallMs
         if (wallDelta <= 0L || wallDelta > 10_000L) {
             driftStreak = 0
             return null
         }
-        val positionDelta = sample.positionMs - previousSample.positionMs
         val speed = sample.speed.takeIf { it > 0f } ?: 1f
         val expectedDelta = (wallDelta * speed).toLong()
         val drift = positionDelta - expectedDelta

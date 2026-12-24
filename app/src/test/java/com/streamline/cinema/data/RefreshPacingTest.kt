@@ -71,6 +71,20 @@ class RefreshPacingTest {
     }
 
     @Test
+    fun clearingOneStreamLeavesOtherPlaylistPacingAlone() {
+        val gate = PlaylistRefreshGate()
+        val body = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:10\n#EXTINF:6,\nseg10.ts\n"
+            .toByteArray()
+        gate.record("stream-a|https://cdn/a.m3u8", body, nowMs = 0L)
+        gate.record("stream-b|https://cdn/b.m3u8", body, nowMs = 0L)
+
+        gate.clearStream("stream-a")
+
+        assertNull(gate.cached("stream-a|https://cdn/a.m3u8", nowMs = 1_000L))
+        assertNotNull(gate.cached("stream-b|https://cdn/b.m3u8", nowMs = 1_000L))
+    }
+
+    @Test
     fun refreshPacerSkipsFreshAndRateLimitedDownloads() {
         val pacer = RefreshPacer(minIntervalMs = 60_000L, maxBackoffMs = 30 * 60_000L)
         // No previous load means the first download always runs.

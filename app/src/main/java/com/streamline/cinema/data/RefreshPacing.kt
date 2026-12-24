@@ -125,6 +125,13 @@ internal class PlaylistRefreshGate(
     @Synchronized
     fun clear() = entries.clear()
 
+    /** Drops cached playlists for one stream without touching other streams. */
+    @Synchronized
+    fun clearStream(streamId: String) {
+        val prefix = "$streamId|"
+        entries.keys.removeAll { it.startsWith(prefix) }
+    }
+
     internal companion object {
         const val DEFAULT_TARGET_MS = 6_000L
         const val SHORT_SEGMENT_MS = 2_000L

@@ -71,6 +71,15 @@ import java.util.Date
 import java.util.Locale
 
 private val DockScrim = Color(0xFF0E1629)
+private val DockScrimBrush = Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.35f to DockScrim.copy(alpha = 0.55f),
+    0.65f to DockScrim.copy(alpha = 0.88f),
+    1f to DockScrim.copy(alpha = 0.97f)
+)
+private val DockPillShape = RoundedCornerShape(CinemaDimens.PillRadius)
+private val DockMenuRowShape = RoundedCornerShape(9.dp)
+private val DockInfoRowShape = RoundedCornerShape(6.dp)
 
 @Composable
 internal fun PlayerTopHeader(
@@ -312,14 +321,7 @@ internal fun PlayerDock(
     Column(
         modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.35f to DockScrim.copy(alpha = 0.55f),
-                    0.65f to DockScrim.copy(alpha = 0.88f),
-                    1f to DockScrim.copy(alpha = 0.97f)
-                )
-            )
+            .background(DockScrimBrush)
             .padding(start = 40.dp, end = 40.dp, top = 72.dp, bottom = 26.dp)
     ) {
         if (isLive) {
@@ -642,7 +644,7 @@ private fun SkipPill(
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(CinemaDimens.PillRadius)
+    val shape = DockPillShape
     Box(
         modifier = modifier
             .focusRequester(focusRequester)
@@ -982,7 +984,7 @@ internal fun OsdMenuRow(
             .heightIn(min = if (compact) 30.dp else 48.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .glassSurface(
-                shape = RoundedCornerShape(9.dp),
+                shape = DockMenuRowShape,
                 focused = focused,
                 scale = FocusScale.ROW,
                 lift = 0.12f
@@ -1039,7 +1041,7 @@ internal fun InfoRow(label: String, value: String, focusRequester: FocusRequeste
             .fillMaxWidth()
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .glassSurface(
-                shape = RoundedCornerShape(6.dp),
+                shape = DockInfoRowShape,
                 focused = focused,
                 scale = FocusScale.ROW,
                 lift = 0.06f

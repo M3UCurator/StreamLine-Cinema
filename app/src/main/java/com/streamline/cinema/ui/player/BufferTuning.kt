@@ -1,5 +1,15 @@
 package com.streamline.cinema.ui.player
 
+import androidx.media3.common.C
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.Util
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
+import androidx.media3.exoplayer.source.TrackGroupArray
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection
+import androidx.media3.exoplayer.upstream.Allocator
 import com.streamline.cinema.data.BandwidthCap
 import com.streamline.cinema.data.BufferTier
 import com.streamline.cinema.data.QualityLimit
@@ -368,19 +378,45 @@ internal data class BufferPlan(
     val window: BufferWindow,
     val budget: ByteBudget?,
     val trimmedBackBufferMs: Int,
-    val windowExceedsBudget: Boolean
+    val windowExceedsBudget: Boolean,
+    val forwardBudgetBytes: Long,
+    val planningBitrateBps: Long
 )
+
+/**
+ * The longest gate the forward bytes can cover at [peakBitrateBps]. The loader
+ * stops at the byte target, so a gate longer than this is unreachable no
+ * matter how long the player waits. Returns [plannedGateMs] when no peak is
+ * known, keeping the reference plan as the fallback.
+ */
+internal fun reachableGateMs(
+    plannedGateMs: Int,
+    forwardBudgetBytes: Long,
+    peakBitrateBps: Long
+): Int {
+    if (plannedGateMs <= 0) return plannedGateMs
+    if (forwardBudgetBytes <= 0L || peakBitrateBps <= 0L) return plannedGateMs
+    val fittingMs = (forwardBudgetBytes * 8_000L / peakBitrateBps).coerceAtLeast(1L)
+    return minOf(plannedGateMs.toLong(), fittingMs).toInt()
+}
 
 internal fun planBuffer(
     window: BufferWindow,
     budget: ByteBudget?,
-    bandwidthCapBps: Int
+    bandwidthCapBps: Int,
+    peakBitrateBps: Long = 0L
 ): BufferPlan {
-    if (budget == null) return BufferPlan(window, null, 0, false)
+    if (budget == null) {
+        return BufferPlan(window, null, 0, false, 0L, REFERENCE_BITRATE_BPS)
+    }
     // A byte budget only binds when time priority is off: with time priority
     // Media3 keeps loading past the target while the heap has room.
     val bounded = window.copy(prioritizeTimeOverSizeThresholds = false)
-    val bitrateBps = bandwidthCapBps.takeIf { it > 0 }?.toLong() ?: REFERENCE_BITRATE_BPS
+    // A measured peak is the real ceiling. The cap and reference are only
+    // fallbacks when no playback has reported its video/audio format yet.
+    val bitrateBps = peakBitrateBps.takeIf { it > 0L }
+        ?: bandwidthCapBps.takeIf { it > 0 }?.toLong()
+        ?: REFERENCE_BITRATE_BPS
     val bytesPerMs = (bitrateBps / 8_000).coerceAtLeast(1L)
     val forwardBytes = bounded.maxBufferMs * bytesPerMs
     val available = budget.effectiveBytes - forwardBytes
@@ -401,15 +437,29 @@ internal fun planBuffer(
             window = fitted,
             budget = budget,
             trimmedBackBufferMs = window.backBufferMs,
-            windowExceedsBudget = true
+            windowExceedsBudget = true,
+            forwardBudgetBytes = budget.effectiveBytes,
+            planningBitrateBps = bitrateBps
         )
     }
     val retained = minOf(bounded.backBufferMs.toLong(), available / bytesPerMs).toInt()
+    val forwardBudgetBytes = budget.effectiveBytes - retained * bytesPerMs
+    val fitted = bounded.copy(
+        backBufferMs = retained,
+        bufferForPlaybackMs = reachableGateMs(
+            bounded.bufferForPlaybackMs, forwardBudgetBytes, bitrateBps
+        ),
+        bufferForPlaybackAfterRebufferMs = reachableGateMs(
+            bounded.bufferForPlaybackAfterRebufferMs, forwardBudgetBytes, bitrateBps
+        )
+    )
     return BufferPlan(
-        window = bounded.copy(backBufferMs = retained),
+        window = fitted,
         budget = budget,
         trimmedBackBufferMs = window.backBufferMs - retained,
-        windowExceedsBudget = false
+        windowExceedsBudget = false,
+        forwardBudgetBytes = forwardBudgetBytes,
+        planningBitrateBps = bitrateBps
     )
 }
 
@@ -450,6 +500,106 @@ internal fun loadControlSettings(
     retainBackBufferFromKeyframe = plan.window.retainBackBufferFromKeyframe,
     prioritizeTimeOverSizeThresholds = plan.window.prioritizeTimeOverSizeThresholds
 )
+
+/**
+ * Wraps the stock load control for a bounded byte budget. DefaultLoadControl
+ * fixes its gates at construction, so a low-RAM plan built from the 20 Mbps
+ * reference would keep asking for a gate the byte target cannot hold when the
+ * stream peaks higher. This wrapper reads the selected video and audio track
+ * bitrates and lowers the start/re-buffer gate to what the forward bytes can
+ * cover, without rebuilding the player.
+ */
+internal class PeakAwareLoadControl(
+    private val base: DefaultLoadControl,
+    private val forwardBudgetBytes: Long,
+    private val plannedStartGateMs: Int,
+    private val plannedRebufferGateMs: Int,
+    private val targetBufferBytes: Int
+) : LoadControl {
+    @Volatile private var peakBitrateBps = 0L
+
+    override fun onPrepared(playerId: PlayerId) {
+        base.onPrepared(playerId)
+    }
+
+    override fun onTracksSelected(
+        parameters: LoadControl.Parameters,
+        trackGroups: TrackGroupArray,
+        trackSelections: Array<ExoTrackSelection?>
+    ) {
+        base.onTracksSelected(parameters, trackGroups, trackSelections)
+        val measured = peakSelectedBitrateBps(trackSelections)
+        if (measured > peakBitrateBps) peakBitrateBps = measured
+    }
+
+    override fun onStopped(playerId: PlayerId) {
+        base.onStopped(playerId)
+    }
+
+    override fun onReleased(playerId: PlayerId) {
+        base.onReleased(playerId)
+    }
+
+    override fun getAllocator(playerId: PlayerId): Allocator = base.getAllocator(playerId)
+
+    override fun getBackBufferDurationUs(playerId: PlayerId): Long =
+        base.getBackBufferDurationUs(playerId)
+
+    override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean =
+        base.retainBackBufferFromKeyframe(playerId)
+
+    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
+        base.shouldContinueLoading(parameters)
+
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+        val peak = peakBitrateBps
+        if (peak <= 0L || forwardBudgetBytes <= 0L) {
+            return base.shouldStartPlayback(parameters)
+        }
+        val gateMs = if (parameters.rebuffering) {
+            reachableGateMs(plannedRebufferGateMs, forwardBudgetBytes, peak)
+        } else {
+            reachableGateMs(plannedStartGateMs, forwardBudgetBytes, peak)
+        }
+        var gateUs = gateMs * 1_000L
+        if (parameters.targetLiveOffsetUs != C.TIME_UNSET) {
+            gateUs = minOf(parameters.targetLiveOffsetUs / 2, gateUs)
+        }
+        if (gateUs <= 0L) return true
+        val playoutUs = Util.getPlayoutDurationForMediaDuration(
+            parameters.bufferedDurationUs,
+            parameters.playbackSpeed
+        )
+        if (playoutUs >= gateUs) return true
+        return base.getAllocator(parameters.playerId).totalBytesAllocated >= targetBufferBytes
+    }
+
+    override fun shouldContinuePreloading(
+        playerId: PlayerId,
+        timeline: Timeline,
+        mediaPeriodId: MediaPeriodId,
+        bufferedDurationUs: Long
+    ): Boolean = base.shouldContinuePreloading(playerId, timeline, mediaPeriodId, bufferedDurationUs)
+
+    private fun peakSelectedBitrateBps(trackSelections: Array<ExoTrackSelection?>): Long {
+        var video = 0L
+        var audio = 0L
+        for (selection in trackSelections) {
+            val group = selection?.trackGroup ?: continue
+            when (group.type) {
+                C.TRACK_TYPE_VIDEO -> for (index in 0 until group.length) {
+                    val bitrate = group.getFormat(index).bitrate
+                    if (bitrate > video) video = bitrate.toLong()
+                }
+                C.TRACK_TYPE_AUDIO -> for (index in 0 until group.length) {
+                    val bitrate = group.getFormat(index).bitrate
+                    if (bitrate > audio) audio = bitrate.toLong()
+                }
+            }
+        }
+        return video + audio
+    }
+}
 
 /** One-line budget summary for the build log, e.g. "24 MiB preset clamped to 16 MiB (heap 256 MiB)". */
 internal fun describeByteBudget(budget: ByteBudget): String {

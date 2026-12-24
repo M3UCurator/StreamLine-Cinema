@@ -33,6 +33,7 @@ import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleExtractor
 import androidx.media3.extractor.text.SubtitleParser
+import com.streamline.cinema.data.Http
 import com.streamline.cinema.data.StreamKind
 import com.streamline.cinema.data.StreamUrls
 import java.io.IOException
@@ -332,10 +333,17 @@ internal fun adaptiveSourceFactories(
     progressiveDataSource: androidx.media3.datasource.DataSource.Factory,
     adaptiveDataSource: androidx.media3.datasource.DataSource.Factory,
     policy: LoadErrorHandlingPolicy,
-    subtitleParserFactory: SubtitleParser.Factory = DefaultSubtitleParserFactory()
+    subtitleParserFactory: SubtitleParser.Factory = DefaultSubtitleParserFactory(),
+    subtitleUserAgent: String = Http.BROWSER_USER_AGENT,
+    subtitleHeaders: Map<String, String> = emptyMap()
 ): MediaSource.Factory {
-    val progressive = DefaultMediaSourceFactory(progressiveDataSource)
-        .setLoadErrorHandlingPolicy(policy)
+    val progressive = DefaultMediaSourceFactory(
+        SubtitleExtractionDataSourceFactory(
+            progressiveDataSource,
+            subtitleUserAgent,
+            subtitleHeaders
+        )
+    ).setLoadErrorHandlingPolicy(policy)
     val hls = HlsMediaSource.Factory(adaptiveDataSource)
         .setLoadErrorHandlingPolicy(policy)
         // Chunkless preparation drives ABR from the master playlist immediately
@@ -365,7 +373,11 @@ internal fun adaptiveSourceFactories(
         hls = hls,
         dash = dash,
         smoothStreaming = smoothStreaming,
-        subtitleDataSource = adaptiveDataSource,
+        subtitleDataSource = SubtitleExtractionDataSourceFactory(
+            adaptiveDataSource,
+            subtitleUserAgent,
+            subtitleHeaders
+        ),
         loadErrorPolicy = policy,
         subtitleParserFactory = subtitleParserFactory
     )

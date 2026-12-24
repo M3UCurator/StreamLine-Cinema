@@ -27,8 +27,9 @@ object SessionUrlMemory {
     /** The link answered 404/410: it is unavailable for this session. */
     fun markUnavailable(url: String) {
         val key = key(url) ?: return
+        val limit = limitKey(url)
         synchronized(lock) {
-            limited.remove(key)
+            if (limit != null) limited.remove(limit)
             dead.add(key)
             trimLocked()
         }
@@ -49,7 +50,7 @@ object SessionUrlMemory {
         retryAfterMs: Long? = null,
         nowMs: Long = System.currentTimeMillis()
     ) {
-        val key = key(url) ?: return
+        val key = limitKey(url) ?: return
         val wait = (retryAfterMs ?: DEFAULT_LIMIT_BACKOFF_MS)
             .coerceIn(MIN_LIMIT_BACKOFF_MS, MAX_LIMIT_BACKOFF_MS)
         synchronized(lock) {
@@ -61,7 +62,7 @@ object SessionUrlMemory {
 
     /** Remaining backoff for [url], or 0 when it may be dialled again. */
     fun limitedFor(url: String, nowMs: Long = System.currentTimeMillis()): Long {
-        val key = key(url) ?: return 0L
+        val key = limitKey(url) ?: return 0L
         return synchronized(lock) {
             val until = limited[key] ?: return 0L
             if (until <= nowMs) {
@@ -92,6 +93,14 @@ object SessionUrlMemory {
     /** Fragments never reach the wire, so they must not split an entry. */
     private fun key(url: String): String? =
         url.substringBefore('#').trim().takeIf { it.isNotEmpty() }
+
+    /**
+     * Rate limits apply to the provider path, not one signed query string. A
+     * provider that rotates its token on every retry would otherwise get a
+     * fresh probe for each new query and never see the remembered 429.
+     */
+    private fun limitKey(url: String): String? =
+        key(url)?.substringBefore('?')?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun pruneLimitedLocked(nowMs: Long) {
         limited.entries.removeAll { it.value <= nowMs }

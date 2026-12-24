@@ -509,6 +509,10 @@ data class AppSettings(
     val recentSearches: List<String> = emptyList(),
     /** Caption size multiplier applied by the player (0.85, 1.0 or 1.2). */
     val subtitleScale: Float = 1f,
+    /** OpenSubtitles REST API v1 key for direct TMDB-id subtitle search. */
+    val openSubtitlesApiKey: String = "",
+    /** SubDL API key for direct TMDB-id subtitle search. */
+    val subdlApiKey: String = "",
     /** Caption backdrop: 0 none, 1 dim, 2 black. */
     val subtitleBackdrop: Int = 0,
     /** JSON link to the stream badge set shown on source cards; blank hides badges. */
@@ -634,6 +638,8 @@ data class AppSettings(
         put("nextUpFurthestWatched", nextUpFurthestWatched)
         put("recentSearches", JSONArray(recentSearches))
         put("subtitleScale", subtitleScale.toDouble())
+        put("openSubtitlesApiKey", openSubtitlesApiKey)
+        put("subdlApiKey", subdlApiKey)
         put("subtitleBackdrop", subtitleBackdrop)
         put("badgeSourceUrl", badgeSourceUrl)
         put("autoPlaySearchedStream", autoPlaySearchedStream)
@@ -697,6 +703,8 @@ data class AppSettings(
                 subtitleScale = o.optDouble("subtitleScale", 1.0)
                     .toFloat()
                     .coerceIn(0.75f, 1.5f),
+                openSubtitlesApiKey = o.optString("openSubtitlesApiKey"),
+                subdlApiKey = o.optString("subdlApiKey"),
                 subtitleBackdrop = o.optInt("subtitleBackdrop", 0).coerceIn(0, 2),
                 badgeSourceUrl = o.stringOrNull("badgeSourceUrl")?.takeIf {
                     it.startsWith("http://") || it.startsWith("https://")
@@ -877,6 +885,8 @@ data class PlaybackOption(
      * pick the HLS/DASH extractor instead of falling back to progressive.
      */
     val streamKind: StreamKind? = null,
+    /** True when a probe already inspected the response and found no adaptive kind. */
+    val kindChecked: Boolean = false,
     /** Subtitles shipped inline with the stream entry. */
     val subtitles: List<AddonSubtitle> = emptyList(),
     /** Set when the stream is CENC-protected. */

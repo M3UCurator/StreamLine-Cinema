@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
 
+private val DecoderPins = floatArrayOf(0.36f, 0.5f, 0.64f)
+
 internal enum class PlayerGlyph {
     BACK, PLAY, PAUSE, PREVIOUS, NEXT, REWIND, FORWARD,
     SUBTITLES, DECODER, MORE,
@@ -111,11 +113,11 @@ private fun DrawScope.drawGlyph(glyph: PlayerGlyph, tint: Color) {
         PlayerGlyph.DECODER -> {
             drawRoundRect(tint, at(0.26f, 0.26f), Size(w * 0.48f, h * 0.48f), CornerRadius(sw * 0.8f), style = stroke)
             drawRoundRect(tint, at(0.38f, 0.38f), Size(w * 0.24f, h * 0.24f), CornerRadius(sw * 0.4f))
-            listOf(0.36f, 0.5f, 0.64f).forEach { x ->
+            for (x in DecoderPins) {
                 drawLine(tint, at(x, 0.12f), at(x, 0.26f), sw * 0.75f, StrokeCap.Round)
                 drawLine(tint, at(x, 0.74f), at(x, 0.88f), sw * 0.75f, StrokeCap.Round)
             }
-            listOf(0.36f, 0.5f, 0.64f).forEach { y ->
+            for (y in DecoderPins) {
                 drawLine(tint, at(0.12f, y), at(0.26f, y), sw * 0.75f, StrokeCap.Round)
                 drawLine(tint, at(0.74f, y), at(0.88f, y), sw * 0.75f, StrokeCap.Round)
             }

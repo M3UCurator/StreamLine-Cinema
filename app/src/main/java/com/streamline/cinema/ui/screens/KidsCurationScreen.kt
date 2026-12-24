@@ -63,7 +63,6 @@ private enum class CurationTab(val label: String) {
     LIVE("Live Channels")
 }
 
-private val kidsGenres = listOf("Animation", "Family", "Adventure", "Kids")
 
 /**
  * Parental whitelist editor. Opened from Settings ▸ Parental, which is itself
@@ -100,7 +99,6 @@ private fun KidsCurationContent(
     val live by vm.liveAll.collectAsState()
     val posterStyle = LocalPosterStyle.current
     var tab by remember { mutableStateOf(CurationTab.LIBRARY) }
-    var genreFilter by remember { mutableStateOf(kidsGenres.first()) }
     var channelCatalogKey by remember { mutableStateOf<String?>(null) }
     val firstFocus = remember { FocusRequester() }
 
@@ -122,11 +120,7 @@ private fun KidsCurationContent(
     // the screen returns to the same row instead of jumping to the top.
 
     val sortedItems = remember(items) { items.sortedBy { it.title.lowercase() } }
-    val visibleItems = remember(sortedItems, genreFilter) {
-        sortedItems.filter { item ->
-            item.genres.any { it.equals(genreFilter, ignoreCase = true) }
-        }
-    }
+    val visibleItems = sortedItems
     val visibleMovies = remember(visibleItems) { visibleItems.filter { !it.isSeries } }
     val visibleSeries = remember(visibleItems) { visibleItems.filter { it.isSeries } }
     val catalog = live.catalogs.firstOrNull { it.key == channelCatalogKey }
@@ -176,13 +170,8 @@ private fun KidsCurationContent(
             }
             Spacer(Modifier.weight(1f))
             if (tab == CurationTab.LIBRARY) {
-                kidsGenres.forEach { genre ->
-                    Chip(
-                        label = genre,
-                        selected = genreFilter == genre,
-                        onClick = { genreFilter = genre }
-                    )
-                }
+                // A kids-specific MDBList collection is the filter on its own;
+                // no hardcoded genre list is applied here.
             } else {
                 Text(
                     "Press a card to approve or remove it",
@@ -204,7 +193,7 @@ private fun KidsCurationContent(
                     )
                 } else if (visibleItems.isEmpty()) {
                     Text(
-                        "No ${genreFilter.lowercase()} movies or series in your Cinema Hall.",
+                        "No movies or series in your Cinema Hall.",
                         color = Cinema.TextMuted,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 8.dp)

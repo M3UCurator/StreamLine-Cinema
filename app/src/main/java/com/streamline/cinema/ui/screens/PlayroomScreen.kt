@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -53,6 +54,7 @@ import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.ContentLanguage
 import com.streamline.cinema.data.EpgProgramHit
 import com.streamline.cinema.data.Episode
+import com.streamline.cinema.data.ImportPresets
 import com.streamline.cinema.data.GenreSort
 import com.streamline.cinema.data.LanguageRule
 import com.streamline.cinema.data.LiveChannel
@@ -85,6 +87,8 @@ import com.streamline.cinema.ui.glassFrame
 import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.rememberScreenGridState
 import com.streamline.cinema.ui.rememberScreenListState
+import android.content.Context
+import android.widget.Toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -100,13 +104,16 @@ fun PlayroomScreen(
     onPlayLive: (PlaybackOption, String, List<LiveChannel>, Int) -> Unit = { _, _, _, _ -> }
 ) {
     val settings by vm.settings.collectAsState()
+    val profile by vm.activeProfile.collectAsState()
     val search by vm.search.collectAsState()
+    val context = LocalContext.current
     val live by vm.live.collectAsState()
     val quickImport by vm.quickImport.collectAsState()
     val posterStyle = LocalPosterStyle.current
     val focusMemory = LocalFocusMemory.current
     val searchFocus = remember { FocusRequester() }
     var slot by remember { mutableStateOf<CatalogItem?>(null) }
+    var selectedMdbPreset by remember { mutableStateOf(ImportPresets.mdblistPresets.firstOrNull()) }
 
     LaunchedEffect(Unit) {
         vm.loadGenres()
@@ -187,6 +194,36 @@ fun PlayroomScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (!profile.isKids) {
+                            Spacer(Modifier.width(12.dp))
+                            TvButton(
+                                label = "ADD TO KIDS LIBRARY",
+                                style = TvButtonStyle.SECONDARY,
+                                compact = true,
+                                onClick = {
+                                    val selectedList = selectedMdbPreset
+                                    if (selectedList != null) {
+                                        vm.kidsLibraryRepository.addMdList(selectedList)
+                                        Toast.makeText(context, "Added to Kids Library", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+                if (!profile.isKids) {
+                    Spacer(Modifier.height(8.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(ImportPresets.mdblistPresets) { preset ->
+                            Chip(
+                                label = preset.name,
+                                selected = preset == selectedMdbPreset,
+                                compact = true,
+                                onClick = { selectedMdbPreset = preset }
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))

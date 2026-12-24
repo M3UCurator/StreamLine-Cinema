@@ -11,6 +11,7 @@ import com.streamline.cinema.data.GuideIndexStore
 import com.streamline.cinema.data.Http
 import com.streamline.cinema.data.IntroDbClient
 import com.streamline.cinema.data.IptvStore
+import com.streamline.cinema.data.KidsLibraryRepository
 import com.streamline.cinema.data.KidsModeManager
 import com.streamline.cinema.data.LibraryStore
 import com.streamline.cinema.data.LivePrefsStore
@@ -24,6 +25,7 @@ class AppContainer(context: Context) {
     val settingsStore = SettingsStore(context)
     val profileStore = ProfileStore(context)
     val kidsMode = KidsModeManager(context, settingsStore, profileStore)
+    val kidsLibraryRepository = KidsLibraryRepository(context)
     val libraryStore = LibraryStore(context)
     val iptvStore = IptvStore(context)
     val guideIndexStore = GuideIndexStore(context)

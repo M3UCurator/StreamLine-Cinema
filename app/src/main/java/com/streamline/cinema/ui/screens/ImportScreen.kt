@@ -1,6 +1,8 @@
 package com.streamline.cinema.ui.screens
 
+import android.content.Context
 import android.text.format.DateUtils
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +70,8 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
     val importState by vm.importState.collectAsState()
     val sources by vm.sources.collectAsState()
     val library by vm.library.collectAsState()
+    val profile by vm.activeProfile.collectAsState()
+    val context = LocalContext.current
 
     var url by remember { mutableStateOf("") }
     var pickedPreset by remember { mutableStateOf<ImportPreset?>(null) }
@@ -286,6 +291,9 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
                     sources.forEach { source ->
                         SourceRow(
                             source = source,
+                            profileIsKids = profile.isKids,
+                            context = context,
+                            vm = vm,
                             focusRequester = deleteFocus.getOrPut(source.id) { FocusRequester() },
                             onRemove = {
                                 focusReturnId = source.id
@@ -525,6 +533,9 @@ private fun ImportStatusCard(phase: ImportPhase, message: String, pending: Int) 
 @Composable
 private fun SourceRow(
     source: ImportSource,
+    profileIsKids: Boolean,
+    context: Context,
+    vm: CinemaViewModel,
     focusRequester: FocusRequester? = null,
     onRemove: () -> Unit
 ) {
@@ -561,6 +572,19 @@ private fun SourceRow(
             )
         }
         Spacer(Modifier.width(8.dp))
+        if (!profileIsKids && source.kind == "MDBList") {
+            TvButton(
+                label = "ADD TO KIDS LIBRARY",
+                style = TvButtonStyle.SECONDARY,
+                compact = true,
+                onClick = {
+                    val selectedList = source
+                    vm.kidsLibraryRepository.addMdList(selectedList)
+                    Toast.makeText(context, "Added to Kids Library", Toast.LENGTH_SHORT).show()
+                }
+            )
+            Spacer(Modifier.width(8.dp))
+        }
         TvButton(
             label = "DELETE",
             style = TvButtonStyle.DANGER,

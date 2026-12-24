@@ -203,6 +203,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
     val profiles: StateFlow<List<CinemaProfile>> = container.profileStore.profiles
     val activeProfile: StateFlow<CinemaProfile> = container.profileStore.active
     val kidsMode = container.kidsMode
+    val kidsLibraryRepository = container.kidsLibraryRepository
 
     // Visibility is resolved once here so every screen sees the same catalog.
     // Kids profiles see the parent-approved keys; adult profiles see the rest

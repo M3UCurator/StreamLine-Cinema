@@ -75,13 +75,21 @@ fun isNewerVersion(candidate: String, current: String): Boolean {
 
 /**
  * Picks the asset matching the installed flavor: an all-ABI install stays on
- * the all-ABI build, a 32-bit install takes the smaller ARM-only APK.
+ * the all-ABI build, a 32-bit install takes the smaller ARM-only APK. The
+ * arm64-only APK is skipped for 32-bit installs even when it is listed first.
  */
 fun pickUpdateAsset(assets: List<UpdateAsset>, allAbis: Boolean): UpdateAsset? {
     val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
     if (apks.isEmpty()) return null
-    return apks.firstOrNull { it.name.contains("-allabis", ignoreCase = true) == allAbis }
-        ?: apks.firstOrNull { it.name.contains("allabis", ignoreCase = true) }
+    if (allAbis) {
+        return apks.firstOrNull { it.name.contains("-allabis", ignoreCase = true) }
+            ?: apks.firstOrNull { !it.name.contains("-arm64-v8a", ignoreCase = true) }
+            ?: apks.first()
+    }
+    return apks.firstOrNull {
+        !it.name.contains("-allabis", ignoreCase = true) &&
+            !it.name.contains("-arm64-v8a", ignoreCase = true)
+    } ?: apks.firstOrNull { it.name.contains("-allabis", ignoreCase = true) }
         ?: apks.first()
 }
 

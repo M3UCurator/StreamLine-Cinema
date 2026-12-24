@@ -39,7 +39,7 @@ STUB_ENV = (
 
 # Prints one signing certificate. When STUB_DIGEST_2 and STUB_COUNTER are set,
 # the second invocation in a test reports the other certificate, which is how
-# "the two flavors were signed by different keys" is simulated.
+# "the flavors were signed by different keys" is simulated.
 APKSIGNER_STUB = """#!/bin/sh
 d=$STUB_DIGEST
 if [ -n "${STUB_DIGEST_2:-}" ] && [ -n "${STUB_COUNTER:-}" ]; then
@@ -136,8 +136,10 @@ class GateTestCase(unittest.TestCase):
         self.keystore.write_bytes(b"keystore")
 
         self.apk = self.root / "Cinema021226v12.135.apk"
+        self.arm64 = self.root / "Cinema021226v12.135-arm64-v8a.apk"
         self.allabis = self.root / "Cinema021226v12.135-allabis.apk"
         self.apk.write_bytes(b"arm apk")
+        self.arm64.write_bytes(b"arm64 apk")
         self.allabis.write_bytes(b"allabis apk")
 
     def tearDown(self):
@@ -157,7 +159,7 @@ class GateTestCase(unittest.TestCase):
             build="120135",
             tag="v12.135",
             name="12.135 (build 120135)",
-            apk=[f"arm={self.apk}", f"allabis={self.allabis}"],
+            apk=[f"arm={self.apk}", f"arm64={self.arm64}", f"allabis={self.allabis}"],
             manifest_out=str(self.root / "out" / "manifest.json"),
             body_out=None,
         )
@@ -234,7 +236,7 @@ class GateTestCase(unittest.TestCase):
 
     # ---- check ----------------------------------------------------------
 
-    def test_accepts_a_matching_pair_and_writes_the_manifest(self):
+    def test_accepts_matching_apks_and_writes_the_manifest(self):
         code, stdout, stderr, manifest = self.run_check()
         self.assertEqual(code, 0)
         self.assertIn("adopts the certificate", stderr)
@@ -242,10 +244,14 @@ class GateTestCase(unittest.TestCase):
         self.assertEqual(manifest["build"], 120135)
         self.assertEqual(manifest["signingCertificateSha256"], [GOOD_DIGEST])
         self.assertEqual(
-            [asset["flavor"] for asset in manifest["assets"]], ["arm", "allabis"]
+            [asset["flavor"] for asset in manifest["assets"]],
+            ["arm", "arm64", "allabis"],
         )
         self.assertEqual(manifest["assets"][0]["sha256"], hashlib.sha256(b"arm apk").hexdigest())
-        self.assertEqual(manifest["assets"][1]["size"], len(b"allabis apk"))
+        self.assertEqual(
+            manifest["assets"][1]["sha256"], hashlib.sha256(b"arm64 apk").hexdigest()
+        )
+        self.assertEqual(manifest["assets"][2]["size"], len(b"allabis apk"))
 
     def test_writes_the_notes_section_as_the_release_body(self):
         body_path = self.root / "out" / "body.md"
@@ -319,6 +325,16 @@ class GateTestCase(unittest.TestCase):
         code, _, stderr, _ = self.run_check(apk=[f"allabis={self.apk}"])
         self.assertEqual(code, 1)
         self.assertIn("not the expected allabis name", stderr)
+
+    def test_rejects_an_arm64_apk_without_its_suffix(self):
+        code, _, stderr, _ = self.run_check(apk=[f"arm64={self.apk}"])
+        self.assertEqual(code, 1)
+        self.assertIn("not the expected arm64 name", stderr)
+
+    def test_rejects_an_unknown_flavor(self):
+        code, _, stderr, _ = self.run_check(apk=[f"x86={self.arm64}"])
+        self.assertEqual(code, 1)
+        self.assertIn("unknown APK flavor", stderr)
 
     def test_rejects_a_mismatched_version_code(self):
         os.environ["STUB_CODE"] = "120134"

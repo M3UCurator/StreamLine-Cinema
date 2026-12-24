@@ -19,6 +19,7 @@ import release_check as check  # noqa: E402
 PIN = "1b5d741a3b11236b43c78f4c5a91135d37ceddd305b5eb9c15aca1c0807da54c"
 OTHER = "f" * 64
 ARM_SHA = "a" * 64
+ARM64_SHA = "c" * 64
 ALLABIS_SHA = "b" * 64
 
 
@@ -39,6 +40,12 @@ def good_manifest():
                 "flavor": "arm",
                 "size": 77_348_524,
                 "sha256": ARM_SHA,
+            },
+            {
+                "name": "Cinema131226v12.136-arm64-v8a.apk",
+                "flavor": "arm64",
+                "size": 90_000_000,
+                "sha256": ARM64_SHA,
             },
             {
                 "name": "Cinema131226v12.136-allabis.apk",
@@ -95,6 +102,7 @@ class ReleaseCheckTest(unittest.TestCase):
         self.assertIn("build      : 120136", out)
         self.assertIn("certificate: 1b5d741a…7da54c (matches the pin)", out)
         self.assertIn("Cinema131226v12.136.apk  [arm]  77,348,524 bytes (73.8 MiB)", out)
+        self.assertIn("Cinema131226v12.136-arm64-v8a.apk  [arm64]  90,000,000 bytes (85.8 MiB)", out)
         self.assertIn("Cinema131226v12.136-allabis.apk  [allabis]  330,547,181 bytes (315.2 MiB)", out)
         self.assertIn("OK: v12.136 (build 120136), signed with the pinned certificate", out)
 
@@ -102,6 +110,7 @@ class ReleaseCheckTest(unittest.TestCase):
         code, out, _ = self.run_main("--manifest", self.write_manifest(good_manifest()))
         self.assertEqual(0, code)
         self.assertIn("sha256 aaaaaaaa…aaaaaa", out)
+        self.assertIn("sha256 cccccccc…cccccc", out)
         self.assertIn("sha256 bbbbbbbb…bbbbbb", out)
 
     # ---- certificate ------------------------------------------------------
@@ -128,9 +137,9 @@ class ReleaseCheckTest(unittest.TestCase):
 
     def test_a_missing_flavor_fails(self):
         manifest = good_manifest()
-        manifest["assets"] = manifest["assets"][:1]
+        manifest["assets"] = [a for a in manifest["assets"] if a["flavor"] != "arm64"]
         _, problems = check.check(manifest, self.config)
-        self.assertEqual(["the manifest has no allabis APK"], problems)
+        self.assertEqual(["the manifest has no arm64 APK"], problems)
 
     def test_a_wrong_asset_name_fails(self):
         manifest = good_manifest()
@@ -140,7 +149,7 @@ class ReleaseCheckTest(unittest.TestCase):
 
     def test_a_mislabeled_flavor_fails(self):
         manifest = good_manifest()
-        manifest["assets"][1]["flavor"] = "arm"
+        manifest["assets"][2]["flavor"] = "arm"
         _, problems = check.check(manifest, self.config)
         self.assertTrue(any("labelled 'arm', expected 'allabis'" in problem for problem in problems))
 

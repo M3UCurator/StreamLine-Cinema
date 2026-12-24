@@ -6,7 +6,7 @@
         release-config.json.
 `keystore` reads the repository signing keystore with keytool and refuses it
         unless its certificate is the pinned one. It runs before the build so a
-        wrong key fails in seconds rather than after two builds and a refused
+        wrong key fails in seconds rather than after the builds and a refused
         release.
 `check` refuses a release unless every APK is signed by the same certificate as
         the previously published release (and by the pinned digest in
@@ -256,7 +256,10 @@ def check(args):
         apk = Path(path)
         if not apk.is_file():
             fail(f"{flavor}: {path or '(no path)'} does not exist")
-        suffix = "-allabis" if flavor == "allabis" else ""
+        suffixes = {"arm": "", "arm64": "-arm64-v8a", "allabis": "-allabis"}
+        if flavor not in suffixes:
+            fail(f"unknown APK flavor {flavor!r}; expected arm, arm64 or allabis")
+        suffix = suffixes[flavor]
         if not re.fullmatch(rf"Cinema\d{{6}}v{re.escape(args.version)}{suffix}\.apk", apk.name):
             fail(f"{apk.name} is not the expected {flavor} name for {args.version}")
 

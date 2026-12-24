@@ -22,10 +22,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_FILE = ROOT / "release-config.json"
 
-# Cinema<ddMMyy>v<version>[-allabis].apk
-ASSET_NAME = re.compile(r"Cinema\d{6}v(?P<version>[0-9.]+)(?P<allabis>-allabis)?\.apk")
+# Cinema<ddMMyy>v<version>[-arm64-v8a|-allabis].apk
+ASSET_NAME = re.compile(r"Cinema\d{6}v(?P<version>[0-9.]+)(?P<suffix>-arm64-v8a|-allabis)?\.apk")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
-FLAVORS = ("arm", "allabis")
+FLAVORS = ("arm", "arm64", "allabis")
+FLAVOR_BY_SUFFIX = {None: "arm", "-arm64-v8a": "arm64", "-allabis": "allabis"}
 
 
 def fail(message):
@@ -145,7 +146,7 @@ def check(manifest, config):
             problems.append(f"{name or '(unnamed asset)'} is not a Cinema<ddMMyy>v<version> APK name")
         elif version and match.group("version") != version:
             problems.append(f"{name} names version {match.group('version')}, not {version}")
-        expected_flavor = "allabis" if match and match.group("allabis") else "arm"
+        expected_flavor = FLAVOR_BY_SUFFIX[match.group("suffix")] if match else None
         if match and flavor != expected_flavor:
             problems.append(f"{name} is labelled {flavor!r}, expected {expected_flavor!r}")
         if flavor not in FLAVORS:

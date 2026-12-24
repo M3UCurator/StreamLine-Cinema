@@ -8,16 +8,16 @@ Every release is built, gated and published by `.github/workflows/release.yml` o
 | --- | --- | --- |
 | Release title | `<version> (build <number>)` | `12.134 (build 120134)` |
 | Tag | `v<version>` — the tag never carries the build number; it stays `v` plus the dotted version | `v12.134` |
-| Assets | `Cinema<ddMMyy>v<version>.apk` and `Cinema<ddMMyy>v<version>-allabis.apk` | `Cinema021226v12.134.apk` |
+| Assets | `Cinema<ddMMyy>v<version>.apk`, `Cinema<ddMMyy>v<version>-arm64-v8a.apk` and `Cinema<ddMMyy>v<version>-allabis.apk` | `Cinema021226v12.134.apk` |
 | Manifest | `.release-manifest.json` | — |
 
 `<version>` is the `cinemaIteration` default in [app/build.gradle.kts](app/build.gradle.kts); `<number>` is the `versionCode` the same file derives from it (`major * 10000 + minor`). The in-app updater compares the tag with the installed iteration as numbers, so the tag must never carry a suffix the parser cannot read ahead of the digits.
 
 ## Cutting a release
 
-1. Bump `cinemaIteration` in [app/build.gradle.kts](app/build.gradle.kts) (`orElse("12.134")` → the next version). This sets `versionName`, derives `versionCode`, names both APKs and forms the tag.
+1. Bump `cinemaIteration` in [app/build.gradle.kts](app/build.gradle.kts) (`orElse("12.134")` → the next version). This sets `versionName`, derives `versionCode`, names all three APKs and forms the tag.
 2. Add the new section to the **top** of [RELEASE_NOTES.md](RELEASE_NOTES.md), headed `# StreamLine Cinema v<version>`. The workflow copies that section into the release body; a missing section publishes with a placeholder and logs a warning.
-3. Push to `main`. The job plans the release, stops if `v<version>` is already published, installs the SDK, builds both flavors, runs the signature gate and creates the release marked **Latest**.
+3. Push to `main`. The job plans the release, stops if `v<version>` is already published, installs the SDK, builds all three flavors, runs the signature gate and creates the release marked **Latest**.
 4. Check **Settings → About** in the installed app: the updater reads `/releases/latest`, so a release that is not Latest is invisible to it.
 
 Push permission for workflows is required: **Settings → Actions → General → Workflow permissions → Read and write permissions**.
@@ -27,9 +27,9 @@ Push permission for workflows is required: **Settings → Actions → General �
 `python3 .github/scripts/release_gate.py check` runs before `gh release create` and fails the job when:
 
 - an APK does not verify (`apksigner verify --print-certs`), or carries more than one signing certificate;
-- the two flavors are not signed by the same certificate;
+- the three flavors are not signed by the same certificate;
 - the APK's package or `versionCode`/`versionName` is not the one this release claims;
-- the asset names are not `Cinema<ddMMyy>v<version>[-allabis].apk`;
+- the asset names are not `Cinema<ddMMyy>v<version>[-arm64-v8a|-allabis].apk`;
 - the signing certificate differs from the expected one.
 
 The expected certificate comes from, in order:
@@ -91,7 +91,7 @@ python3 -m unittest discover -s .github/scripts/tests -v
 | --- | --- |
 | [release-config.json](release-config.json) | Tag and title formats, package, SDK packages the workflow installs, pinned certificate, private-key requirement |
 | [.release-manifest.json](.release-manifest.json) | Seed record of the last published release; each release attaches its own copy, which the next run downloads and trusts |
-| [.github/workflows/release.yml](.github/workflows/release.yml) | Plan → check `signing/debug.keystore` → install SDK → build both flavors → gate → publish |
+| [.github/workflows/release.yml](.github/workflows/release.yml) | Plan → check `signing/debug.keystore` → install SDK → build all three flavors → gate → publish |
 | [.github/workflows/ci.yml](.github/workflows/ci.yml) | Unit suite and gate self-test on every push and pull request |
 | [.github/scripts/release_gate.py](.github/scripts/release_gate.py) | `plan`, `keystore` and `check` |
 | [.github/scripts/tests](.github/scripts/tests) | Tests for the gate and the release check (no SDK needed) |
@@ -115,11 +115,13 @@ The plan needs no SDK; the check needs `apksigner` and `aapt2` from `build-tools
 python3 .github/scripts/release_gate.py plan
 
 ./gradlew :app:assembleRelease
+./gradlew :app:assembleRelease -Pabi=arm64-v8a
 ./gradlew :app:assembleRelease -PallAbis=true
 
 python3 .github/scripts/release_gate.py check \
   --version 12.134 --build 120134 --tag v12.134 --name "12.134 (build 120134)" \
   --apk "arm=Cinema021226v12.134.apk" \
+  --apk "arm64=Cinema021226v12.134-arm64-v8a.apk" \
   --apk "allabis=Cinema021226v12.134-allabis.apk" \
   --manifest-out /tmp/.release-manifest.json \
   --body-out /tmp/release-body.md

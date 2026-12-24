@@ -37,8 +37,9 @@ class UpdaterTest {
     @Test
     fun picksTheAssetMatchingTheInstalledFlavor() {
         val assets = listOf(
-            asset("Cinema111126v12.77.apk"),
+            asset("Cinema111126v12.77-arm64-v8a.apk"),
             asset("Cinema111126v12.77-allabis.apk"),
+            asset("Cinema111126v12.77.apk"),
             asset("checksums.txt")
         )
 

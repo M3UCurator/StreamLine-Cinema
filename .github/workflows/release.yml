@@ -3,14 +3,14 @@ name: Release
 # The build signs with the original debug keystore in signing/debug.keystore;
 # a missing or different keystore stops the job before the build.
 #
-# Every push to main builds both APKs and publishes them as
+# Every push to main builds three APKs and publishes them as
 # "<version> (build <number>)", tagged v<version>. Pushes that do not bump
 # cinemaIteration in app/build.gradle.kts republish nothing: the tag already
 # exists, so the job stops after planning. The signature gate runs before the
 # release is created, so an APK signed by a different key never ships.
 #
-# The two APK builds run in separate jobs so a slow 32-bit build cannot eat
-# the time budget of the all-ABI build or of the publish step.
+# The three APK builds run in separate jobs so a slow build cannot eat the time
+# budget of the other builds or of the publish step.
 
 on:
   push:
@@ -118,6 +118,68 @@ jobs:
           name: arm-apk
           path: Cinema*v${{ needs.plan.outputs.version }}.apk
 
+  build-arm64:
+    name: Build arm64-v8a APK
+    needs: plan
+    if: needs.plan.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Require the pinned debug keystore
+        run: |
+          set -euo pipefail
+          if [ ! -f signing/debug.keystore ]; then
+            echo "::error::signing/debug.keystore is missing. Add the original keystore (certificate 1b5d741a...) to the repository; a build signed by any other key cannot install over an existing app."
+            exit 1
+          fi
+          python3 .github/scripts/release_gate.py keystore \
+            --file signing/debug.keystore \
+            --storepass android \
+            --alias androiddebugkey
+
+      - name: Install the Android SDK
+        env:
+          PLATFORM_PACKAGE: ${{ needs.plan.outputs.platform_package }}
+          BUILD_TOOLS: ${{ needs.plan.outputs.build_tools }}
+        run: |
+          set -euo pipefail
+          SDK="$RUNNER_TEMP/android-sdk"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -fsSL -o "$RUNNER_TEMP/cmdline-tools.zip" \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK" --install \
+            "$PLATFORM_PACKAGE" "build-tools;$BUILD_TOOLS" platform-tools
+          if [ -d "$SDK/platforms/android-37.0" ] && [ ! -d "$SDK/platforms/android-37" ]; then
+            ln -s "$SDK/platforms/android-37.0" "$SDK/platforms/android-37"
+          fi
+          ls "$SDK/platforms" "$SDK/build-tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the arm64-v8a APK
+        run: ./gradlew :app:assembleRelease -Pabi=arm64-v8a --no-daemon --stacktrace
+
+      - name: Upload the arm64-v8a APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-apk
+          path: Cinema*v${{ needs.plan.outputs.version }}-arm64-v8a.apk
+
   build-allabis:
     name: Build all-ABI APK
     needs: plan
@@ -182,7 +244,7 @@ jobs:
 
   gate-and-publish:
     name: Gate and publish
-    needs: [plan, build-arm, build-allabis]
+    needs: [plan, build-arm, build-arm64, build-allabis]
     if: needs.plan.outputs.published == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -193,6 +255,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: arm-apk
+          path: .
+
+      - name: Download the arm64-v8a APK
+        uses: actions/download-artifact@v4
+        with:
+          name: arm64-apk
           path: .
 
       - name: Download the all-ABI APK
@@ -218,6 +286,7 @@ jobs:
             --tag "${{ needs.plan.outputs.tag }}" \
             --name "${{ needs.plan.outputs.name }}" \
             --apk "arm=$(ls Cinema*v${{ needs.plan.outputs.version }}.apk)" \
+            --apk "arm64=$(ls Cinema*v${{ needs.plan.outputs.version }}-arm64-v8a.apk)" \
             --apk "allabis=$(ls Cinema*v${{ needs.plan.outputs.version }}-allabis.apk)" \
             --manifest-out .release/.release-manifest.json \
             --body-out .release/body.md
@@ -231,5 +300,6 @@ jobs:
             --notes-file .release/body.md \
             --latest \
             Cinema*v${{ needs.plan.outputs.version }}.apk \
+            Cinema*v${{ needs.plan.outputs.version }}-arm64-v8a.apk \
             Cinema*v${{ needs.plan.outputs.version }}-allabis.apk \
             .release/.release-manifest.json

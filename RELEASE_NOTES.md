@@ -1,3 +1,19 @@
+# StreamLine Cinema v12.153
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.153 — old installs pick the 32-bit APK again
+
+- **GitHub lists release assets sorted by name.** Because `-arm64-v8a` sorts before `.apk`, the updater shipped in 12.148 (and up to 12.151) picked the arm64 APK on a 32-bit TV and failed with `no matching ABIs`.
+- **The arm64 APK now uses a dot suffix.** It is named `Cinema<ddMMyy>v12.153.arm64-v8a.apk`. The plain `Cinema<ddMMyy>v12.153.apk` now sorts before it, so older armeabi-v7a installs pick the 32-bit APK. The updater in 12.152 and newer accepts both the old `-arm64-v8a` and the new `.arm64-v8a` name.
+- **No app code changes are needed for the old installs.** Install 12.153 once from the in-app update; later updates use the ABI-aware picker.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.153.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.153.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.153-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
+---
+
 # StreamLine Cinema v12.152
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

@@ -136,7 +136,7 @@ class GateTestCase(unittest.TestCase):
         self.keystore.write_bytes(b"keystore")
 
         self.apk = self.root / "Cinema021226v12.135.apk"
-        self.arm64 = self.root / "Cinema021226v12.135-arm64-v8a.apk"
+        self.arm64 = self.root / "Cinema021226v12.135.arm64-v8a.apk"
         self.allabis = self.root / "Cinema021226v12.135-allabis.apk"
         self.apk.write_bytes(b"arm apk")
         self.arm64.write_bytes(b"arm64 apk")
@@ -328,6 +328,13 @@ class GateTestCase(unittest.TestCase):
 
     def test_rejects_an_arm64_apk_without_its_suffix(self):
         code, _, stderr, _ = self.run_check(apk=[f"arm64={self.apk}"])
+        self.assertEqual(code, 1)
+        self.assertIn("not the expected arm64 name", stderr)
+
+    def test_rejects_the_old_hyphen_arm64_name(self):
+        old = self.root / "Cinema021226v12.135-arm64-v8a.apk"
+        self.arm64.rename(old)
+        code, _, stderr, _ = self.run_check(apk=[f"arm64={old}"])
         self.assertEqual(code, 1)
         self.assertIn("not the expected arm64 name", stderr)
 

@@ -70,6 +70,43 @@ class UpdaterTest {
         )
     }
 
+    /** Asset order GitHub returns: sorted by name, so the plain name is second. */
+    private fun sortedReleaseAssets(version: String) = listOf(
+        asset("Cinema251226v$version-allabis.apk"),
+        asset("Cinema251226v$version.apk"),
+        asset("Cinema251226v$version.arm64-v8a.apk")
+    )
+
+    @Test
+    fun newArm64SuffixIsSelectedForArm64Installs() {
+        val assets = sortedReleaseAssets("12.153")
+        assertEquals(
+            "Cinema251226v12.153.arm64-v8a.apk",
+            pickUpdateAsset(assets, allAbis = false, arm64 = true)?.name
+        )
+        assertEquals(
+            "Cinema251226v12.153.apk",
+            pickUpdateAsset(assets, allAbis = false, arm64 = false)?.name
+        )
+        assertEquals(
+            "Cinema251226v12.153-allabis.apk",
+            pickUpdateAsset(assets, allAbis = true)?.name
+        )
+    }
+
+    @Test
+    fun legacyPickerOnArmeabiPicksThePlainApkFromSortedReleaseAssets() {
+        // Shipped 12.148 logic: first APK whose "-allabis" flag matches.
+        val legacyPick = { list: List<UpdateAsset>, allAbis: Boolean ->
+            list.firstOrNull {
+                it.name.contains("-allabis", ignoreCase = true) == allAbis
+            }?.name
+        }
+        val assets = sortedReleaseAssets("12.153")
+        assertEquals("Cinema251226v12.153.apk", legacyPick(assets, false))
+        assertEquals("Cinema251226v12.153-allabis.apk", legacyPick(assets, true))
+    }
+
     @Test
     fun fallsBackWhenThePreferredFlavorIsMissing() {
         val onlyAllAbis = listOf(asset("Cinema111126v12.77-allabis.apk"))

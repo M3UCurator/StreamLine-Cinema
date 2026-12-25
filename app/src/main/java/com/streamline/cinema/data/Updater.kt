@@ -78,6 +78,9 @@ fun isNewerVersion(candidate: String, current: String): Boolean {
  * the all-ABI build, an arm64 install takes the arm64 APK, and a 32-bit
  * install takes the smaller ARM-only APK. The arm64 and all-ABI APKs are
  * skipped for 32-bit installs even when they are listed first.
+ *
+ * The arm64 check matches any "arm64-v8a" part of the name so both the old
+ * "-arm64-v8a" suffix and the current ".arm64-v8a" suffix are found.
  */
 fun pickUpdateAsset(
     assets: List<UpdateAsset>,
@@ -88,17 +91,17 @@ fun pickUpdateAsset(
     if (apks.isEmpty()) return null
     if (allAbis) {
         return apks.firstOrNull { it.name.contains("-allabis", ignoreCase = true) }
-            ?: apks.firstOrNull { !it.name.contains("-arm64-v8a", ignoreCase = true) }
+            ?: apks.firstOrNull { !it.name.contains("arm64-v8a", ignoreCase = true) }
             ?: apks.first()
     }
     if (arm64) {
-        return apks.firstOrNull { it.name.contains("-arm64-v8a", ignoreCase = true) }
+        return apks.firstOrNull { it.name.contains("arm64-v8a", ignoreCase = true) }
             ?: apks.firstOrNull { it.name.contains("-allabis", ignoreCase = true) }
             ?: apks.first()
     }
     return apks.firstOrNull {
         !it.name.contains("-allabis", ignoreCase = true) &&
-            !it.name.contains("-arm64-v8a", ignoreCase = true)
+            !it.name.contains("arm64-v8a", ignoreCase = true)
     } ?: apks.firstOrNull { it.name.contains("-allabis", ignoreCase = true) }
         ?: apks.first()
 }

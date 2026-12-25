@@ -176,7 +176,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: arm64-apk
-          path: Cinema*v${{ needs.plan.outputs.version }}-arm64-v8a.apk
+          path: Cinema*v${{ needs.plan.outputs.version }}.arm64-v8a.apk
 
   build-allabis:
     name: Build all-ABI APK
@@ -283,7 +283,7 @@ jobs:
             --tag "${{ needs.plan.outputs.tag }}" \
             --name "${{ needs.plan.outputs.name }}" \
             --apk "arm=$(ls Cinema*v${{ needs.plan.outputs.version }}.apk)" \
-            --apk "arm64=$(ls Cinema*v${{ needs.plan.outputs.version }}-arm64-v8a.apk)" \
+            --apk "arm64=$(ls Cinema*v${{ needs.plan.outputs.version }}.arm64-v8a.apk)" \
             --apk "allabis=$(ls Cinema*v${{ needs.plan.outputs.version }}-allabis.apk)" \
             --manifest-out .release/.release-manifest.json \
             --body-out .release/body.md
@@ -297,6 +297,6 @@ jobs:
             --notes-file .release/body.md \
             --latest \
             Cinema*v${{ needs.plan.outputs.version }}.apk \
-            Cinema*v${{ needs.plan.outputs.version }}-arm64-v8a.apk \
+            Cinema*v${{ needs.plan.outputs.version }}.arm64-v8a.apk \
             Cinema*v${{ needs.plan.outputs.version }}-allabis.apk \
             .release/.release-manifest.json

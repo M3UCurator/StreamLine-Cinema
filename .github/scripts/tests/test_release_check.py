@@ -42,7 +42,7 @@ def good_manifest():
                 "sha256": ARM_SHA,
             },
             {
-                "name": "Cinema131226v12.136-arm64-v8a.apk",
+                "name": "Cinema131226v12.136.arm64-v8a.apk",
                 "flavor": "arm64",
                 "size": 90_000_000,
                 "sha256": ARM64_SHA,
@@ -102,7 +102,7 @@ class ReleaseCheckTest(unittest.TestCase):
         self.assertIn("build      : 120136", out)
         self.assertIn("certificate: 1b5d741a…7da54c (matches the pin)", out)
         self.assertIn("Cinema131226v12.136.apk  [arm]  77,348,524 bytes (73.8 MiB)", out)
-        self.assertIn("Cinema131226v12.136-arm64-v8a.apk  [arm64]  90,000,000 bytes (85.8 MiB)", out)
+        self.assertIn("Cinema131226v12.136.arm64-v8a.apk  [arm64]  90,000,000 bytes (85.8 MiB)", out)
         self.assertIn("Cinema131226v12.136-allabis.apk  [allabis]  330,547,181 bytes (315.2 MiB)", out)
         self.assertIn("OK: v12.136 (build 120136), signed with the pinned certificate", out)
 
@@ -146,6 +146,12 @@ class ReleaseCheckTest(unittest.TestCase):
         manifest["assets"][0]["name"] = "Cinema131226v12.135.apk"
         _, problems = check.check(manifest, self.config)
         self.assertTrue(any("names version 12.135" in problem for problem in problems))
+
+    def test_accepts_the_old_hyphen_arm64_name(self):
+        manifest = good_manifest()
+        manifest["assets"][1]["name"] = "Cinema131226v12.136-arm64-v8a.apk"
+        _, problems = check.check(manifest, self.config)
+        self.assertEqual([], problems)
 
     def test_a_mislabeled_flavor_fails(self):
         manifest = good_manifest()

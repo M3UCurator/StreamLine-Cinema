@@ -256,11 +256,14 @@ def check(args):
         apk = Path(path)
         if not apk.is_file():
             fail(f"{flavor}: {path or '(no path)'} does not exist")
-        suffixes = {"arm": "", "arm64": "-arm64-v8a", "allabis": "-allabis"}
+        suffixes = {"arm": "", "arm64": ".arm64-v8a", "allabis": "-allabis"}
         if flavor not in suffixes:
             fail(f"unknown APK flavor {flavor!r}; expected arm, arm64 or allabis")
         suffix = suffixes[flavor]
-        if not re.fullmatch(rf"Cinema\d{{6}}v{re.escape(args.version)}{suffix}\.apk", apk.name):
+        if not re.fullmatch(
+            rf"Cinema\d{{6}}v{re.escape(args.version)}{re.escape(suffix)}\.apk",
+            apk.name,
+        ):
             fail(f"{apk.name} is not the expected {flavor} name for {args.version}")
 
         digests = signing_digests(apk, build_tools)

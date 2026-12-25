@@ -22,11 +22,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_FILE = ROOT / "release-config.json"
 
-# Cinema<ddMMyy>v<version>[-arm64-v8a|-allabis].apk
-ASSET_NAME = re.compile(r"Cinema\d{6}v(?P<version>[0-9.]+)(?P<suffix>-arm64-v8a|-allabis)?\.apk")
+# Cinema<ddMMyy>v<version>[.arm64-v8a|-allabis].apk (the old -arm64-v8a form is still read)
+ASSET_NAME = re.compile(
+    r"Cinema\d{6}v(?P<version>[0-9.]+)(?P<suffix>\.arm64-v8a|-arm64-v8a|-allabis)?\.apk"
+)
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 FLAVORS = ("arm", "arm64", "allabis")
-FLAVOR_BY_SUFFIX = {None: "arm", "-arm64-v8a": "arm64", "-allabis": "allabis"}
+FLAVOR_BY_SUFFIX = {
+    None: "arm",
+    ".arm64-v8a": "arm64",
+    "-arm64-v8a": "arm64",
+    "-allabis": "allabis",
+}
 
 
 def fail(message):

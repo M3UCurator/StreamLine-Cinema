@@ -8,7 +8,7 @@ Every release is built, gated and published by `.github/workflows/release.yml` o
 | --- | --- | --- |
 | Release title | `<version> (build <number>)` | `12.134 (build 120134)` |
 | Tag | `v<version>` — the tag never carries the build number; it stays `v` plus the dotted version | `v12.134` |
-| Assets | `Cinema<ddMMyy>v<version>.apk`, `Cinema<ddMMyy>v<version>-arm64-v8a.apk` and `Cinema<ddMMyy>v<version>-allabis.apk` | `Cinema021226v12.134.apk` |
+| Assets | `Cinema<ddMMyy>v<version>.apk`, `Cinema<ddMMyy>v<version>.arm64-v8a.apk` and `Cinema<ddMMyy>v<version>-allabis.apk` | `Cinema021226v12.134.apk` |
 | Manifest | `.release-manifest.json` | — |
 
 `<version>` is the `cinemaIteration` default in [app/build.gradle.kts](app/build.gradle.kts); `<number>` is the `versionCode` the same file derives from it (`major * 10000 + minor`). The in-app updater compares the tag with the installed iteration as numbers, so the tag must never carry a suffix the parser cannot read ahead of the digits.
@@ -29,7 +29,7 @@ Push permission for workflows is required: **Settings → Actions → General �
 - an APK does not verify (`apksigner verify --print-certs`), or carries more than one signing certificate;
 - the three flavors are not signed by the same certificate;
 - the APK's package or `versionCode`/`versionName` is not the one this release claims;
-- the asset names are not `Cinema<ddMMyy>v<version>[-arm64-v8a|-allabis].apk`;
+- the asset names are not `Cinema<ddMMyy>v<version>[.arm64-v8a|-allabis].apk`;
 - the signing certificate differs from the expected one.
 
 The expected certificate comes from, in order:
@@ -121,7 +121,7 @@ python3 .github/scripts/release_gate.py plan
 python3 .github/scripts/release_gate.py check \
   --version 12.134 --build 120134 --tag v12.134 --name "12.134 (build 120134)" \
   --apk "arm=Cinema021226v12.134.apk" \
-  --apk "arm64=Cinema021226v12.134-arm64-v8a.apk" \
+  --apk "arm64=Cinema021226v12.134.arm64-v8a.apk" \
   --apk "allabis=Cinema021226v12.134-allabis.apk" \
   --manifest-out /tmp/.release-manifest.json \
   --body-out /tmp/release-body.md

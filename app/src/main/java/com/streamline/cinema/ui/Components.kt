@@ -86,6 +86,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -142,10 +143,29 @@ fun TvButton(
     glyph: String? = null,
     compact: Boolean = false,
     dense: Boolean = false,
-    focusRequester: FocusRequester? = null
+    focusRequester: FocusRequester? = null,
+    // Widest label the button must fit (same style as `label`), so callers can
+    // swap a short and a long label in one button without changing its width.
+    reserveLabel: String? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(CinemaDimens.ControlRadius)
+    val labelStyle = if (compact) CinemaType.ButtonCompact else CinemaType.Button
+    val reserveLabelWidth = if (reserveLabel != null) {
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        remember(measurer, density, reserveLabel, labelStyle) {
+            with(density) {
+                measurer.measure(
+                    text = reserveLabel,
+                    style = labelStyle,
+                    maxLines = 1
+                ).size.width.toDp()
+            }
+        }
+    } else {
+        0.dp
+    }
     val base = when (style) {
         TvButtonStyle.PRIMARY -> Cinema.Gold
         TvButtonStyle.SECONDARY -> Glass.Control
@@ -205,7 +225,7 @@ fun TvButton(
                 Text(
                     text = label,
                     color = contentColor,
-                    style = if (compact) CinemaType.ButtonCompact else CinemaType.Button,
+                    style = labelStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -215,9 +235,15 @@ fun TvButton(
             val glyphPlaceable = if (measurables.size > 1) measurables.first().measure(loose) else null
             val labelPlaceable = measurables.last().measure(loose)
             val lead = glyphPlaceable?.let { it.width + 8.dp.roundToPx() } ?: 0
+            // The label is centred in the wider of its own width and the reserved
+            // label, so the button box never changes when the label is swapped.
+            val labelWidth = maxOf(labelPlaceable.width, reserveLabelWidth.roundToPx())
             val height = maxOf(labelPlaceable.height, glyphPlaceable?.height ?: 0)
-            layout(labelPlaceable.width + lead * 2, height) {
-                labelPlaceable.placeRelative(lead, (height - labelPlaceable.height) / 2)
+            layout(labelWidth + lead * 2, height) {
+                labelPlaceable.placeRelative(
+                    lead + (labelWidth - labelPlaceable.width) / 2,
+                    (height - labelPlaceable.height) / 2
+                )
                 glyphPlaceable?.placeRelative(0, (height - glyphPlaceable.height) / 2)
             }
         }
@@ -1373,10 +1399,15 @@ fun PosterRow(
     onItemRemove: ((CatalogItem) -> Unit)? = null,
     onItemFavorite: ((CatalogItem) -> Unit)? = null,
     ranked: Boolean = false,
-    focusSurface: String? = null
+    focusSurface: String? = null,
+    firstFocusRequester: FocusRequester? = null
 ) {
     if (items.isEmpty()) return
-    val requesters = remember(items) { items.map { FocusRequester() } }
+    val requesters = remember(items, firstFocusRequester) {
+        items.mapIndexed { index, _ ->
+            if (index == 0 && firstFocusRequester != null) firstFocusRequester else FocusRequester()
+        }
+    }
     val rowState = rememberScreenListState("posterRow.${focusSurface ?: title}")
     val snap = rememberSnapFlingBehavior(lazyListState = rowState)
     Column(modifier = modifier.fillMaxWidth().padding(bottom = 26.dp)) {

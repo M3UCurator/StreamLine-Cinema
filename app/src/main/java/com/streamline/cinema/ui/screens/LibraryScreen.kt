@@ -1,9 +1,11 @@
 package com.streamline.cinema.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,34 +13,44 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.streamline.cinema.CinemaViewModel
-import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.BROWSE_GENRES
+import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.SortMode
 import com.streamline.cinema.data.sortedFor
 import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.Cinema
+import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.EmptyState
+import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.LocalFocusMemory
 import com.streamline.cinema.ui.LocalPosterStyle
 import com.streamline.cinema.ui.PosterCard
@@ -48,7 +60,13 @@ import com.streamline.cinema.ui.SectionHeader
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.countLabel
+import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.rememberScreenGridState
+import com.streamline.cinema.ui.rememberScreenListState
+import kotlinx.coroutines.delay
+
+/** Horizontal gap between grid cards; the column count below must use the same value. */
+private val GridGap = 18.dp
 
 @Composable
 fun LibraryScreen(
@@ -70,6 +88,8 @@ fun LibraryScreen(
 
     val items = library.filter { it.type == type }.sortedFor(settings.sortMode)
     var managing by remember(type) { mutableStateOf(false) }
+    // Title waiting on the confirm-remove dialog; null keeps the dialog hidden.
+    var pendingRemove by remember(type) { mutableStateOf<CatalogItem?>(null) }
     val discover = when (type) {
         MediaType.MOVIE -> home.popularMovies
         MediaType.TV -> home.popularShows
@@ -82,15 +102,96 @@ fun LibraryScreen(
     val favoriteKeys = remember(favorites) { favorites.map { it.key }.toSet() }
     val posterStyle = LocalPosterStyle.current
     val isMoviePage = type == MediaType.MOVIE
+    val isKids = profile.isKids
+    val countText = countLabel(
+        items.size,
+        if (isMoviePage) "title" else "series",
+        if (isMoviePage) "titles" else "series"
+    )
     val addonItems = if (isMoviePage) addonMovies else addonShows
     val loadMoreAddons = if (isMoviePage) ({ vm.loadMoreAddonMovies() }) else ({ vm.loadMoreAddonShows() })
+    val addonFilters = if (isMoviePage) addonMovieFilters else addonShowFilters
+    val addonTitle = if (isMoviePage) "Addon Movies" else "Addon TV Shows"
+    val addonSurface = if (isMoviePage) "movies.addon" else "shows.addon"
+    val setAddonFilter: (String, String) -> Unit = { key, value ->
+        val next = if (addonFilters[key] == value) "" else value
+        if (isMoviePage) vm.setAddonMovieFilter(key, next) else vm.setAddonShowFilter(key, next)
+    }
     val focusMemory = LocalFocusMemory.current
     val gridSurface = if (isMoviePage) "movies.grid" else "shows.grid"
-    val restoring = focusMemory.recall(gridSurface) != null
-    RestoreSurfaceFocus(gridSurface)
+    val railSurface = "$gridSurface.rail"
+    val discoverSurface = "$gridSurface.discover"
+    // Three focus surfaces live on this page: the My Movies rail, the All Movies
+    // grid and the Discover/Popular grid. Restore the one the viewer left, or the
+    // All Movies grid when they came from another tab.
+    val entrySurface = remember {
+        val last = focusMemory.lastSurface
+        if (last == railSurface || last == discoverSurface) last else gridSurface
+    }
+    RestoreSurfaceFocus(entrySurface)
+    val restoring = focusMemory.recall(gridSurface) != null ||
+        focusMemory.recall(railSurface) != null ||
+        focusMemory.recall(discoverSurface) != null
 
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = 48.dp, end = 48.dp, top = 20.dp)) {
+    val importFocus = remember { FocusRequester() }
+    val railFirstFocus = remember { FocusRequester() }
+    val sortFirstFocus = remember { FocusRequester() }
+    val gridRequesters = remember(items) { items.map { FocusRequester() } }
+    val discoverRequesters = remember(discover) { discover.map { FocusRequester() } }
+    var pageFocused by remember { mutableStateOf(false) }
+    // True once anything in the page has taken focus in the current fallback
+    // window. If focus then leaves to the tab bar, the fallback must not pull it back.
+    var pageClaimed by remember { mutableStateOf(false) }
+    // Bumped after a remove so the fallback below runs once remaining cards have
+    // had their chance to claim the restore.
+    var fallbackTick by remember { mutableIntStateOf(0) }
+    val latestItems by rememberUpdatedState(items)
+    val latestKids by rememberUpdatedState(isKids)
+    fun focusPage() {
+        when {
+            latestItems.isNotEmpty() -> runCatching { railFirstFocus.requestFocus() }
+            !latestKids -> runCatching { importFocus.requestFocus() }
+            else -> runCatching { sortFirstFocus.requestFocus() }
+        }
+    }
+    fun removeTitle(item: CatalogItem) {
+        val index = items.indexOfFirst { it.key == item.key }
+        val neighbour = if (index < 0) null else items.getOrNull(index + 1) ?: items.getOrNull(index - 1)
+        // Re-claim focus on the surface the removed card lived on.
+        val surface = if (focusMemory.lastSurface == railSurface) railSurface else gridSurface
+        vm.removeFromLibrary(item)
+        if (neighbour != null) {
+            focusMemory.record(surface, neighbour.key)
+            focusMemory.requestRestore(surface)
+        } else {
+            managing = false
+        }
+        fallbackTick++
+    }
+    LaunchedEffect(entrySurface, fallbackTick) {
+        // Cards claim a restore ~90 ms after the request; the first rail card takes
+        // focus at ~120 ms when nothing is remembered. After that, fall back so the
+        // remote is never left without a target.
+        pageClaimed = false
+        delay(if (fallbackTick == 0) 340 else 260)
+        if (!pageFocused && !pageClaimed) focusPage()
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .onFocusChanged {
+                pageFocused = it.hasFocus
+                if (it.hasFocus) pageClaimed = true
+            }
+    ) {
+        Column(
+            Modifier.padding(
+                start = CinemaDimens.ScreenGutter,
+                end = CinemaDimens.ScreenGutter,
+                top = 20.dp
+            )
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text(
@@ -105,11 +206,7 @@ fun LibraryScreen(
                         style = CinemaType.PageTitle
                     )
                     Text(
-                        text = if (isMoviePage) {
-                            countLabel(items.size, "film")
-                        } else {
-                            countLabel(items.size, "series", "series")
-                        },
+                        text = countText,
                         color = Cinema.TextMuted,
                         style = CinemaType.BodySmall
                     )
@@ -117,282 +214,356 @@ fun LibraryScreen(
                 Spacer(Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (items.isNotEmpty()) {
+                        // TvButton reserves the wider label itself, so DONE and
+                        // REMOVE TITLES share one button box and the pressed button
+                        // never moves.
                         TvButton(
                             label = if (managing) "DONE" else "REMOVE TITLES",
                             style = if (managing) TvButtonStyle.PRIMARY else TvButtonStyle.DANGER,
                             compact = true,
                             icon = if (managing) AppIcon.CHECK else AppIcon.CLOSE,
+                            reserveLabel = "REMOVE TITLES",
                             onClick = { managing = !managing }
                         )
                     }
                     // Kids have no Playroom or Import route: the parent curates
                     // their library, so there is nothing for them to add here.
-                    if (!profile.isKids) {
-                        TvButton("IMPORT", onImport, style = TvButtonStyle.SECONDARY, compact = true, icon = AppIcon.DOWNLOAD)
+                    if (!isKids) {
+                        TvButton(
+                            "IMPORT",
+                            onImport,
+                            style = TvButtonStyle.SECONDARY,
+                            compact = true,
+                            icon = AppIcon.DOWNLOAD,
+                            focusRequester = importFocus
+                        )
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
         }
 
-        Column(Modifier.padding(start = 48.dp, end = 48.dp)) {
+        Column(
+            Modifier.padding(
+                start = CinemaDimens.ScreenGutter,
+                end = CinemaDimens.ScreenGutter
+            )
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("SORT", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
                 Spacer(Modifier.width(12.dp))
-                SortMode.entries.forEach { mode ->
-                    Chip(
-                        label = when (mode) {
-                            SortMode.RECENT -> "Recently added"
-                            SortMode.TITLE -> "A – Z"
-                            SortMode.RATING -> "Rating"
-                            SortMode.YEAR -> "Year"
-                        },
-                        selected = settings.sortMode == mode,
-                        onClick = { vm.saveSettings { it.copy(sortMode = mode) } }
-                    )
+                val sortRowState = rememberScreenListState("$gridSurface.sort")
+                val sortSnap = rememberSnapFlingBehavior(lazyListState = sortRowState)
+                // Chips scroll and snap with 8 dp gaps, so PILL growth never overlaps
+                // a neighbour and the row cannot clip at larger text scales.
+                LazyRow(
+                    state = sortRowState,
+                    flingBehavior = sortSnap,
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    SortMode.entries.forEach { mode ->
+                        item(key = mode.name) {
+                            Chip(
+                                label = when (mode) {
+                                    SortMode.RECENT -> "Recently added"
+                                    SortMode.TITLE -> "A – Z"
+                                    SortMode.RATING -> "Rating"
+                                    SortMode.YEAR -> "Year"
+                                },
+                                selected = settings.sortMode == mode,
+                                onClick = { vm.saveSettings { it.copy(sortMode = mode) } },
+                                focusRequester = if (mode == SortMode.entries.first()) sortFirstFocus else null
+                            )
+                        }
+                    }
                 }
             }
-            if (managing) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Remove mode · press a poster to delete it. Titles can be re-imported at any time.",
-                    color = Cinema.Offline,
-                    fontSize = 11.sp
-                )
-            }
+            Spacer(Modifier.height(10.dp))
+            // Reserved single line: the hint switches on in remove mode without
+            // moving the grid below.
+            Text(
+                text = if (managing) {
+                    "Remove mode · press a poster to delete it. Titles can be re-imported at any time."
+                } else {
+                    " "
+                },
+                color = Cinema.TextSecondary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.height(18.dp))
         }
 
-        if (items.isEmpty()) {
-            LazyVerticalGrid(
-                state = rememberScreenGridState("$gridSurface.discover"),
-                columns = GridCells.Adaptive(posterStyle.gridCellWidth),
-                contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyState(
-                        title = if (isMoviePage) "No movies yet" else "No series yet",
-                        message = if (profile.isKids) {
-                            "A parent can add approved movies and series to this profile."
-                        } else {
-                            "Import a TMDB discovery list or an MDBList collection to start your library."
-                        },
-                        actionLabel = if (profile.isKids) null else "IMPORT TITLES",
-                        onAction = if (profile.isKids) null else onImport
-                    )
-                }
-                if (discover.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        SectionHeader(
-                            title = "Discover ${if (isMoviePage) "Movies" else "TV Shows"}"
-                        )
-                    }
-                    itemsIndexed(discover, key = { _, item -> "d-${item.key}" }) { _, item ->
-                        PosterCard(
-                            item = item,
-                            onClick = { onOpenDetail(item) },
-                            favorite = item.key in favoriteKeys,
-                            onToggleFavorite = { vm.toggleFavorite(item) }
-                        )
-                    }
-                }
-                if (addonItems.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column(Modifier.padding(top = 12.dp)) {
-                            val addonFilters = if (isMoviePage) addonMovieFilters else addonShowFilters
-                            Text("Addon filters", color = Cinema.TextMuted, fontSize = 11.sp)
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                BROWSE_GENRES.take(6).forEach { genre ->
-                                    Chip(
-                                        label = genre.name,
-                                        selected = addonFilters["genre"] == genre.name,
-                                        onClick = {
-                                            if (isMoviePage) {
-                                                vm.setAddonMovieFilter(
-                                                    "genre",
-                                                    if (addonFilters["genre"] == genre.name) "" else genre.name
-                                                )
-                                            } else {
-                                                vm.setAddonShowFilter(
-                                                    "genre",
-                                                    if (addonFilters["genre"] == genre.name) "" else genre.name
-                                                )
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                (2026 downTo 2020).forEach { year ->
-                                    Chip(
-                                        label = year.toString(),
-                                        selected = addonFilters["year"] == year.toString(),
-                                        onClick = {
-                                            if (isMoviePage) {
-                                                vm.setAddonMovieFilter(
-                                                    "year",
-                                                    if (addonFilters["year"] == year.toString()) "" else year.toString()
-                                                )
-                                            } else {
-                                                vm.setAddonShowFilter(
-                                                    "year",
-                                                    if (addonFilters["year"] == year.toString()) "" else year.toString()
-                                                )
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            PosterRow(
-                                title = if (isMoviePage) "Addon Movies" else "Addon TV Shows",
-                                items = addonItems,
-                                onItemClick = onOpenDetail,
-                                actionLabel = "LOAD MORE",
-                                onAction = loadMoreAddons,
-                                focusSurface = if (isMoviePage) "movies.addon" else "shows.addon"
-                            )
-                        }
-                    }
-                }
+        // The column count uses the same rule as GridCells.Adaptive, read from the
+        // grid's real width so insets and resizes never leave LEFT pointing at the
+        // wrong column.
+        BoxWithConstraints(Modifier.fillMaxSize().weight(1f)) {
+            val gridColumns = remember(maxWidth, posterStyle.gridCellWidth) {
+                val available = maxWidth - CinemaDimens.ScreenGutter * 2
+                (((available + GridGap) / (posterStyle.gridCellWidth + GridGap)).toInt()).coerceAtLeast(1)
             }
-        } else {
-            // The retained state keeps the exact row the viewer left; the old
-            // index-based jump fought that restore on every library refresh.
-            val gridState = rememberScreenGridState(gridSurface)
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Adaptive(posterStyle.gridCellWidth),
-                contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                item(key = "myRow", span = { GridItemSpan(maxLineSpan) }) {
-                    PosterRow(
-                        title = if (isMoviePage) "My Movies" else "My TV Shows",
-                        subtitle = if (managing) {
-                            "press a poster to remove it"
-                        } else {
-                            countLabel(
-                                items.size,
-                                if (isMoviePage) "title" else "series",
-                                if (isMoviePage) "titles" else "series"
-                            )
-                        },
-                        items = items,
-                        onItemClick = onOpenDetail,
-                        progressFor = { progressByKey[it.key] },
-                        focusFirst = !restoring,
-                        favoriteKeys = favoriteKeys,
-                        actionLabel = if (managing) "DONE" else "REMOVE",
-                        onAction = { managing = !managing },
-                        onItemRemove = if (managing) ({ vm.removeFromLibrary(it) }) else null,
-                        onItemFavorite = if (managing) null else ({ vm.toggleFavorite(it) }),
-                        focusSurface = gridSurface
-                    )
-                }
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    SectionHeader(
-                        title = if (isMoviePage) "All Movies" else "All TV Shows",
-                        subtitle = countLabel(items.size, "title")
-                    )
-                }
-                itemsIndexed(items, key = { _, item -> item.key }) { _, item ->
-                    PosterCard(
-                        item = item,
-                        onClick = { onOpenDetail(item) },
-                        progress = progressByKey[item.key],
-                        favorite = item.key in favoriteKeys,
-                        onRemove = if (managing) ({ vm.removeFromLibrary(item) }) else null,
-                        onToggleFavorite = if (managing) null else ({ vm.toggleFavorite(item) }),
-                        focusSurface = gridSurface
-                    )
-                }
-                if (discover.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column(Modifier.padding(top = 26.dp)) {
+            val atRowStart = { index: Int -> index % gridColumns == 0 }
+            val leftFocusOf: (Int, List<FocusRequester>) -> FocusRequester? = { index, requesters ->
+                if (atRowStart(index)) null else requesters.getOrNull(index - 1)
+            }
+            if (items.isEmpty()) {
+                LazyVerticalGrid(
+                    state = rememberScreenGridState("$gridSurface.discover"),
+                    columns = GridCells.Adaptive(posterStyle.gridCellWidth),
+                    contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(GridGap),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item(key = "emptyState", span = { GridItemSpan(maxLineSpan) }) {
+                        EmptyState(
+                            title = if (isMoviePage) "No movies yet" else "No series yet",
+                            message = if (isKids) {
+                                "A parent can add approved movies and series to this profile."
+                            } else {
+                                "Import a TMDB discovery list or an MDBList collection to start your library."
+                            },
+                            actionLabel = if (isKids) null else "IMPORT TITLES",
+                            onAction = if (isKids) null else onImport
+                        )
+                    }
+                    if (discover.isNotEmpty()) {
+                        item(key = "discoverHeader", span = { GridItemSpan(maxLineSpan) }) {
                             SectionHeader(
-                                title = "Popular ${if (isMoviePage) "Movies" else "TV Shows"}"
+                                title = "Discover ${if (isMoviePage) "Movies" else "TV Shows"}"
+                            )
+                        }
+                        itemsIndexed(discover, key = { _, item -> "d-${item.key}" }) { index, item ->
+                            PosterCard(
+                                item = item,
+                                onClick = { onOpenDetail(item) },
+                                progress = progressByKey[item.key],
+                                focusRequester = discoverRequesters.getOrNull(index),
+                                leftFocus = leftFocusOf(index, discoverRequesters),
+                                starOnLeft = atRowStart(index),
+                                favorite = item.key in favoriteKeys,
+                                onToggleFavorite = { vm.toggleFavorite(item) },
+                                focusSurface = discoverSurface
                             )
                         }
                     }
-                    itemsIndexed(discover, key = { _, item -> "d-${item.key}" }) { _, item ->
+                    if (addonItems.isNotEmpty()) {
+                        item(key = "addon", span = { GridItemSpan(maxLineSpan) }) {
+                            AddonSection(
+                                title = addonTitle,
+                                items = addonItems,
+                                filters = addonFilters,
+                                onSetFilter = setAddonFilter,
+                                onItemClick = onOpenDetail,
+                                onLoadMore = loadMoreAddons,
+                                focusSurface = addonSurface
+                            )
+                        }
+                    }
+                }
+            } else {
+                // The retained state keeps the exact row the viewer left; the old
+                // index-based jump fought that restore on every library refresh.
+                val gridState = rememberScreenGridState(gridSurface)
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(posterStyle.gridCellWidth),
+                    contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(GridGap),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item(key = "myRow", span = { GridItemSpan(maxLineSpan) }) {
+                        PosterRow(
+                            title = if (isMoviePage) "My Movies" else "My TV Shows",
+                            subtitle = if (managing) "press a poster to remove it" else countText,
+                            items = items,
+                            onItemClick = onOpenDetail,
+                            progressFor = { progressByKey[it.key] },
+                            focusFirst = !restoring,
+                            firstFocusRequester = railFirstFocus,
+                            favoriteKeys = favoriteKeys,
+                            actionLabel = if (managing) "DONE" else "REMOVE",
+                            onAction = { managing = !managing },
+                            onItemRemove = if (managing) ({ pendingRemove = it }) else null,
+                            onItemFavorite = if (managing) null else ({ vm.toggleFavorite(it) }),
+                            focusSurface = railSurface
+                        )
+                    }
+                    item(key = "allHeader", span = { GridItemSpan(maxLineSpan) }) {
+                        SectionHeader(
+                            title = if (isMoviePage) "All Movies" else "All TV Shows",
+                            subtitle = countText
+                        )
+                    }
+                    itemsIndexed(items, key = { _, item -> item.key }) { index, item ->
                         PosterCard(
                             item = item,
                             onClick = { onOpenDetail(item) },
+                            progress = progressByKey[item.key],
+                            focusRequester = gridRequesters.getOrNull(index),
+                            leftFocus = leftFocusOf(index, gridRequesters),
+                            starOnLeft = atRowStart(index),
                             favorite = item.key in favoriteKeys,
-                            onToggleFavorite = { vm.toggleFavorite(item) }
+                            onRemove = if (managing) ({ pendingRemove = item }) else null,
+                            onToggleFavorite = if (managing) null else ({ vm.toggleFavorite(item) }),
+                            focusSurface = gridSurface
                         )
                     }
-                }
-                if (addonItems.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column(Modifier.padding(top = 12.dp)) {
-                            val addonFilters = if (isMoviePage) addonMovieFilters else addonShowFilters
-                            Text("Addon filters", color = Cinema.TextMuted, fontSize = 11.sp)
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                BROWSE_GENRES.take(6).forEach { genre ->
-                                    Chip(
-                                        label = genre.name,
-                                        selected = addonFilters["genre"] == genre.name,
-                                        onClick = {
-                                            if (isMoviePage) {
-                                                vm.setAddonMovieFilter(
-                                                    "genre",
-                                                    if (addonFilters["genre"] == genre.name) "" else genre.name
-                                                )
-                                            } else {
-                                                vm.setAddonShowFilter(
-                                                    "genre",
-                                                    if (addonFilters["genre"] == genre.name) "" else genre.name
-                                                )
-                                            }
-                                        }
-                                    )
-                                }
+                    if (discover.isNotEmpty()) {
+                        item(key = "popularHeader", span = { GridItemSpan(maxLineSpan) }) {
+                            Column(Modifier.padding(top = 26.dp)) {
+                                SectionHeader(
+                                    title = "Popular ${if (isMoviePage) "Movies" else "TV Shows"}"
+                                )
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                (2026 downTo 2020).forEach { year ->
-                                    Chip(
-                                        label = year.toString(),
-                                        selected = addonFilters["year"] == year.toString(),
-                                        onClick = {
-                                            if (isMoviePage) {
-                                                vm.setAddonMovieFilter(
-                                                    "year",
-                                                    if (addonFilters["year"] == year.toString()) "" else year.toString()
-                                                )
-                                            } else {
-                                                vm.setAddonShowFilter(
-                                                    "year",
-                                                    if (addonFilters["year"] == year.toString()) "" else year.toString()
-                                                )
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            PosterRow(
-                                title = if (isMoviePage) "Addon Movies" else "Addon TV Shows",
+                        }
+                        itemsIndexed(discover, key = { _, item -> "d-${item.key}" }) { index, item ->
+                            PosterCard(
+                                item = item,
+                                onClick = { onOpenDetail(item) },
+                                progress = progressByKey[item.key],
+                                focusRequester = discoverRequesters.getOrNull(index),
+                                leftFocus = leftFocusOf(index, discoverRequesters),
+                                starOnLeft = atRowStart(index),
+                                favorite = item.key in favoriteKeys,
+                                onToggleFavorite = { vm.toggleFavorite(item) },
+                                focusSurface = discoverSurface
+                            )
+                        }
+                    }
+                    if (addonItems.isNotEmpty()) {
+                        item(key = "addon", span = { GridItemSpan(maxLineSpan) }) {
+                            AddonSection(
+                                title = addonTitle,
                                 items = addonItems,
+                                filters = addonFilters,
+                                onSetFilter = setAddonFilter,
                                 onItemClick = onOpenDetail,
-                                actionLabel = "LOAD MORE",
-                                onAction = loadMoreAddons,
-                                focusSurface = if (isMoviePage) "movies.addon" else "shows.addon"
+                                onLoadMore = loadMoreAddons,
+                                focusSurface = addonSurface
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    pendingRemove?.let { item ->
+        Dialog(onDismissRequest = { pendingRemove = null }) {
+            // REMOVE stays first so the dialog opens on KEEP.
+            val keepFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                delay(80)
+                runCatching { keepFocus.requestFocus() }
+            }
+            Column(
+                modifier = Modifier
+                    .width(460.dp)
+                    .glassSurface(
+                        shape = RoundedCornerShape(CinemaDimens.CardRadius),
+                        base = Glass.Sheet
+                    )
+                    .padding(24.dp)
+            ) {
+                Text(
+                    "Remove from library?",
+                    color = Cinema.TextPrimary,
+                    style = CinemaType.SectionTitle
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "“${item.title}” will be removed from your catalog. It can be imported again at any time.",
+                    color = Cinema.TextSecondary,
+                    style = CinemaType.Body
+                )
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TvButton(
+                        "REMOVE",
+                        style = TvButtonStyle.DANGER,
+                        onClick = {
+                            pendingRemove = null
+                            removeTitle(item)
+                        }
+                    )
+                    TvButton(
+                        "KEEP",
+                        style = TvButtonStyle.SECONDARY,
+                        onClick = { pendingRemove = null },
+                        focusRequester = keepFocus
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddonSection(
+    title: String,
+    items: List<CatalogItem>,
+    filters: Map<String, String>,
+    onSetFilter: (String, String) -> Unit,
+    onItemClick: (CatalogItem) -> Unit,
+    onLoadMore: () -> Unit,
+    focusSurface: String
+) {
+    Column(Modifier.padding(top = 12.dp)) {
+        Text("Addon filters", color = Cinema.TextMuted, fontSize = 11.sp)
+        Spacer(Modifier.height(6.dp))
+        // FlowRow lets the genre and year chips wrap instead of clipping on a
+        // narrow window or at a larger text scale.
+        FlowRow(
+            modifier = Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Chip(
+                label = "All",
+                selected = filters["genre"].isNullOrBlank(),
+                onClick = { onSetFilter("genre", "") }
+            )
+            BROWSE_GENRES.take(6).forEach { genre ->
+                Chip(
+                    label = genre.name,
+                    selected = filters["genre"] == genre.name,
+                    onClick = { onSetFilter("genre", genre.name) }
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        FlowRow(
+            modifier = Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Chip(
+                label = "All",
+                selected = filters["year"].isNullOrBlank(),
+                onClick = { onSetFilter("year", "") }
+            )
+            (2026 downTo 2020).forEach { year ->
+                Chip(
+                    label = year.toString(),
+                    selected = filters["year"] == year.toString(),
+                    onClick = { onSetFilter("year", year.toString()) }
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        PosterRow(
+            title = title,
+            items = items,
+            onItemClick = onItemClick,
+            actionLabel = "LOAD MORE",
+            onAction = onLoadMore,
+            focusSurface = focusSurface
+        )
     }
 }

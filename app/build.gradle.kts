@@ -5,14 +5,14 @@ import java.time.format.DateTimeFormatter
 // Release artifacts are named by build day and iteration (Cinema<ddMMyy>v<iteration>.apk)
 // so successive builds never overwrite each other. Bump -PcinemaIteration per release;
 // -PallAbis=true adds the emulator suffix and drops the 32-bit ABI filter for that build.
-val iteration = providers.gradleProperty("cinemaIteration").orElse("12.153").get()
+val iteration = providers.gradleProperty("cinemaIteration").orElse("12.154").get()
 val allAbis = providers.gradleProperty("allAbis").map(String::toBoolean).getOrElse(false)
 // Optional single-ABI flavor for local builds: -Pabi=arm64-v8a. The default
 // release flavor (armeabi-v7a) needs no property and keeps its plain name.
 val singleAbi = providers.gradleProperty("abi").orElse("").get().trim().lowercase()
 val buildDay = LocalDate.now().format(DateTimeFormatter.ofPattern("ddMMyy"))
 // The default armeabi-v7a flavor keeps its plain name even when -Pabi is passed.
-// Other single-ABI flavors use a dot (Cinema...v12.153.arm64-v8a.apk) so the
+// Other single-ABI flavors use a dot (Cinema...v12.154.arm64-v8a.apk) so the
 // plain APK sorts before them in the GitHub release asset list. Updaters shipped
 // before 12.152 take the first non-allabis APK, so they now pick the 32-bit APK.
 val abiSuffix = if (!allAbis && singleAbi.isNotEmpty() && singleAbi != "armeabi-v7a") ".$singleAbi" else ""

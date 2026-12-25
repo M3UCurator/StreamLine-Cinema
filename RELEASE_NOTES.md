@@ -1,3 +1,17 @@
+# StreamLine Cinema v12.154
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.154 — Library and UI stability work
+
+- **Library screen audit fixes.** The library now asks before removing a title (REMOVE / KEEP, KEEP focused by default), groups addon filter chips with an All chip and group semantics, uses one count wording (title/titles and series/series), uses a neutral hint colour and keys every grid header item.
+- **Library focus and layout.** Three focus surfaces (All grid, My Movies rail, Discover/Popular) restore the one the viewer left; the grid column count is measured inside BoxWithConstraints using the same rule as GridCells.Adaptive; the REMOVE TITLES / DONE button keeps a fixed width measured by TvButton itself; sort chips snap in a LazyRow; addon filters wrap with FlowRow.
+- **Home and Detail fixes from the earlier pass.** Held backdrops, fixed title/tagline/synopsis slots, capped episode panes, pinned top bar, static skeletons and a 120 ms focus tween. Components gained a firstFocusRequester parameter on PosterRow and a reserved-label width on TvButton.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.154.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.154.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.154-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
 # StreamLine Cinema v12.153
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

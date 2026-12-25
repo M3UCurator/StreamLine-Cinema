@@ -1,10 +1,5 @@
 package com.streamline.cinema.ui
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -636,6 +632,63 @@ fun PosterImage(
     }
 }
 
+/**
+ * Full-screen backdrop that keeps the last decoded image underneath until the
+ * new one has decoded, so a swap never drops to the flat panel colour. No
+ * crossfade: one full-screen decode at rest.
+ */
+@Composable
+fun HeldBackdrop(
+    url: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    overscan: Float = 1f,
+    placeholder: @Composable () -> Unit = {}
+) {
+    val context = LocalContext.current
+    val target = url?.takeIf { it.isNotBlank() }
+    var loaded by remember { mutableStateOf<String?>(null) }
+    Box(modifier) {
+        val held = loaded
+        if (held != null) {
+            val heldRequest = remember(held) {
+                ImageRequest.Builder(context).data(held).build()
+            }
+            AsyncImage(
+                model = heldRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = overscan
+                        scaleY = overscan
+                        // Hidden once the top layer shows the same image.
+                        alpha = if (held == target) 0f else 1f
+                    }
+            )
+        }
+        if (target != null) {
+            val targetRequest = remember(target) {
+                ImageRequest.Builder(context).data(target).build()
+            }
+            AsyncImage(
+                model = targetRequest,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                onSuccess = { loaded = target },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = overscan
+                        scaleY = overscan
+                    }
+            )
+        }
+        if (target == null) placeholder()
+    }
+}
+
 @Composable
 fun ResumeBadge(
     label: String,
@@ -953,7 +1006,7 @@ fun ContinueCard(
         modifier = modifier
             .width(style.continueWidth)
             .zIndex(if (focused || removeFocused) 2f else 0f)
-            .focusScale(focused, FocusScale.CARD)
+            .focusScale(focused || removeFocused, FocusScale.CARD)
             .focusRequester(cardFocus)
             .onFocusChanged {
                 focused = it.isFocused
@@ -1328,15 +1381,19 @@ fun PosterRow(
     val snap = rememberSnapFlingBehavior(lazyListState = rowState)
     Column(modifier = modifier.fillMaxWidth().padding(bottom = 26.dp)) {
         SectionHeader(title = title, subtitle = subtitle, actionLabel = actionLabel, onAction = onAction)
+        val posterStyle = LocalPosterStyle.current
+        // Half the focused card's growth plus 2 dp, so the ring never clips at the
+        // row's start edge at any poster size.
+        val startInset = posterStyle.cardWidth * (FocusScale.CARD.factor - 1f) / 2f + 2.dp
         LazyRow(
             state = rowState,
             flingBehavior = snap,
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             // A wider end padding leaves the next card peeking at the right edge.
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 6.dp,
+                start = startInset,
                 // Leave exactly 16 dp of the next card visible as a peek.
-                end = LocalPosterStyle.current.cardWidth - 16.dp,
+                end = posterStyle.cardWidth - 16.dp,
                 // Room for the focused card's 5% growth so the ring is not clipped.
                 top = 10.dp,
                 bottom = 10.dp
@@ -2102,6 +2159,9 @@ fun SkeletonPoster(
     width: androidx.compose.ui.unit.Dp? = null
 ) {
     val style = LocalPosterStyle.current
+    // Mirrors PosterCard's geometry: 9 dp gap, two title lines, 3 dp gap, one meta line.
+    val titleBlock = with(LocalDensity.current) { (style.titleLineHeight * 2f).toDp() }
+    val metaBlock = with(LocalDensity.current) { (style.metaSize * 1.3f).toDp() }
     Column(modifier.width(width ?: style.cardWidth)) {
         SkeletonBox(
             Modifier
@@ -2109,45 +2169,40 @@ fun SkeletonPoster(
                 .aspectRatio(style.aspectRatio),
             shape = RoundedCornerShape(CinemaDimens.CardRadius)
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(9.dp))
         SkeletonBox(
-            Modifier.fillMaxWidth(0.85f).height(style.titleSize.value.dp),
+            Modifier.fillMaxWidth(0.85f).height(titleBlock),
             shape = RoundedCornerShape(3.dp)
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(3.dp))
         SkeletonBox(
-            Modifier.fillMaxWidth(0.5f).height(style.metaSize.value.dp),
+            Modifier.fillMaxWidth(0.5f).height(metaBlock),
             shape = RoundedCornerShape(3.dp)
         )
     }
 }
 
 @Composable
-fun SkeletonRail(title: String, modifier: Modifier = Modifier, cards: Int = 6) {
+fun SkeletonRail(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String = "Loading…",
+    cards: Int = 6
+) {
+    // Static card placeholders at the real card geometry. No pulse or shimmer:
+    // looping decoration breaks the app's motion rule.
     Column(modifier.fillMaxWidth().padding(bottom = 26.dp)) {
-        SectionHeader(title = title, subtitle = "Loading…")
-        val transition = rememberInfiniteTransition(label = "skeletonPulse")
-        val alpha by transition.animateFloat(
-            initialValue = 0.3f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(900),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "skeletonDotAlpha"
-        )
+        SectionHeader(title = title, subtitle = subtitle)
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp)
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clipToBounds()
+                .padding(start = 6.dp, top = 10.dp, bottom = 10.dp)
         ) {
-            Box(
-                Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(Cinema.Gold.copy(alpha = alpha))
-            )
-            Text("Loading…", color = Cinema.TextMuted, fontSize = 13.sp)
+            repeat(cards) {
+                SkeletonPoster()
+            }
         }
     }
 }

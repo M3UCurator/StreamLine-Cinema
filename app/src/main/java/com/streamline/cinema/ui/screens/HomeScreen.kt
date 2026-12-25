@@ -1,6 +1,12 @@
 package com.streamline.cinema.ui.screens
 
+import android.content.ContentResolver
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,7 +56,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -62,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.imageLoader
 import coil.request.ImageRequest
 import com.streamline.cinema.CinemaViewModel
 import com.streamline.cinema.data.CatalogItem
@@ -82,6 +89,7 @@ import com.streamline.cinema.ui.EpisodeActionsDialog
 import com.streamline.cinema.ui.ErrorBanner
 import com.streamline.cinema.ui.FocusScale
 import com.streamline.cinema.ui.Glass
+import com.streamline.cinema.ui.HeldBackdrop
 import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.InfoBadge
 import com.streamline.cinema.ui.InfoPill
@@ -91,7 +99,6 @@ import com.streamline.cinema.ui.rememberScreenListState
 import com.streamline.cinema.ui.LocalPosterStyle
 import com.streamline.cinema.ui.MediaCard
 import com.streamline.cinema.ui.PosterCard
-import com.streamline.cinema.ui.PosterImage
 import com.streamline.cinema.ui.PosterRow
 import com.streamline.cinema.ui.SectionHeader
 import com.streamline.cinema.ui.SkeletonRail
@@ -136,28 +143,60 @@ fun HomeScreen(
     val heroPicks = remember(newest, home.trending) {
         (newest + home.trending).distinctBy { it.key }.take(5)
     }
-    var heroIndex by remember(heroPicks) { mutableIntStateOf(0) }
-    LaunchedEffect(heroPicks) {
-        if (heroPicks.size <= 1) return@LaunchedEffect
+    val reduceMotion = rememberReducedMotion()
+    // The hero follows the title key, not the list slot: an enrichment write
+    // re-emits the pick list with changed item data, and the same title must stay
+    // in place instead of jumping back to the first pick.
+    var heroPickKey by remember { mutableStateOf<String?>(null) }
+    val heroIndex = heroPicks.indexOfFirst { it.key == heroPickKey }
+        .let { if (it >= 0) it else 0 }
+    // Rotation pauses while a hero control holds focus, so the artwork, copy and
+    // PLAY target never change under the viewer's remote. Keying on the pick keys
+    // (not the item data) keeps the timer running through enrichment writes.
+    val heroPickKeys = heroPicks.map { it.key }
+    var heroFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(heroPickKeys, heroFocused, reduceMotion) {
+        if (reduceMotion || heroFocused || heroPickKeys.size <= 1) return@LaunchedEffect
         while (true) {
             delay(9_000)
             // Rotate only while the hero is on screen. A swap decodes a new
             // full-screen backdrop, and doing that while the viewer scrolls the
             // rails below spends frame time on an image nobody is looking at.
             if (gridState.firstVisibleItemIndex == 0) {
-                heroIndex = (heroIndex + 1) % heroPicks.size
+                val current = heroPickKeys.indexOf(heroPickKey).coerceAtLeast(0)
+                heroPickKey = heroPickKeys[(current + 1) % heroPickKeys.size]
             }
         }
     }
     val heroFeatured = heroPicks.getOrNull(heroIndex)
     val heroLogos by vm.heroLogos.collectAsState()
+    val heroContext = LocalContext.current
+    val heroDensity = LocalDensity.current
+    val heroScreen = LocalConfiguration.current
     LaunchedEffect(heroIndex, heroPicks, settings.hasTmdbAccess) {
-        if (!settings.hasTmdbAccess) return@LaunchedEffect
-        heroPicks.getOrNull(heroIndex)?.let(vm::ensureHeroLogo)
-        // Warm the next card so a swipe or the auto-advance keeps its logo.
-        if (heroPicks.size > 1) {
-            heroPicks.getOrNull((heroIndex + 1) % heroPicks.size)?.let(vm::ensureHeroLogo)
+        val current = heroPicks.getOrNull(heroIndex)
+        val next = if (heroPicks.size > 1) heroPicks[(heroIndex + 1) % heroPicks.size] else null
+        // Decode the next backdrop at the size the hero displays it while the
+        // current one is still on screen, so the rotation can show it without a
+        // decode hitch. Library picks carry backdrops too, so this runs without a
+        // TMDB key. The size matches the request AsyncImage makes from its
+        // constraints, so the memory-cache key matches.
+        val nextBackdrop = next?.backdropUrl?.takeIf { it.isNotBlank() }
+        if (nextBackdrop != null && nextBackdrop != current?.backdropUrl) {
+            val width = with(heroDensity) { heroScreen.screenWidthDp.dp.roundToPx() }
+            val height = with(heroDensity) { heroScreen.screenHeightDp.dp.roundToPx() }
+            heroContext.imageLoader.enqueue(
+                ImageRequest.Builder(heroContext)
+                    .data(nextBackdrop)
+                    .size(width, height)
+                    .build()
+            )
         }
+        // Only logo lookups need a TMDB key; they hit the detail endpoint.
+        if (!settings.hasTmdbAccess) return@LaunchedEffect
+        // Warm the current and next card so a swipe or the auto-advance keeps its logo.
+        current?.let(vm::ensureHeroLogo)
+        next?.let(vm::ensureHeroLogo)
     }
     val focusMemory = LocalFocusMemory.current
 
@@ -207,18 +246,9 @@ fun HomeScreen(
     // Only a forced signal (profile gate close, Kids Mode) resets to PLAY.
     val playFocus = entryFocus
     val hostView = LocalView.current
+    var homeFocused by remember { mutableStateOf(false) }
     var handledSignal by remember { mutableIntStateOf(focusSignal) }
-    LaunchedEffect(heroPicks.firstOrNull()?.key, focusSignal, focusReady) {
-        if (!focusReady) return@LaunchedEffect
-        val forced = focusSignal != handledSignal
-        val returningSurface = focusMemory.lastSurface?.takeIf { it.startsWith("home.") }
-        handledSignal = focusSignal
-        if (returningSurface != null && !forced) {
-            delay(160)
-            focusMemory.requestRestore(returningSurface)
-            return@LaunchedEffect
-        }
-        delay(150)
+    fun focusPlay() {
         val granted = runCatching { playFocus.requestFocus() }.getOrNull() == true
         if (!granted && !hostView.hasFocus()) {
             // Touch mode leaves the window without view focus, so Compose cannot
@@ -228,6 +258,23 @@ fun HomeScreen(
             runCatching { playFocus.requestFocus() }
         }
     }
+    LaunchedEffect(heroPicks.firstOrNull()?.key, focusSignal, focusReady) {
+        if (!focusReady) return@LaunchedEffect
+        val forced = focusSignal != handledSignal
+        val returningSurface = focusMemory.lastSurface?.takeIf { it.startsWith("home.") }
+        handledSignal = focusSignal
+        if (returningSurface != null && !forced) {
+            delay(160)
+            focusMemory.requestRestore(returningSurface)
+            // Cards claim the restore after their own 90 ms delay. If the remembered
+            // card is gone or off-screen, nothing takes focus, so fall back to PLAY.
+            delay(260)
+            if (!homeFocused) focusPlay()
+            return@LaunchedEffect
+        }
+        delay(150)
+        focusPlay()
+    }
 
     val posterStyle = LocalPosterStyle.current
 
@@ -235,39 +282,37 @@ fun HomeScreen(
     // the network-backed "Because you watched" rail by anchor and profile.
     LaunchedEffect(library.size, progress.size) { vm.refreshRecommendations() }
 
-    Box(Modifier.fillMaxSize().background(Cinema.Ink)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Cinema.Ink)
+            // Tracks whether any card holds focus, for the restore fallback above.
+            .onFocusChanged { homeFocused = it.hasFocus }
+    ) {
         // The backdrop swaps with the selection instead of dissolving: a
-        // crossfade keeps two full-screen decodes alive on a 1 GB box.
+        // crossfade keeps two full-screen decodes alive on a 1 GB box. The last
+        // decoded backdrop stays on screen underneath until the new one has
+        // decoded, so a rotation never drops to the flat panel colour.
         val featured = heroFeatured
-        Box(Modifier.fillMaxSize()) {
-            if (featured?.backdropUrl.isNullOrBlank()) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    Cinema.Panel,
-                                    Cinema.InkSoft,
-                                    Cinema.Crimson.copy(alpha = 0.18f)
-                                )
+        HeldBackdrop(
+            url = featured?.backdropUrl,
+            contentDescription = featured?.title.orEmpty(),
+            overscan = 1.06f,
+            modifier = Modifier.fillMaxSize().background(Cinema.Panel)
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Cinema.Panel,
+                                Cinema.InkSoft,
+                                Cinema.Crimson.copy(alpha = 0.18f)
                             )
                         )
-                )
-            } else {
-                PosterImage(
-                    url = featured?.backdropUrl,
-                    title = featured?.title.orEmpty(),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            // Overscan keeps the crop from exposing the artwork edges.
-                            scaleX = 1.06f
-                            scaleY = 1.06f
-                        },
-                    contentScale = ContentScale.Crop
-                )
-            }
+                    )
+            )
         }
         // Shades run edge to edge so the artwork and its grading share the same
         // full-screen canvas. The gradient is front-loaded: the copy column keeps
@@ -303,12 +348,14 @@ fun HomeScreen(
             HeroCarousel(
                 picks = heroPicks,
                 index = heroIndex,
-                onIndexChange = { heroIndex = it },
+                onIndexChange = { index -> heroPickKey = heroPicks.getOrNull(index)?.key },
                 logos = heroLogos,
                 hasTmdb = settings.hasTmdbAccess,
                 kidsMode = profile.isKids,
                 error = home.error,
                 playFocusRequester = playFocus,
+                onHeroFocusChange = { heroFocused = it },
+                reduceMotion = reduceMotion,
                 progressFor = { progressByKey[it.key] },
                 onPlay = { featured ->
                     val entry = progressByKey[featured.key]
@@ -356,10 +403,18 @@ fun HomeScreen(
             item(key = "continueRow", span = { GridItemSpan(maxLineSpan) }) {
                 val rowState = rememberScreenListState("home.continue.row")
                 val snap = rememberSnapFlingBehavior(lazyListState = rowState)
+                val continueWidth = LocalPosterStyle.current.continueWidth
+                // Half the focused card's growth plus 2 dp, so the ring never clips.
+                val startInset = continueWidth * (FocusScale.CARD.factor - 1f) / 2f + 2.dp
                 LazyRow(
                     state = rowState,
                     flingBehavior = snap,
-                    contentPadding = PaddingValues(start = 6.dp, end = LocalPosterStyle.current.continueWidth - 16.dp, top = 10.dp, bottom = 10.dp),
+                    contentPadding = PaddingValues(
+                        start = startInset,
+                        end = continueWidth - 16.dp,
+                        top = 10.dp,
+                        bottom = 10.dp
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     items(continueWatching, key = { it.first.groupKey }) { (entry, item) ->
@@ -625,8 +680,11 @@ private fun HallControls(
             subtitle = "${countLabel(total, "title")} · newest releases first"
         )
         Spacer(Modifier.height(2.dp))
+        val genreState = rememberScreenListState("home.genres")
+        val genreSnap = rememberSnapFlingBehavior(lazyListState = genreState)
         LazyRow(
-            state = rememberScreenListState("home.genres"),
+            state = genreState,
+            flingBehavior = genreSnap,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
         ) {
@@ -666,6 +724,8 @@ private fun HeroCarousel(
     kidsMode: Boolean,
     error: String?,
     playFocusRequester: FocusRequester,
+    onHeroFocusChange: (Boolean) -> Unit,
+    reduceMotion: Boolean,
     progressFor: (CatalogItem) -> WatchProgress?,
     onPlay: (CatalogItem) -> Unit,
     onDetails: (CatalogItem) -> Unit,
@@ -686,11 +746,27 @@ private fun HeroCarousel(
     // On a 540 dp-tall TV the hero cannot hold the full artwork sizes, so trim
     // the logo, spacing and synopsis to keep the copy inside the 58% billboard.
     val compactHero = LocalConfiguration.current.screenHeightDp <= 600
+    // Fixed copy slots hold the meta row and the PLAY/DETAILS row at one height
+    // for every pick, and while a studio logo replaces the text title.
+    var logoReady by remember(logoUrl) { mutableStateOf(false) }
+    val titleSlotHeight = with(LocalDensity.current) {
+        maxOf(
+            if (compactHero) 80.dp else 118.dp,
+            ((if (compactHero) 36.sp else 48.sp) * 2f).toDp()
+        )
+    }
+    val synopsisLines = if (compactHero) 2 else 3
+    val synopsisHeight = with(LocalDensity.current) {
+        (CinemaType.HeroSynopsis.lineHeight * synopsisLines.toFloat()).toDp()
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .fillMaxHeight(0.58f)
+            // A hero control holding focus pauses the rotation, so the copy and
+            // the PLAY target stay on the title the viewer is looking at.
+            .onFocusChanged { onHeroFocusChange(it.hasFocus) }
             // Touch devices can swipe the hero; the pagination dashes are the remote path.
             .pointerInput(picks.size) {
                 detectHorizontalDragGestures(
@@ -722,37 +798,47 @@ private fun HeroCarousel(
                 )
                 .widthIn(max = 760.dp)
         ) {
-            if (featured != null && !logoUrl.isNullOrBlank()) {
-                // Studio logo art when TMDB has one; the name stays the fallback.
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(logoUrl)
-                        .build(),
-                    contentDescription = featured.title,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.BottomStart,
-                    modifier = Modifier
-                        .widthIn(max = if (compactHero) 360.dp else 470.dp)
-                        .height(if (compactHero) 80.dp else 118.dp)
-                )
-            } else {
-                Text(
-                    text = featured?.title ?: if (kidsMode) "Kids Mode" else "Your cinema. Your remote.",
-                    color = Cinema.TextPrimary,
-                    style = if (compactHero) {
-                        CinemaType.HeroTitle.copy(
-                            fontSize = 32.sp,
-                            lineHeight = 36.sp,
-                            shadow = heroTextShadow
-                        )
-                    } else {
-                        CinemaType.HeroTitle.copy(shadow = heroTextShadow)
-                    },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(titleSlotHeight),
+                contentAlignment = Alignment.BottomStart
+            ) {
+                // Studio logo art when TMDB has one; the name stays behind it
+                // until the art has decoded, so a slow or failed logo still reads.
+                if (featured == null || logoUrl.isNullOrBlank() || !logoReady) {
+                    Text(
+                        text = featured?.title ?: if (kidsMode) "Kids Mode" else "Your cinema. Your remote.",
+                        color = Cinema.TextPrimary,
+                        style = if (compactHero) {
+                            CinemaType.HeroTitle.copy(
+                                fontSize = 32.sp,
+                                lineHeight = 36.sp,
+                                shadow = heroTextShadow
+                            )
+                        } else {
+                            CinemaType.HeroTitle.copy(shadow = heroTextShadow)
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (featured != null && !logoUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(logoUrl)
+                            .build(),
+                        contentDescription = featured.title,
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.BottomStart,
+                        onSuccess = { logoReady = true },
+                        modifier = Modifier
+                            .widthIn(max = if (compactHero) 360.dp else 470.dp)
+                            .height(titleSlotHeight)
+                    )
+                }
             }
-                            Spacer(Modifier.height(if (compactHero) 8.dp else 12.dp))
+            Spacer(Modifier.height(if (compactHero) 8.dp else 12.dp))
             if (featured != null) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -794,9 +880,11 @@ private fun HeroCarousel(
                     },
                     color = Cinema.TextSecondary,
                     style = CinemaType.HeroSynopsis.copy(shadow = heroTextShadow),
-                    maxLines = if (compactHero) 2 else 3,
+                    maxLines = synopsisLines,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 640.dp)
+                    modifier = Modifier
+                        .widthIn(max = 640.dp)
+                        .height(synopsisHeight)
                 )
                 Spacer(Modifier.height(if (compactHero) 12.dp else 18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -862,7 +950,7 @@ private fun HeroCarousel(
                     val active = pickIndex == index
                     val dashWidth by animateDpAsState(
                         targetValue = if (active) 26.dp else 8.dp,
-                        animationSpec = tween(160),
+                        animationSpec = if (reduceMotion) snap() else tween(160),
                         label = "heroDash"
                     )
                     Box(
@@ -880,6 +968,30 @@ private fun HeroCarousel(
             }
         }
     }
+}
+
+private fun animatorsOff(resolver: ContentResolver): Boolean =
+    Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+/** True while the system animator duration scale is 0 ("remove animations"), kept live. */
+@Composable
+private fun rememberReducedMotion(): Boolean {
+    val resolver = LocalContext.current.contentResolver
+    var reduced by remember { mutableStateOf(animatorsOff(resolver)) }
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = animatorsOff(resolver)
+            }
+        }
+        resolver.registerContentObserver(
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+            false,
+            observer
+        )
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return reduced
 }
 
 @Composable

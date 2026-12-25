@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,9 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +51,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
@@ -59,6 +62,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -88,6 +92,7 @@ import com.streamline.cinema.ui.EpisodeActionsDialog
 import com.streamline.cinema.ui.ErrorBanner
 import com.streamline.cinema.ui.FocusScale
 import com.streamline.cinema.ui.Glass
+import com.streamline.cinema.ui.HeldBackdrop
 import com.streamline.cinema.ui.InfoPill
 import com.streamline.cinema.ui.LocalPosterStyle
 import com.streamline.cinema.ui.LocalUiSounds
@@ -96,6 +101,7 @@ import com.streamline.cinema.ui.PosterRow
 import com.streamline.cinema.ui.ResumeBadge
 import com.streamline.cinema.ui.SectionHeader
 import com.streamline.cinema.ui.SkeletonBox
+import com.streamline.cinema.ui.SkeletonRail
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.formatRuntime
@@ -163,8 +169,13 @@ fun DetailScreen(
     val importingItem = quickImport.busy && quickImport.key == item.key
     val importStatus = quickImport.message?.takeIf { quickImport.key == item.key }
     val playFocus = remember { FocusRequester() }
-    val episodeFocusRequesters = remember { mutableMapOf<Pair<Int, Int>, FocusRequester>() }
-    val episodeListState = rememberLazyListState()
+    // Keyed to the opened title: a different title must not inherit the previous
+    // list position or focus requesters.
+    val episodeFocusRequesters = remember(seed.key) { mutableMapOf<Pair<Int, Int>, FocusRequester>() }
+    val episodeListState = remember(seed.key) { LazyListState() }
+    // Hoisted out of the hero item so the action row keeps its scroll offset when
+    // the hero scrolls off-screen and its content is recycled.
+    val actionScroll = rememberScrollState()
     // Playback runs in its own activity, so this window loses focus while it is
     // open and comes back with nothing focused. Remember the control that started
     // playback and hand focus back on resume, or the D-pad is dead on return.
@@ -299,10 +310,11 @@ fun DetailScreen(
             library.firstOrNull { it.key == seed.key }?.let { item = it }
         }
         loading = false
-        if (detailRetry == 0) {
-            delay(150)
-            runCatching { playFocus.requestFocus() }
-        }
+        // PLAY takes focus on first load and again after a retry: the error banner
+        // that held focus leaves composition while the retry runs, so without this
+        // a successful retry lands on a page with nothing focused.
+        delay(150)
+        runCatching { playFocus.requestFocus() }
     }
 
     LaunchedEffect(seed.key, settings.hasTmdbAccess) {
@@ -378,11 +390,24 @@ fun DetailScreen(
 
     val progressByPlaybackKey: Map<String, WatchProgress> = progress
 
+    // Fixed copy slots keep the action row at one height while details load and
+    // while a studio logo replaces the text title.
+    val detailContext = LocalContext.current
+    val detailDensity = LocalDensity.current
+    var logoReady by remember(item.logoUrl) { mutableStateOf(false) }
+    val titleSlotHeight = with(detailDensity) {
+        maxOf(DetailLogoHeight, (CinemaType.DetailTitle.lineHeight * 2f).toDp())
+    }
+    val taglineHeight = with(detailDensity) { DetailTaglineLineHeight.toDp() }
+    val synopsisHeight = with(detailDensity) { (DetailSynopsisLineHeight * 5f).toDp() }
+    // The seasons item pads 12 dp above and below the pane, so the pane gets the
+    // screen height minus that padding. Whole rows only.
+    val episodePaneMaxHeight = (LocalConfiguration.current.screenHeightDp - 24).dp
+
     Box(Modifier.fillMaxSize().background(Cinema.Ink)) {
-        PosterImage(
+        HeldBackdrop(
             url = item.backdropUrl ?: item.posterUrl,
-            title = item.title,
-            contentScale = ContentScale.Crop,
+            contentDescription = item.title,
             modifier = Modifier.fillMaxSize()
         )
         Box(
@@ -411,40 +436,8 @@ fun DetailScreen(
         LazyColumn(
             state = rememberScreenListState("detail.${seed.key}"),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 60.dp)
+            contentPadding = PaddingValues(top = DetailTopBarHeight, bottom = 60.dp)
         ) {
-            item(key = "topbar") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 40.dp, vertical = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TvButton("BACK", onBack, style = TvButtonStyle.GHOST, glyph = "←", compact = true)
-                    Spacer(Modifier.width(20.dp))
-                    Text(
-                        text = if (item.isSeries) "SERIES THEATER" else "MOVIE THEATER",
-                        color = Cinema.TextMuted,
-                        fontSize = 10.sp,
-                        letterSpacing = 1.8.sp
-                    )
-                    Spacer(Modifier.weight(1f))
-                    importStatus?.let {
-                        Text(
-                            it,
-                            color = when {
-                                quickImport.busy -> Cinema.TextSecondary
-                                quickImport.success -> Cinema.Gold
-                                else -> Cinema.Offline
-                            },
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
             item(key = "heroInfo") {
                 Row(
                     modifier = Modifier
@@ -470,41 +463,56 @@ fun DetailScreen(
                             ResumeBadge(it.resumeLabel)
                             Spacer(Modifier.height(10.dp))
                         }
-                        if (!item.logoUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(LocalContext.current)
-                                    .data(item.logoUrl)
-                                    .build(),
-                                contentDescription = item.title,
-                                contentScale = ContentScale.Fit,
-                                alignment = Alignment.BottomStart,
-                                modifier = Modifier
-                                    .widthIn(max = 440.dp)
-                                    .height(76.dp)
-                            )
-                            Spacer(Modifier.height(6.dp))
-                        } else {
-                            Text(
-                                text = item.title,
-                                color = Cinema.TextPrimary,
-                                style = CinemaType.DetailTitle,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(titleSlotHeight),
+                            contentAlignment = Alignment.BottomStart
+                        ) {
+                            // The text title stays until the logo art has decoded, so a
+                            // slow or failed logo never leaves the hero without a title.
+                            if (item.logoUrl.isNullOrBlank() || !logoReady) {
+                                Text(
+                                    text = item.title,
+                                    color = Cinema.TextPrimary,
+                                    style = CinemaType.DetailTitle,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (!item.logoUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(detailContext)
+                                        .data(item.logoUrl)
+                                        .build(),
+                                    contentDescription = item.title,
+                                    contentScale = ContentScale.Fit,
+                                    alignment = Alignment.BottomStart,
+                                    onSuccess = { logoReady = true },
+                                    modifier = Modifier
+                                        .widthIn(max = 440.dp)
+                                        .height(DetailLogoHeight)
+                                )
+                            }
                         }
-                        if (item.tagline.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = item.tagline,
-                                color = Cinema.GoldDim,
-                                fontSize = 13.sp,
-                                fontStyle = FontStyle.Italic
-                            )
-                        }
+                        Spacer(Modifier.height(6.dp))
+                        // Always reserved: a title without a tagline must not close
+                        // the gap and move the rows below after details load.
+                        Text(
+                            text = item.tagline,
+                            color = Cinema.GoldDim,
+                            fontSize = 13.sp,
+                            lineHeight = DetailTaglineLineHeight,
+                            fontStyle = FontStyle.Italic,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.height(taglineHeight)
+                        )
+                        Spacer(Modifier.height(6.dp))
                         Spacer(Modifier.height(12.dp))
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             item.rating?.let {
                                 InfoPill("%.1f".format(it), Cinema.Gold, Glass.AccentWash, icon = AppIcon.STAR)
@@ -539,7 +547,10 @@ fun DetailScreen(
                         }
                         Spacer(Modifier.height(12.dp))
                         if (item.genres.isNotEmpty()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 item.genres.take(3).forEach { genre ->
                                     InfoPill(genre, Cinema.TextSecondary, Cinema.PanelRaised)
                                 }
@@ -590,10 +601,12 @@ fun DetailScreen(
                             text = item.overview.ifBlank { "No synopsis is available for this title yet." },
                             color = Cinema.TextSecondary,
                             fontSize = 13.sp,
-                            lineHeight = 20.sp,
+                            lineHeight = DetailSynopsisLineHeight,
                             maxLines = 5,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 720.dp)
+                            modifier = Modifier
+                                .widthIn(max = 720.dp)
+                                .height(synopsisHeight)
                         )
                         if (error != null) {
                             Spacer(Modifier.height(12.dp))
@@ -607,7 +620,7 @@ fun DetailScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                                .horizontalScroll(actionScroll),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -766,12 +779,18 @@ fun DetailScreen(
                         }
                         Column(Modifier.weight(1f)) {
                             if (episodesLoading) {
-                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    repeat(3) {
+                                val expectedRows = selectedSeasonObj?.episodeCount?.takeIf { it > 0 } ?: 3
+                                Column(
+                                    modifier = Modifier.height(
+                                        episodePaneHeight(expectedRows, episodePaneMaxHeight)
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(EpisodeRowGap)
+                                ) {
+                                    repeat(episodeVisibleRows(expectedRows, episodePaneMaxHeight)) {
                                         SkeletonBox(
                                             Modifier
                                                 .fillMaxWidth()
-                                                .height(84.dp),
+                                                .height(EpisodeRowHeight),
                                             shape = RoundedCornerShape(10.dp)
                                         )
                                     }
@@ -788,11 +807,11 @@ fun DetailScreen(
                                     fontSize = 12.sp
                                 )
                             } else {
-                                val paneHeight = (minOf(episodes.size, 6) * 94).coerceAtLeast(94)
+                                val paneHeight = episodePaneHeight(episodes.size, episodePaneMaxHeight)
                                 LazyColumn(
                                     state = episodeListState,
-                                    modifier = Modifier.height(paneHeight.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    modifier = Modifier.height(paneHeight),
+                                    verticalArrangement = Arrangement.spacedBy(EpisodeRowGap)
                                 ) {
                                     items(
                                         episodes,
@@ -853,10 +872,60 @@ fun DetailScreen(
                 }
             }
         }
+
+        // Pinned above the scrolling page so BACK and the page context stay on
+        // screen. The gradient keeps them readable over scrolled artwork.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Cinema.Ink.copy(alpha = 0.92f),
+                        0.65f to Cinema.Ink.copy(alpha = 0.72f),
+                        1f to Color.Transparent
+                    )
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 40.dp, vertical = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TvButton("BACK", onBack, style = TvButtonStyle.GHOST, glyph = "←", compact = true)
+                Spacer(Modifier.width(20.dp))
+                Text(
+                    text = if (item.isSeries) "SERIES THEATER" else "MOVIE THEATER",
+                    color = Cinema.TextMuted,
+                    fontSize = 10.sp,
+                    letterSpacing = 1.8.sp
+                )
+                Spacer(Modifier.weight(1f))
+                importStatus?.let {
+                    Text(
+                        it,
+                        color = when {
+                            quickImport.busy -> Cinema.TextSecondary
+                            quickImport.success -> Cinema.Gold
+                            else -> Cinema.Offline
+                        },
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 
     if (confirmRemove) {
         Dialog(onDismissRequest = { confirmRemove = false }) {
+            // The destructive action stays second so the dialog opens on KEEP.
+            val keepFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                delay(80)
+                runCatching { keepFocus.requestFocus() }
+            }
             Column(
                 modifier = Modifier
                     .width(460.dp)
@@ -888,7 +957,12 @@ fun DetailScreen(
                             onBack()
                         }
                     )
-                    TvButton("KEEP", style = TvButtonStyle.SECONDARY, onClick = { confirmRemove = false })
+                    TvButton(
+                        "KEEP",
+                        style = TvButtonStyle.SECONDARY,
+                        onClick = { confirmRemove = false },
+                        focusRequester = keepFocus
+                    )
                 }
             }
         }
@@ -929,23 +1003,16 @@ private fun LazyListScope.relatedSection(
 ) {
     if (loading) {
         item(key = "relatedLoading") {
-            Column(Modifier.padding(start = 48.dp, end = 48.dp, top = 30.dp)) {
-                SectionHeader(title = "More Like This", subtitle = "Finding titles with the same pull")
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    repeat(6) {
-                        SkeletonBox(
-                            Modifier
-                                .width(150.dp)
-                                .height(225.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                    }
-                }
-            }
+            // SkeletonRail mirrors PosterRow's gutter, header and card geometry.
+            SkeletonRail(
+                title = "More Like This",
+                subtitle = "Finding titles with the same pull",
+                modifier = Modifier.padding(start = 48.dp, end = 48.dp, top = 26.dp)
+            )
         }
     } else if (related.isNotEmpty()) {
         item(key = "related") {
-            Box(Modifier.padding(top = 26.dp)) {
+            Box(Modifier.padding(start = 48.dp, end = 48.dp, top = 26.dp)) {
                 PosterRow(
                     title = "More Like This",
                     subtitle = "Picked from TMDB recommendations",
@@ -960,6 +1027,33 @@ private fun LazyListScope.relatedSection(
 
 // Holding the remote's centre key this long opens the episode menu instead of playing.
 private const val LONG_PRESS_MS = 600L
+
+// Height of the pinned detail top bar: a compact button plus 20 dp padding above and below.
+private val DetailTopBarHeight = 76.dp
+
+// Detail hero metrics. The tagline and synopsis slots reserve their full line
+// counts so the action row never moves between picks or while details load.
+private val DetailLogoHeight = 76.dp
+private val DetailTaglineLineHeight = 18.sp
+private val DetailSynopsisLineHeight = 20.sp
+
+// Measured height of one EpisodeRow: the 148 dp x 16:9 still with the row's 10 dp
+// inner padding and 10 dp vertical outer padding, plus the 10 dp gap between rows.
+private val EpisodeRowHeight = 113.dp
+private val EpisodeRowGap = 10.dp
+
+/** Whole episode rows that fit in the pane: never more than fit the screen height. */
+private fun episodeVisibleRows(rows: Int, maxHeight: Dp): Int {
+    val fit = ((maxHeight + EpisodeRowGap) / (EpisodeRowHeight + EpisodeRowGap)).toInt()
+        .coerceAtLeast(1)
+    return minOf(rows, fit).coerceAtLeast(1)
+}
+
+/** Height of the episode pane for [rows] entries: whole rows only, capped to [maxHeight]. */
+private fun episodePaneHeight(rows: Int, maxHeight: Dp): Dp {
+    val full = episodeVisibleRows(rows, maxHeight)
+    return EpisodeRowHeight * full.toFloat() + EpisodeRowGap * (full - 1).toFloat()
+}
 
 @Composable
 private fun EpisodeRow(

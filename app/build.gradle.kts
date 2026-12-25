@@ -5,14 +5,20 @@ import java.time.format.DateTimeFormatter
 // Release artifacts are named by build day and iteration (Cinema<ddMMyy>v<iteration>.apk)
 // so successive builds never overwrite each other. Bump -PcinemaIteration per release;
 // -PallAbis=true adds the emulator suffix and drops the 32-bit ABI filter for that build.
-val iteration = providers.gradleProperty("cinemaIteration").orElse("12.151").get()
+val iteration = providers.gradleProperty("cinemaIteration").orElse("12.152").get()
 val allAbis = providers.gradleProperty("allAbis").map(String::toBoolean).getOrElse(false)
 // Optional single-ABI flavor for local builds: -Pabi=arm64-v8a. The default
 // release flavor (armeabi-v7a) needs no property and keeps its plain name.
 val singleAbi = providers.gradleProperty("abi").orElse("").get().trim().lowercase()
 val buildDay = LocalDate.now().format(DateTimeFormatter.ofPattern("ddMMyy"))
-val abiSuffix = if (!allAbis && singleAbi.isNotEmpty()) "-$singleAbi" else ""
+// The default armeabi-v7a flavor keeps its plain name even when -Pabi is passed.
+val abiSuffix = if (!allAbis && singleAbi.isNotEmpty() && singleAbi != "armeabi-v7a") "-$singleAbi" else ""
 val artifactName = "Cinema${buildDay}v$iteration" + if (allAbis) "-allabis" else abiSuffix
+val abiFlavor = when {
+    allAbis -> "allabis"
+    singleAbi.isNotEmpty() -> singleAbi
+    else -> "armeabi-v7a"
+}
 // Release tags are v<iteration>; keep versionCode monotonic so the installer
 // accepts an in-app update over the previous build.
 val versionCodeValue = iteration.split('.').mapNotNull(String::toIntOrNull).let { parts ->
@@ -50,10 +56,11 @@ android {
         // release tag and downloads the same ABI flavor that is installed.
         buildConfigField("String", "ITERATION", "\"$iteration\"")
         buildConfigField("boolean", "ALL_ABIS", allAbis.toString())
+        buildConfigField("String", "ABI_FLAVOR", "\"$abiFlavor\"")
 
         if (!allAbis) {
             ndk {
-                abiFilters += if (singleAbi.isNotEmpty()) singleAbi else "armeabi-v7a"
+                abiFilters += abiFlavor
             }
         }
         resourceConfigurations += listOf("en")

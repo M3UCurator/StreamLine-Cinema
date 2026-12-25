@@ -59,7 +59,6 @@ jobs:
   build-arm:
     name: Build 32-bit APK
     needs: plan
-    if: needs.plan.outputs.published == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -110,7 +109,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build the 32-bit APK
-        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+        run: ./gradlew :app:assembleRelease -Pabi=armeabi-v7a --no-daemon --stacktrace
 
       - name: Upload the 32-bit APK
         uses: actions/upload-artifact@v4
@@ -121,7 +120,6 @@ jobs:
   build-arm64:
     name: Build arm64-v8a APK
     needs: plan
-    if: needs.plan.outputs.published == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -183,7 +181,6 @@ jobs:
   build-allabis:
     name: Build all-ABI APK
     needs: plan
-    if: needs.plan.outputs.published == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:

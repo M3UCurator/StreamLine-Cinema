@@ -75,15 +75,25 @@ fun isNewerVersion(candidate: String, current: String): Boolean {
 
 /**
  * Picks the asset matching the installed flavor: an all-ABI install stays on
- * the all-ABI build, a 32-bit install takes the smaller ARM-only APK. The
- * arm64-only APK is skipped for 32-bit installs even when it is listed first.
+ * the all-ABI build, an arm64 install takes the arm64 APK, and a 32-bit
+ * install takes the smaller ARM-only APK. The arm64 and all-ABI APKs are
+ * skipped for 32-bit installs even when they are listed first.
  */
-fun pickUpdateAsset(assets: List<UpdateAsset>, allAbis: Boolean): UpdateAsset? {
+fun pickUpdateAsset(
+    assets: List<UpdateAsset>,
+    allAbis: Boolean,
+    arm64: Boolean = false
+): UpdateAsset? {
     val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
     if (apks.isEmpty()) return null
     if (allAbis) {
         return apks.firstOrNull { it.name.contains("-allabis", ignoreCase = true) }
             ?: apks.firstOrNull { !it.name.contains("-arm64-v8a", ignoreCase = true) }
+            ?: apks.first()
+    }
+    if (arm64) {
+        return apks.firstOrNull { it.name.contains("-arm64-v8a", ignoreCase = true) }
+            ?: apks.firstOrNull { it.name.contains("-allabis", ignoreCase = true) }
             ?: apks.first()
     }
     return apks.firstOrNull {
@@ -134,7 +144,11 @@ class UpdateChecker(private val context: Context) {
                 name = json.optString("name").ifBlank { tag },
                 pageUrl = json.optString("html_url").ifBlank { REPO_URL },
                 notes = json.optString("body"),
-                asset = pickUpdateAsset(assets, BuildConfig.ALL_ABIS)
+                asset = pickUpdateAsset(
+                    assets,
+                    allAbis = BuildConfig.ALL_ABIS,
+                    arm64 = installedArm64()
+                )
             )
         }
     }
@@ -194,6 +208,16 @@ class UpdateChecker(private val context: Context) {
                 throw error
             }
         }
+
+    /** True when the installed app runs on an arm64 ABI. */
+    private fun installedArm64(): Boolean {
+        val flavor = BuildConfig.ABI_FLAVOR.lowercase()
+        if (flavor.contains("arm64") || flavor.contains("aarch64")) return true
+        if (flavor.contains("armeabi") || flavor.contains("v7a")) return false
+        val libraryDir = context.applicationInfo.nativeLibraryDir.orEmpty()
+        return libraryDir.contains("arm64", ignoreCase = true) ||
+            libraryDir.contains("aarch64", ignoreCase = true)
+    }
 
     /**
      * Commits a full-install session for this package. The system prompts the

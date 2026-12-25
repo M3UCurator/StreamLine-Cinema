@@ -48,8 +48,25 @@ class UpdaterTest {
             pickUpdateAsset(assets, allAbis = false)?.name
         )
         assertEquals(
+            "Cinema111126v12.77-arm64-v8a.apk",
+            pickUpdateAsset(assets, allAbis = false, arm64 = true)?.name
+        )
+        assertEquals(
             "Cinema111126v12.77-allabis.apk",
             pickUpdateAsset(assets, allAbis = true)?.name
+        )
+    }
+
+    @Test
+    fun armeabiInstallNeverPicksArm64() {
+        val assets = listOf(
+            asset("Cinema111126v12.77-arm64-v8a.apk"),
+            asset("Cinema111126v12.77.apk")
+        )
+
+        assertEquals(
+            "Cinema111126v12.77.apk",
+            pickUpdateAsset(assets, allAbis = false, arm64 = false)?.name
         )
     }
 

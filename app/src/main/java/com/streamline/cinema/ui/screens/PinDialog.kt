@@ -17,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,9 +51,17 @@ fun PinDialog(
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val firstKey = remember { FocusRequester() }
+    val unlockFocus = remember { FocusRequester() }
+    val cancelFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        delay(180)
-        runCatching { firstKey.requestFocus() }
+        repeat(5) {
+            delay(if (it == 0) 180 else 100)
+            if (runCatching { firstKey.requestFocus() }.getOrDefault(false)) {
+                return@LaunchedEffect
+            }
+        }
+        runCatching { unlockFocus.requestFocus() }
+        runCatching { cancelFocus.requestFocus() }
     }
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -72,9 +82,16 @@ fun PinDialog(
         ) {
             Text(title, color = Cinema.TextPrimary, style = CinemaType.SectionTitle)
             Spacer(Modifier.height(6.dp))
-            Text(message, color = Cinema.TextMuted, fontSize = 12.sp, lineHeight = 16.sp)
+            Text(
+                message,
+                color = Cinema.TextMuted,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.height(16.dp))
-            PinDisplay(label = "Parental PIN", value = pin, active = true, onClick = {})
+            PinDisplay(label = "Parental PIN", value = pin, active = true)
             Spacer(Modifier.height(14.dp))
             PinPad(
                 value = pin,
@@ -84,10 +101,12 @@ fun PinDialog(
                 },
                 firstFocus = firstKey
             )
-            if (error != null) {
-                Spacer(Modifier.height(8.dp))
-                Text(error!!, color = Cinema.Offline, fontSize = 12.sp)
-            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = error ?: " ",
+                color = if (error != null) Cinema.Offline else Color.Transparent,
+                fontSize = 12.sp
+            )
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TvButton(
@@ -95,16 +114,18 @@ fun PinDialog(
                     icon = AppIcon.PLAY,
                     style = TvButtonStyle.PRIMARY,
                     enabled = pin.length == 4,
+                    focusRequester = unlockFocus,
                     onClick = {
                         if (onSubmit(pin)) {
                             onDismiss()
                         } else {
                             error = "That PIN is not correct"
                             pin = ""
+                            runCatching { firstKey.requestFocus() }
                         }
                     }
                 )
-                TvButton("CANCEL", onDismiss, style = TvButtonStyle.GHOST)
+                TvButton("CANCEL", onDismiss, style = TvButtonStyle.GHOST, focusRequester = cancelFocus)
             }
         }
     }

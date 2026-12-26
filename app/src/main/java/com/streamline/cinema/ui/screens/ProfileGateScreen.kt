@@ -2,11 +2,14 @@ package com.streamline.cinema.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -88,6 +92,8 @@ fun ProfileGateScreen(
     var editing by remember { mutableStateOf<CinemaProfile?>(null) }
     var gateFocused by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
+    val manageFocus = remember { FocusRequester() }
+    val cancelFocus = remember { FocusRequester() }
     // Editing or deleting the active Kids profile would bypass Kids Mode
     // without the PIN, so profile management stays closed while it is active.
     LaunchedEffect(active.isKids) {
@@ -102,6 +108,9 @@ fun ProfileGateScreen(
             if (gateFocused) return@LaunchedEffect
             runCatching { firstFocus.requestFocus() }
         }
+        // Fall back when no profile tile can take focus.
+        runCatching { manageFocus.requestFocus() }
+        if (canDismiss) runCatching { cancelFocus.requestFocus() }
     }
 
     BoxWithConstraints(
@@ -152,8 +161,14 @@ fun ProfileGateScreen(
 
             // Avatars are 256 px images pre-scaled for the tile; they load
             // straight from resources without a network or disk round trip.
+            val avatarRowState = rememberLazyListState()
+            val avatarSnap = rememberSnapFlingBehavior(lazyListState = avatarRowState)
             LazyRow(
-                modifier = Modifier.fillMaxWidth(),
+                state = avatarRowState,
+                flingBehavior = avatarSnap,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)
             ) {
                 items(profiles, key = { it.id }) { profile ->
@@ -162,7 +177,7 @@ fun ProfileGateScreen(
                         active = profile.id == active.id,
                         managing = managing,
                         width = tileWidth,
-                        focusRequester = if (profile.id == profiles.first().id) firstFocus else null,
+                        focusRequester = if (profile.id == profiles.firstOrNull()?.id && profiles.isNotEmpty()) firstFocus else null,
                         onClick = {
                             if (managing) editing = profile else onPicked(profile)
                         }
@@ -171,6 +186,7 @@ fun ProfileGateScreen(
                 item(key = "add") {
                     AddProfileTile(
                         width = tileWidth,
+                        focusRequester = if (profiles.isEmpty()) firstFocus else null,
                         onClick = {
                             editing = CinemaProfile(
                                 id = "",
@@ -199,6 +215,7 @@ fun ProfileGateScreen(
                     style = if (managing) TvButtonStyle.PRIMARY else TvButtonStyle.SECONDARY,
                     compact = true,
                     enabled = !active.isKids,
+                    focusRequester = manageFocus,
                     onClick = { managing = !managing }
                 )
                 if (canDismiss) {
@@ -206,6 +223,7 @@ fun ProfileGateScreen(
                         label = "CANCEL",
                         style = TvButtonStyle.GHOST,
                         compact = true,
+                        focusRequester = cancelFocus,
                         onClick = onClose
                     )
                 }
@@ -300,7 +318,7 @@ private fun ProfileTile(
 }
 
 @Composable
-private fun AddProfileTile(width: Dp, onClick: () -> Unit) {
+private fun AddProfileTile(width: Dp, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
     val tileShape = RoundedCornerShape(CinemaDimens.CardRadius)
@@ -308,6 +326,7 @@ private fun AddProfileTile(width: Dp, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .width(width)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .glassSurface(
                 shape = tileShape,
                 focused = focused,
@@ -371,7 +390,16 @@ private fun ProfileEditorDialog(
     var maturity by remember(seed.id) { mutableStateOf(seed.maturity) }
     var audio by remember(seed.id) { mutableStateOf(seed.audioLanguage) }
     var subtitles by remember(seed.id) { mutableStateOf(seed.subtitleLanguage) }
+    val nameFocus = remember { FocusRequester() }
+    val firstChipFocus = remember { FocusRequester() }
     val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).dp
+
+    LaunchedEffect(seed.id) {
+        delay(180)
+        if (!runCatching { nameFocus.requestFocus() }.getOrDefault(false)) {
+            runCatching { firstChipFocus.requestFocus() }
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -406,7 +434,8 @@ private fun ProfileEditorDialog(
             TvTextField(
                 value = name,
                 onValueChange = { name = it.take(24) },
-                placeholder = "Profile name"
+                placeholder = "Profile name",
+                focusRequester = nameFocus
             )
             Spacer(Modifier.height(18.dp))
             Text("AVATAR", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
@@ -415,22 +444,37 @@ private fun ProfileEditorDialog(
             Spacer(Modifier.height(18.dp))
             Text("MATURITY", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                modifier = Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 MaturityLevel.entries.forEach { level ->
                     Chip(
                         label = level.label,
                         selected = maturity == level,
+                        focusRequester = if (level == MaturityLevel.entries.first()) firstChipFocus else null,
                         onClick = { maturity = level }
                     )
                 }
             }
             Spacer(Modifier.height(6.dp))
-            Text(maturity.detail, color = Cinema.TextMuted, fontSize = 11.sp)
+            Text(
+                maturity.detail,
+                color = Cinema.TextMuted,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.height(18.dp))
             Text("AUDIO LANGUAGE", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(AudioLanguage.entries) { option ->
+            FlowRow(
+                modifier = Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AudioLanguage.entries.forEach { option ->
                     Chip(
                         label = option.label,
                         selected = audio == option.code,
@@ -442,8 +486,12 @@ private fun ProfileEditorDialog(
             Spacer(Modifier.height(18.dp))
             Text("SUBTITLES", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(SubtitleLanguageOption.entries) { option ->
+            FlowRow(
+                modifier = Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SubtitleLanguageOption.entries.forEach { option ->
                     Chip(
                         label = option.label,
                         selected = subtitles == option.code,

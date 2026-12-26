@@ -2,9 +2,12 @@ package com.streamline.cinema.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -112,6 +118,17 @@ fun PlayroomScreen(
     val posterStyle = LocalPosterStyle.current
     val focusMemory = LocalFocusMemory.current
     val searchFocus = remember { FocusRequester() }
+    var pageFocused by remember { mutableStateOf(false) }
+    var pageClaimed by remember { mutableStateOf(false) }
+    val gridRequesters = remember(search.results) { search.results.map { FocusRequester() } }
+    val latestGridRequesters by rememberUpdatedState(gridRequesters)
+    fun focusPage() {
+        when {
+            latestGridRequesters.isNotEmpty() ->
+                latestGridRequesters.firstOrNull()?.let { runCatching { it.requestFocus() } }
+            else -> runCatching { searchFocus.requestFocus() }
+        }
+    }
     var slot by remember { mutableStateOf<CatalogItem?>(null) }
     var selectedMdbPreset by remember { mutableStateOf(ImportPresets.mdblistPresets.firstOrNull()) }
 
@@ -128,6 +145,10 @@ fun PlayroomScreen(
             runCatching { searchFocus.requestFocus() }
         }
     }
+    LaunchedEffect(Unit) {
+        delay(340)
+        if (!pageFocused && !pageClaimed) focusPage()
+    }
 
     Box(
         modifier = Modifier
@@ -139,7 +160,14 @@ fun PlayroomScreen(
                 )
             )
     ) {
-        Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .onFocusChanged {
+                    pageFocused = it.hasFocus
+                    if (it.hasFocus) pageClaimed = true
+                }
+        ) {
             LazyVerticalGrid(
                 state = rememberScreenGridState("playroom.grid"),
                 columns = GridCells.Adaptive(posterStyle.gridCellWidth),
@@ -150,38 +178,46 @@ fun PlayroomScreen(
             ) {
             item(key = "playroom-header", span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(start = 4.dp, top = 22.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         "TMDB PLAYROOM",
                         color = Cinema.Gold,
                         style = CinemaType.Kicker
                     )
-                    Spacer(Modifier.weight(1f))
                     if (search.browseGenres.isNotEmpty()) {
-                        Text(
-                            "SORT",
-                            color = Cinema.TextMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Chip(
-                            label = "NEWEST",
-                            selected = search.genreSort == GenreSort.NEWEST,
-                            compact = true,
-                            onClick = { vm.setGenreSort(GenreSort.NEWEST) }
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Chip(
-                            label = "POPULAR",
-                            selected = search.genreSort == GenreSort.POPULAR,
-                            compact = true,
-                            onClick = { vm.setGenreSort(GenreSort.POPULAR) }
-                        )
-                        Spacer(Modifier.width(18.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                "SORT",
+                                color = Cinema.TextMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.4.sp
+                            )
+                            Chip(
+                                label = "NEWEST",
+                                selected = search.genreSort == GenreSort.NEWEST,
+                                compact = true,
+                                onClick = { vm.setGenreSort(GenreSort.NEWEST) }
+                            )
+                            Chip(
+                                label = "POPULAR",
+                                selected = search.genreSort == GenreSort.POPULAR,
+                                compact = true,
+                                onClick = { vm.setGenreSort(GenreSort.POPULAR) }
+                            )
+                        }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Text(
                             if (search.browseGenres.isEmpty()) {
                                 "${search.results.size} titles"
@@ -191,11 +227,10 @@ fun PlayroomScreen(
                             },
                             color = Cinema.TextMuted,
                             style = CinemaType.Meta,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (!profile.isKids) {
-                            Spacer(Modifier.width(12.dp))
                             TvButton(
                                 label = "ADD TO KIDS LIBRARY",
                                 style = TvButtonStyle.SECONDARY,
@@ -213,10 +248,15 @@ fun PlayroomScreen(
                 }
                 if (!profile.isKids) {
                     Spacer(Modifier.height(8.dp))
+                    val presetRowState = rememberScreenListState("playroom.presetRow")
+                    val presetSnap = rememberSnapFlingBehavior(lazyListState = presetRowState)
                     LazyRow(
+                        state = presetRowState,
+                        flingBehavior = presetSnap,
+                        modifier = Modifier.selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(ImportPresets.mdblistPresets) { preset ->
+                        items(ImportPresets.mdblistPresets, key = { it.name }) { preset ->
                             Chip(
                                 label = preset.name,
                                 selected = preset == selectedMdbPreset,
@@ -258,9 +298,12 @@ fun PlayroomScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val typeFilterState = rememberScreenListState("playroom.typeFilter")
+                    val typeFilterSnap = rememberSnapFlingBehavior(lazyListState = typeFilterState)
                     LazyRow(
-                        state = rememberScreenListState("playroom.typeFilter"),
-                        modifier = Modifier.weight(1f),
+                        state = typeFilterState,
+                        flingBehavior = typeFilterSnap,
+                        modifier = Modifier.weight(1f).selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -468,13 +511,14 @@ fun PlayroomScreen(
                             )
                         }
                     } else {
-                        items(search.results, key = { it.key }) { item ->
+                        itemsIndexed(search.results, key = { _, item -> item.key }) { index, item ->
                             PosterCard(
                                 item = item,
                                 onClick = {
                                     vm.rememberSearch(search.query)
                                     slot = item
                                 },
+                                focusRequester = gridRequesters.getOrNull(index),
                                 focusSurface = "playroom.grid"
                             )
                         }
@@ -519,6 +563,7 @@ private fun PlayroomModal(
     val quickImport by vm.quickImport.collectAsState()
     val posterStyle = LocalPosterStyle.current
     val closeFocus = remember { FocusRequester() }
+    val playFocus = remember { FocusRequester() }
     // Every piece of preview state is keyed on the seed: the modal is reused for
     // another title, and a leftover season/episode list would launch the wrong
     // episode of the new one.
@@ -550,6 +595,9 @@ private fun PlayroomModal(
     // while the list is still loading launched the wrong episode.
     val playableEpisode = episodes.firstOrNull { it.number > 0 }
     val playReady = !loading && (!detail.isSeries || (!episodesLoading && playableEpisode != null))
+    LaunchedEffect(playReady) {
+        if (playReady) runCatching { playFocus.requestFocus() }
+    }
     val playLabel = when {
         !detail.isSeries -> "PLAY NOW"
         playableEpisode == null ->
@@ -577,7 +625,8 @@ private fun PlayroomModal(
         }
         loading = false
         delay(180)
-        runCatching { closeFocus.requestFocus() }
+        runCatching { playFocus.requestFocus() }
+            .onFailure { runCatching { closeFocus.requestFocus() } }
     }
 
     LaunchedEffect(detail.key, seasonNumber) {
@@ -696,6 +745,7 @@ private fun PlayroomModal(
                                 icon = AppIcon.PLAY,
                                 style = TvButtonStyle.PRIMARY,
                                 enabled = playReady,
+                                focusRequester = playFocus,
                                 onClick = {
                                     if (detail.isSeries) {
                                         playableEpisode?.let {
@@ -788,7 +838,8 @@ private fun PlayroomModal(
                     } else {
                         // Long-running soaps can publish 1,000+ episodes in one
                         // season, so only a six-row window is composed at a time.
-                        val paneHeight = (minOf(episodes.size, 6) * 94).coerceAtLeast(94)
+                        val episodeRowHeight = (94f * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)).toInt()
+                        val paneHeight = (minOf(episodes.size, 6) * episodeRowHeight).coerceAtLeast(episodeRowHeight)
                         LazyColumn(
                             state = episodeListState,
                             modifier = Modifier

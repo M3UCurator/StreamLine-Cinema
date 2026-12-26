@@ -2,9 +2,11 @@ package com.streamline.cinema.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -101,6 +103,8 @@ private fun KidsCurationContent(
     var tab by remember { mutableStateOf(CurationTab.LIBRARY) }
     var channelCatalogKey by remember { mutableStateOf<String?>(null) }
     val firstFocus = remember { FocusRequester() }
+    val tabFocus = remember { FocusRequester() }
+    val doneFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         vm.refreshLive()
@@ -114,6 +118,15 @@ private fun KidsCurationContent(
                 return@LaunchedEffect
             }
             delay(120)
+        }
+        // Fall back when no card can take focus, such as an empty list.
+        runCatching { tabFocus.requestFocus() }
+        runCatching { doneFocus.requestFocus() }
+    }
+    LaunchedEffect(tab, channelCatalogKey) {
+        delay(120)
+        if (!runCatching { firstFocus.requestFocus() }.getOrDefault(false)) {
+            runCatching { tabFocus.requestFocus() }
         }
     }
     // Each tab keeps its own retained grid state, so switching tabs or leaving
@@ -138,8 +151,8 @@ private fun KidsCurationContent(
             .background(Cinema.Ink)
             .padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 24.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        val titleBlock: @Composable () -> Unit = {
+            Column {
                 Text(
                     "KIDS LIBRARY",
                     color = Cinema.Gold,
@@ -154,25 +167,52 @@ private fun KidsCurationContent(
                 Text(
                     "${approved.size} approved · these titles and channels live only in Kids profiles",
                     color = Cinema.TextMuted,
-                    style = CinemaType.BodySmall
+                    style = CinemaType.BodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            TvButton("DONE", onClose, style = TvButtonStyle.PRIMARY, compact = true, icon = AppIcon.CHECK)
+        }
+        if (LocalDensity.current.fontScale > 1.15f) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                titleBlock()
+                TvButton(
+                    "DONE",
+                    onClose,
+                    style = TvButtonStyle.PRIMARY,
+                    compact = true,
+                    icon = AppIcon.CHECK,
+                    focusRequester = doneFocus
+                )
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { titleBlock() }
+                TvButton(
+                    "DONE",
+                    onClose,
+                    style = TvButtonStyle.PRIMARY,
+                    compact = true,
+                    icon = AppIcon.CHECK,
+                    focusRequester = doneFocus
+                )
+            }
         }
         Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            modifier = Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             CurationTab.entries.forEach { entry ->
                 Chip(
                     label = entry.label,
                     selected = tab == entry,
+                    focusRequester = if (entry == CurationTab.entries.first()) tabFocus else null,
                     onClick = { tab = entry }
                 )
             }
-            Spacer(Modifier.weight(1f))
-            if (tab == CurationTab.LIBRARY) {
-                // A kids-specific MDBList collection is the filter on its own;
-                // no hardcoded genre list is applied here.
-            } else {
+            if (tab == CurationTab.LIVE) {
                 Text(
                     "Press a card to approve or remove it",
                     color = Cinema.TextMuted,
@@ -191,6 +231,8 @@ private fun KidsCurationContent(
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 8.dp)
                     )
+                    Spacer(Modifier.height(8.dp))
+                    TvButton("CLOSE", onClose, compact = true)
                 } else if (visibleItems.isEmpty()) {
                     Text(
                         "No movies or series in your Cinema Hall.",
@@ -242,9 +284,10 @@ private fun KidsCurationContent(
             }
             CurationTab.LIVE -> {
                 if (live.catalogs.isNotEmpty()) {
-                    Row(
+                    FlowRow(
+                        modifier = Modifier.selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         live.catalogs.forEach { entry ->
                             Chip(
@@ -267,6 +310,8 @@ private fun KidsCurationContent(
                         color = Cinema.TextMuted,
                         fontSize = 13.sp
                     )
+                    Spacer(Modifier.height(8.dp))
+                    TvButton("REFRESH", { vm.refreshLive() }, compact = true)
                 } else {
                     LazyVerticalGrid(
                         state = rememberScreenGridState("kids.live.grid"),

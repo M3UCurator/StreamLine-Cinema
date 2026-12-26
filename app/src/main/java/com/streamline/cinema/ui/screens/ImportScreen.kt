@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,25 +88,43 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
     val view = LocalView.current
     val formFocus = remember { FocusRequester() }
     val deleteFocus = remember { mutableMapOf<String, FocusRequester>() }
+    var pageFocused by remember { mutableStateOf(false) }
+    var pageClaimed by remember { mutableStateOf(false) }
+    val latestSources by rememberUpdatedState(sources)
+    fun focusPage() {
+        when {
+            latestSources.isNotEmpty() -> {
+                val source = latestSources.first()
+                val granted = deleteFocus[source.id]
+                    ?.let { runCatching { it.requestFocus() }.getOrNull() == true }
+                    ?: false
+                if (!granted) runCatching { formFocus.requestFocus() }
+            }
+            else -> runCatching { formFocus.requestFocus() }
+        }
+    }
     var focusReturnId by remember { mutableStateOf<String?>(null) }
     var focusTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(focusTick) {
         if (focusTick == 0) return@LaunchedEffect
-        // Retry until the window has focus back; a single late attempt can be lost.
         delay(170)
-        repeat(10) { attempt ->
-            if (!view.hasFocus()) runCatching { view.requestFocusFromTouch() }
-            val granted = focusReturnId
-                ?.let { id -> runCatching { deleteFocus[id]?.requestFocus() }.getOrNull() == true }
-                ?: false
-            if (!granted) runCatching { formFocus.requestFocus() }
-            if (attempt < 9) delay(80)
-        }
+        val granted = focusReturnId
+            ?.let { id -> runCatching { deleteFocus[id]?.requestFocus() }.getOrNull() == true }
+            ?: false
+        if (!granted) runCatching { formFocus.requestFocus() }
+    }
+    LaunchedEffect(Unit) {
+        delay(300)
+        if (!pageFocused && !pageClaimed) focusPage()
     }
 
     Row(
         Modifier
             .fillMaxSize()
+            .onFocusChanged {
+                pageFocused = it.hasFocus
+                if (it.hasFocus) pageClaimed = true
+            }
             .padding(start = 48.dp, end = 48.dp, top = 22.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp)
     ) {
@@ -166,7 +186,7 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
                 focusRequester = formFocus
             )
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TvButton(
                     label = if (busy) "IMPORTING" else "IMPORT CATALOG",
                     icon = AppIcon.DOWNLOAD,
@@ -241,16 +261,14 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FieldLabel("Imported sources")
                 Spacer(Modifier.weight(1f))
-                InfoPill("${sources.size} feeds · ${library.size} titles")
+                InfoPill("${sources.size} feeds · ${library.size} titles", maxLines = 2)
             }
-            removeNotice?.let { notice ->
-                Text(
-                    notice,
-                    color = Cinema.Online,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
-            }
+            Text(
+                text = removeNotice ?: " ",
+                color = Cinema.Online,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
             Spacer(Modifier.height(8.dp))
             if (sources.isEmpty()) {
                 Box(
@@ -338,6 +356,7 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
             onRemoveListOnly = {
                 vm.removeSource(source)
                 removeNotice = "Removed ${source.name} · its titles stay in the library"
+                deleteFocus.remove(source.id)
                 pendingRemove = null
                 focusReturnId = neighbour
                 focusTick += 1
@@ -345,6 +364,7 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
             onRemoveListAndTitles = {
                 val removed = vm.removeSource(source, deleteItems = true)
                 removeNotice = "Removed ${source.name} with $removed titles"
+                deleteFocus.remove(source.id)
                 pendingRemove = null
                 focusReturnId = neighbour
                 focusTick += 1
@@ -568,23 +588,25 @@ private fun SourceRow(
                     ),
                 color = Cinema.TextMuted,
                 fontSize = 10.sp,
-                maxLines = 1
+                maxLines = 2
             )
         }
         Spacer(Modifier.width(8.dp))
-        if (!profileIsKids && source.kind == "MDBList") {
-            TvButton(
-                label = "ADD TO KIDS LIBRARY",
-                style = TvButtonStyle.SECONDARY,
-                compact = true,
-                onClick = {
-                    val selectedList = source
-                    vm.kidsLibraryRepository.addMdList(selectedList)
-                    Toast.makeText(context, "Added to Kids Library", Toast.LENGTH_SHORT).show()
-                }
-            )
-            Spacer(Modifier.width(8.dp))
+        Box(Modifier.width(170.dp)) {
+            if (!profileIsKids && source.kind == "MDBList") {
+                TvButton(
+                    label = "ADD TO KIDS LIBRARY",
+                    style = TvButtonStyle.SECONDARY,
+                    compact = true,
+                    onClick = {
+                        val selectedList = source
+                        vm.kidsLibraryRepository.addMdList(selectedList)
+                        Toast.makeText(context, "Added to Kids Library", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
         }
+        Spacer(Modifier.width(8.dp))
         TvButton(
             label = "DELETE",
             style = TvButtonStyle.DANGER,

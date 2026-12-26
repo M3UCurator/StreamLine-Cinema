@@ -1728,7 +1728,8 @@ fun InfoPill(
     background: Color = Cinema.PanelRaised,
     modifier: Modifier = Modifier,
     solid: Boolean = false,
-    icon: AppIcon? = null
+    icon: AppIcon? = null,
+    maxLines: Int = 1
 ) {
     // Opaque palette colours are eased into the glass opacity band so pills read
     // as layered material instead of painted chips. Solid status pills opt out:
@@ -1752,7 +1753,7 @@ fun InfoPill(
                 text = text,
                 color = color,
                 style = CinemaType.Pill,
-                maxLines = 1,
+                maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1761,7 +1762,7 @@ fun InfoPill(
             text = text,
             color = color,
             style = CinemaType.Pill,
-            maxLines = 1,
+            maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = pillModifier
         )

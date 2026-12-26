@@ -4157,6 +4157,7 @@ fun PlayerScreen(
                 skipLabel = if (isLive) null else skipLabel,
                 qualityClickable = qualityVisible,
                 subtitlesOn = !dropSubtitles,
+                aspectRatioLabel = aspectMode.label,
                 liveNowTitle = liveNowTitle,
                 liveChannelName = liveChannel?.name.orEmpty(),
                 liveChannelNumber = if (isLive) liveIndex + 1 else null,
@@ -4181,6 +4182,9 @@ fun PlayerScreen(
                 onSubtitlesOptions = {
                     panel = OsdPanel.SUBTITLES
                     interaction++
+                },
+                onCycleAspectRatio = {
+                    cycleAspect()
                 },
                 onLock = ::lockControls,
                 onOpenOverflow = ::openOverflow,
@@ -4289,7 +4293,6 @@ fun PlayerScreen(
                             interaction++
                         }
                     }
-                    row(PlayerGlyph.ASPECT, "Aspect ratio", aspectMode.label) { cycleAspect() }
                     if (!isLive) {
                         row(PlayerGlyph.SPEED, "Playback speed", speedLabel(playbackSpeed)) {
                             cyclePlaybackSpeed()

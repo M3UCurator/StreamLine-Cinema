@@ -145,6 +145,7 @@ internal fun PlayerOsd(
     skipLabel: String?,
     qualityClickable: Boolean,
     subtitlesOn: Boolean,
+    aspectRatioLabel: String,
     liveNowTitle: (Long) -> String?,
     liveChannelName: String,
     liveChannelNumber: Int?,
@@ -161,6 +162,7 @@ internal fun PlayerOsd(
     onQuality: () -> Unit,
     onToggleSubtitles: () -> Unit,
     onSubtitlesOptions: () -> Unit,
+    onCycleAspectRatio: () -> Unit,
     onLock: () -> Unit,
     onOpenOverflow: () -> Unit,
     onCloseOverflow: () -> Unit,
@@ -197,6 +199,7 @@ internal fun PlayerOsd(
             qualityBadge = state.qualityBadge,
             qualityClickable = qualityClickable,
             subtitlesOn = subtitlesOn,
+            aspectRatioLabel = aspectRatioLabel,
             backFocus = backFocus,
             moreFocus = moreFocus,
             onZoneFocused = onZoneFocused,
@@ -204,6 +207,7 @@ internal fun PlayerOsd(
             onQuality = onQuality,
             onToggleSubtitles = onToggleSubtitles,
             onSubtitlesOptions = onSubtitlesOptions,
+            onCycleAspectRatio = onCycleAspectRatio,
             onLock = onLock,
             onOpenOverflow = onOpenOverflow,
             modifier = Modifier.align(Alignment.TopCenter)
@@ -277,6 +281,7 @@ private fun OsdTopBar(
     qualityBadge: String,
     qualityClickable: Boolean,
     subtitlesOn: Boolean,
+    aspectRatioLabel: String,
     backFocus: FocusRequester,
     moreFocus: FocusRequester,
     onZoneFocused: (OsdZone) -> Unit,
@@ -284,11 +289,13 @@ private fun OsdTopBar(
     onQuality: () -> Unit,
     onToggleSubtitles: () -> Unit,
     onSubtitlesOptions: () -> Unit,
+    onCycleAspectRatio: () -> Unit,
     onLock: () -> Unit,
     onOpenOverflow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val qualityFocus = remember { FocusRequester() }
+    val aspectFocus = remember { FocusRequester() }
     val subtitlesFocus = remember { FocusRequester() }
     val lockFocus = remember { FocusRequester() }
     Row(
@@ -302,7 +309,7 @@ private fun OsdTopBar(
             label = "Back",
             focusRequester = backFocus,
             leftTarget = backFocus,
-            rightTarget = if (qualityClickable) qualityFocus else subtitlesFocus,
+            rightTarget = if (qualityClickable) qualityFocus else aspectFocus,
             onZoneFocused = onZoneFocused,
             onClick = onBack
         )
@@ -322,7 +329,7 @@ private fun OsdTopBar(
                 text = qualityBadge,
                 focusRequester = qualityFocus,
                 leftTarget = backFocus,
-                rightTarget = subtitlesFocus,
+                rightTarget = aspectFocus,
                 onZoneFocused = onZoneFocused,
                 onClick = onQuality
             )
@@ -342,6 +349,16 @@ private fun OsdTopBar(
             }
         }
         Spacer(Modifier.width(8.dp))
+        OsdTopButton(
+            glyph = PlayerGlyph.ASPECT,
+            label = "Aspect ratio · $aspectRatioLabel",
+            focusRequester = aspectFocus,
+            leftTarget = if (qualityClickable) qualityFocus else backFocus,
+            rightTarget = subtitlesFocus,
+            onZoneFocused = onZoneFocused,
+            onClick = onCycleAspectRatio
+        )
+        Spacer(Modifier.width(8.dp))
         // OK turns captions on or off at once; hold OK opens the full subtitle
         // panel (tracks, sync, caption style, local and online files).
         OsdTopButton(
@@ -352,7 +369,7 @@ private fun OsdTopBar(
                 "Subtitles off · hold OK for subtitle options"
             },
             focusRequester = subtitlesFocus,
-            leftTarget = if (qualityClickable) qualityFocus else backFocus,
+            leftTarget = aspectFocus,
             rightTarget = lockFocus,
             active = subtitlesOn,
             onLongClick = onSubtitlesOptions,

@@ -1,37 +1,44 @@
 package com.streamline.cinema.ui.player
 
 import android.view.KeyEvent
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,136 +58,308 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.FocusScale
 import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.glassSurface
-import androidx.media3.common.Player
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import kotlinx.coroutines.launch
 
-private val DockScrim = Color(0xFF0E1629)
-private val DockScrimBrush = Brush.verticalGradient(
-    0f to Color.Transparent,
-    0.35f to DockScrim.copy(alpha = 0.55f),
-    0.65f to DockScrim.copy(alpha = 0.88f),
-    1f to DockScrim.copy(alpha = 0.97f)
+private val OsdTopScrim = Brush.verticalGradient(
+    listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)
 )
-private val DockPillShape = RoundedCornerShape(CinemaDimens.PillRadius)
-private val DockMenuRowShape = RoundedCornerShape(9.dp)
-private val DockInfoRowShape = RoundedCornerShape(6.dp)
+private val OsdBottomScrim = Brush.verticalGradient(
+    listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
+)
+private val OsdPillShape = RoundedCornerShape(CinemaDimens.PillRadius)
+private val OsdMenuRowShape = RoundedCornerShape(9.dp)
+private val OsdInfoRowShape = RoundedCornerShape(6.dp)
+private const val OSD_FOCUS_ATTEMPTS = 4
+private const val OSD_FOCUS_RETRY_MS = 80L
 
+/** The three focus zones of the OSD. Live skips [BOTTOM] when nothing there is focusable. */
+internal enum class OsdZone { TOP, CENTER, BOTTOM, SKIP }
+
+/**
+ * Minimal OSD model, owned by the player screen.
+ *
+ * [visible], [isOverflowOpen], [locked] and [qualityBadge] change at UI pace.
+ * [positionMs], [bufferedMs] and [durationMs] are VOD only: the bottom bar is
+ * the only writer and the only reader, so a running playhead never recomposes
+ * the top bar, transport row, overflow menu or video surface.
+ */
+@Stable
+internal class PlayerOsdState(val isLive: Boolean) {
+    var visible by mutableStateOf(true)
+    var isOverflowOpen by mutableStateOf(false)
+    var locked by mutableStateOf(false)
+    var qualityBadge by mutableStateOf("AUTO")
+    var positionMs by mutableLongStateOf(0L)
+    var bufferedMs by mutableLongStateOf(0L)
+    var durationMs by mutableLongStateOf(0L)
+    /** Bumped to pull focus back into the overflow menu after a dialog closes. */
+    var overflowFocusTick by mutableIntStateOf(0)
+}
+
+/**
+ * One overflow-menu row. The player builds the list inside a composable lambda
+ * that is only called while the menu is open, so closed-menu state stays cold.
+ */
+internal class OsdOverflowItem(
+    val glyph: PlayerGlyph,
+    val label: String,
+    val value: String? = null,
+    val closesMenu: Boolean = false,
+    val onSelect: () -> Unit
+)
+
+/**
+ * Minimal three-zone player OSD: top bar (back, title, quality, lock, overflow),
+ * centre transport (VOD skip/prev/next or Live channel surf) and bottom bar
+ * (VOD scrub or Live badge and program). It is composed only while visible, so
+ * hiding it unmounts every node, including the overflow menu.
+ */
 @Composable
-internal fun PlayerTopHeader(
+internal fun PlayerOsd(
+    state: PlayerOsdState,
+    player: Player?,
     title: String,
-    meta: String,
-    status: String?,
-    networkBps: () -> Long = { 0L },
+    isPlaying: Boolean,
+    controlsEnabled: Boolean,
+    seekEnabled: Boolean,
+    previousEnabled: Boolean,
+    nextEnabled: Boolean,
+    nextHighlight: Boolean,
+    skipLabel: String?,
+    qualityClickable: Boolean,
+    liveNowTitle: (Long) -> String?,
+    liveChannelName: String,
+    liveChannelNumber: Int?,
+    isScrubbing: Boolean,
+    scrubFraction: Float,
     backFocus: FocusRequester,
+    playFocus: FocusRequester,
+    seekFocus: FocusRequester,
+    skipFocus: FocusRequester,
+    moreFocus: FocusRequester,
+    onZoneFocused: (OsdZone) -> Unit,
+    onDismiss: () -> Unit,
     onBack: () -> Unit,
-    onBackFocusChange: (Boolean) -> Unit = {},
+    onQuality: () -> Unit,
+    onLock: () -> Unit,
+    onOpenOverflow: () -> Unit,
+    onCloseOverflow: () -> Unit,
+    onPlayPause: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onRewind: () -> Unit,
+    onForward: () -> Unit,
+    onSkipSegment: () -> Unit,
+    onScrubStart: () -> Unit,
+    onScrub: (Float) -> Unit,
+    onScrubEnd: (Float) -> Unit,
+    onSeekRelative: (Long) -> Unit,
+    overflowItems: @Composable () -> List<OsdOverflowItem>,
     modifier: Modifier = Modifier
 ) {
+    Box(modifier.fillMaxSize()) {
+        // Tapping the empty picture area dismisses the OSD.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+        )
+        // Light top edge gradient only.
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(140.dp)
+                .background(OsdTopScrim)
+        )
+        OsdTopBar(
+            title = title,
+            qualityBadge = state.qualityBadge,
+            qualityClickable = qualityClickable,
+            backFocus = backFocus,
+            moreFocus = moreFocus,
+            onZoneFocused = onZoneFocused,
+            onBack = onBack,
+            onQuality = onQuality,
+            onLock = onLock,
+            onOpenOverflow = onOpenOverflow,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        OsdTransportRow(
+            isLive = state.isLive,
+            isPlaying = isPlaying,
+            controlsEnabled = controlsEnabled,
+            previousEnabled = previousEnabled,
+            nextEnabled = nextEnabled,
+            nextHighlight = nextHighlight,
+            playFocus = playFocus,
+            onZoneFocused = onZoneFocused,
+            onPlayPause = onPlayPause,
+            onPrevious = onPrevious,
+            onNext = onNext,
+            onRewind = onRewind,
+            onForward = onForward,
+            modifier = Modifier.align(Alignment.Center)
+        )
+        OsdBottomBar(
+            state = state,
+            player = player,
+            isScrubbing = isScrubbing,
+            scrubFraction = scrubFraction,
+            seekEnabled = seekEnabled,
+            seekFocus = seekFocus,
+            liveNowTitle = liveNowTitle,
+            liveChannelName = liveChannelName,
+            liveChannelNumber = liveChannelNumber,
+            onZoneFocused = onZoneFocused,
+            onScrubStart = onScrubStart,
+            onScrub = onScrub,
+            onScrubEnd = onScrubEnd,
+            onSeekRelative = onSeekRelative,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+        if (!state.isLive && skipLabel != null) {
+            OsdSkipPill(
+                text = skipLabel,
+                focusRequester = skipFocus,
+                onFocusChange = { focused -> if (focused) onZoneFocused(OsdZone.SKIP) },
+                onClick = onSkipSegment,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 64.dp, bottom = 118.dp)
+            )
+        }
+        if (state.isOverflowOpen) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) { detectTapGestures { onCloseOverflow() } }
+            )
+            OsdOverflowMenu(
+                items = overflowItems(),
+                focusTick = state.overflowFocusTick,
+                onClose = onCloseOverflow,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 78.dp, end = 24.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun OsdTopBar(
+    title: String,
+    qualityBadge: String,
+    qualityClickable: Boolean,
+    backFocus: FocusRequester,
+    moreFocus: FocusRequester,
+    onZoneFocused: (OsdZone) -> Unit,
+    onBack: () -> Unit,
+    onQuality: () -> Unit,
+    onLock: () -> Unit,
+    onOpenOverflow: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val qualityFocus = remember { FocusRequester() }
+    val lockFocus = remember { FocusRequester() }
     Row(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 30.dp, vertical = 20.dp),
+            .padding(start = 30.dp, end = 30.dp, top = 18.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BackButton(
+        OsdTopButton(
+            glyph = PlayerGlyph.BACK,
+            label = "Back",
             focusRequester = backFocus,
-            onFocusChange = onBackFocusChange,
+            leftTarget = backFocus,
+            rightTarget = if (qualityClickable) qualityFocus else lockFocus,
+            onZoneFocused = onZoneFocused,
             onClick = onBack
         )
-        Spacer(Modifier.width(18.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = Cinema.TextPrimary,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (meta.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = meta,
-                    color = Cinema.TextSecondary,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (!status.isNullOrBlank()) {
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = status,
-                    color = Cinema.Gold,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Spacer(Modifier.width(18.dp))
-        // Top-right zone: clock over the live network estimate. This leaf owns
-        // its own timers so the player root does not recompose every second.
-        PlayerHeaderStatus(networkBps)
-    }
-}
-
-@Composable
-private fun PlayerHeaderStatus(networkBps: () -> Long) {
-    val formatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val clock by produceState(formatter.format(Date())) {
-        while (true) {
-            value = formatter.format(Date())
-            delay(10_000L)
-        }
-    }
-    val bps by produceState(0L) {
-        while (true) {
-            value = networkBps()
-            delay(1_000L)
-        }
-    }
-    Column(horizontalAlignment = Alignment.End) {
+        Spacer(Modifier.width(16.dp))
         Text(
-            text = clock,
+            text = title,
             color = Cinema.TextPrimary,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
-        if (bps > 0L) {
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = formatKbps(bps),
-                color = Cinema.TextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
+        Spacer(Modifier.width(16.dp))
+        if (qualityClickable) {
+            OsdQualityChip(
+                text = qualityBadge,
+                focusRequester = qualityFocus,
+                leftTarget = backFocus,
+                rightTarget = lockFocus,
+                onZoneFocused = onZoneFocused,
+                onClick = onQuality
             )
+        } else {
+            Box(
+                Modifier
+                    .background(Color.White.copy(alpha = 0.08f), OsdPillShape)
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = qualityBadge,
+                    color = Cinema.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
         }
+        Spacer(Modifier.width(8.dp))
+        OsdTopButton(
+            glyph = PlayerGlyph.LOCK,
+            label = "Lock controls",
+            focusRequester = lockFocus,
+            leftTarget = if (qualityClickable) qualityFocus else backFocus,
+            rightTarget = moreFocus,
+            onZoneFocused = onZoneFocused,
+            onClick = onLock
+        )
+        Spacer(Modifier.width(8.dp))
+        OsdTopButton(
+            glyph = PlayerGlyph.MORE,
+            label = "More",
+            focusRequester = moreFocus,
+            leftTarget = lockFocus,
+            rightTarget = moreFocus,
+            onZoneFocused = onZoneFocused,
+            onClick = onOpenOverflow
+        )
     }
 }
 
 @Composable
-private fun BackButton(
+private fun OsdTopButton(
+    glyph: PlayerGlyph,
+    label: String,
     focusRequester: FocusRequester,
-    onFocusChange: (Boolean) -> Unit = {},
+    leftTarget: FocusRequester,
+    rightTarget: FocusRequester,
+    onZoneFocused: (OsdZone) -> Unit,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -188,6 +367,10 @@ private fun BackButton(
         modifier = Modifier
             .size(46.dp)
             .focusRequester(focusRequester)
+            .focusProperties {
+                left = leftTarget
+                right = rightTarget
+            }
             .glassSurface(
                 shape = CircleShape,
                 focused = focused,
@@ -197,7 +380,11 @@ private fun BackButton(
             )
             .onFocusChanged {
                 focused = it.isFocused
-                onFocusChange(it.isFocused)
+                if (it.isFocused) onZoneFocused(OsdZone.TOP)
+            }
+            .semantics {
+                role = Role.Button
+                contentDescription = label
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -207,370 +394,206 @@ private fun BackButton(
         contentAlignment = Alignment.Center
     ) {
         PlayerGlyphIcon(
-            glyph = PlayerGlyph.BACK,
+            glyph = glyph,
             tint = Cinema.TextPrimary,
             size = 22.dp
         )
     }
 }
 
-/** Current EPG window for the tuned channel, handed to the live OSD. */
-internal data class LiveProgramInfo(
-    val title: String,
-    val startMs: Long,
-    val stopMs: Long,
-    val nextTitle: String? = null,
-    val nextStartMs: Long? = null
+@Composable
+private fun OsdQualityChip(
+    text: String,
+    focusRequester: FocusRequester,
+    leftTarget: FocusRequester,
+    rightTarget: FocusRequester,
+    onZoneFocused: (OsdZone) -> Unit,
+    onClick: () -> Unit
 ) {
-    fun progressAt(nowMs: Long): Float =
-        if (stopMs <= startMs) 0f
-        else ((nowMs - startMs).toFloat() / (stopMs - startMs)).coerceIn(0f, 1f)
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .focusRequester(focusRequester)
+            .focusProperties {
+                left = leftTarget
+                right = rightTarget
+            }
+            .glassSurface(
+                shape = OsdPillShape,
+                focused = focused,
+                base = Glass.Control,
+                scale = FocusScale.PILL,
+                sheen = 0.45f
+            )
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onZoneFocused(OsdZone.TOP)
+            }
+            .semantics {
+                role = Role.Button
+                contentDescription = "Quality · $text"
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
 }
 
 @Composable
-internal fun PlayerDock(
-    player: Player?,
-    durationMs: Long,
+private fun OsdTransportRow(
+    isLive: Boolean,
     isPlaying: Boolean,
     controlsEnabled: Boolean,
-    seekEnabled: Boolean,
     previousEnabled: Boolean,
     nextEnabled: Boolean,
-    aspectLabel: String,
-    aspectActive: Boolean,
-    qualityLabel: String?,
-    qualityVisible: Boolean,
-    subtitlesOn: Boolean,
-    decoderLabel: String,
-    skipLabel: String? = null,
-    skipHint: String = "Skip intro",
-    nextHighlight: Boolean = false,
-    previousLabel: String = "Previous episode",
-    nextLabel: String = "Next episode",
+    nextHighlight: Boolean,
     playFocus: FocusRequester,
-    seekFocus: FocusRequester,
-    skipFocus: FocusRequester,
-    onSeekFocusChange: (Boolean) -> Unit,
-    onSkipFocusChange: (Boolean) -> Unit = {},
-    onDockFocusChange: () -> Unit = {},
-    onScrubStart: () -> Unit,
-    onScrub: (Float) -> Unit,
-    onScrubEnd: (Float) -> Unit,
-    onSeekRelative: (Long) -> Unit,
+    onZoneFocused: (OsdZone) -> Unit,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onRewind: () -> Unit,
     onForward: () -> Unit,
-    onSkipSegment: () -> Unit = {},
-    onCycleAspect: () -> Unit,
-    onSources: () -> Unit,
-    onQuality: () -> Unit,
-    onSubtitles: () -> Unit,
-    onCycleDecoder: () -> Unit,
-    onExternal: () -> Unit,
-    onOverflow: () -> Unit,
-    isLive: Boolean = false,
-    liveProgramAt: (Long) -> LiveProgramInfo? = { null },
-    liveChannelName: String = "",
-    isScrubbing: Boolean = false,
-    scrubFraction: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val previousFocus = remember { FocusRequester() }
     val rewindFocus = remember { FocusRequester() }
     val forwardFocus = remember { FocusRequester() }
     val nextFocus = remember { FocusRequester() }
-    val aspectFocus = remember { FocusRequester() }
-    val sourcesFocus = remember { FocusRequester() }
-    val qualityFocus = remember { FocusRequester() }
-    val subtitlesFocus = remember { FocusRequester() }
-    val decoderFocus = remember { FocusRequester() }
-    val externalFocus = remember { FocusRequester() }
-    val moreFocus = remember { FocusRequester() }
-
-    // The live OSD replaces the seek bar, so dock "up" stays on the transport row.
-    val upFocus = if (isLive) playFocus else seekFocus
-
-    var hint by remember { mutableStateOf<String?>(null) }
-    // The hint is a text snapshot. A dock label that changes while focused
-    // (Subtitles · Off → On) must update it, and a late blur must not clear a
-    // newer control's hint, so dock buttons re-report through a token.
-    var hintToken by remember { mutableStateOf<Any?>(null) }
-    fun hintFor(token: Any, label: String, focused: Boolean) {
-        if (focused) {
-            hintToken = token
-            hint = label
-            onDockFocusChange()
-        } else if (hintToken === token) {
-            hintToken = null
-            hint = null
-        }
-    }
-    // The pill is its own zone above the timeline, so its focus must not read
-    // as "inside the dock" or UP/DOWN would fight the caller's zone routing.
-    fun pillHint(label: String, focused: Boolean) {
-        if (focused) {
-            hintToken = null
-            hint = label
-        } else if (hint == label) {
-            hint = null
-        }
-    }
-
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(DockScrimBrush)
-            .padding(start = 40.dp, end = 40.dp, top = 72.dp, bottom = 26.dp)
-    ) {
+    val previousActive = previousEnabled && controlsEnabled
+    val nextActive = nextEnabled && controlsEnabled
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (isLive) {
-            LiveProgramRow(
-                programAt = liveProgramAt,
-                channelName = liveChannelName
-            )
-        } else {
-            Box(Modifier.fillMaxWidth()) {
-                PlayerVodProgressRow(
-                    player = player,
-                    durationMs = durationMs,
-                    isScrubbing = isScrubbing,
-                    scrubFraction = scrubFraction,
-                    enabled = seekEnabled,
-                    focusRequester = seekFocus,
-                    onFocusChange = { focused ->
-                        onSeekFocusChange(focused)
-                        if (focused) {
-                            hintToken = null
-                            hint = "Seek · ←/→ skip 10 s"
-                        } else if (hint == "Seek · ←/→ skip 10 s") {
-                            hint = null
-                        }
-                    },
-                    onScrubStart = onScrubStart,
-                    onScrub = onScrub,
-                    onScrubEnd = onScrubEnd,
-                    onSeekRelative = onSeekRelative
-                )
-                // Skip offer floats clear of the transport row, right-aligned
-                // over the end of the bar it relates to.
-                skipLabel?.let { label ->
-                    SkipPill(
-                        text = label,
-                        hint = skipHint,
-                        focusRequester = skipFocus,
-                        downTarget = seekFocus,
-                        onFocusHint = ::pillHint,
-                        onFocusChange = onSkipFocusChange,
-                        onClick = onSkipSegment,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(y = (-50).dp)
-                    )
-                }
-            }
-        }
-
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(26.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            hint?.let { text ->
-                Text(
-                    text = text,
-                    color = Cinema.Gold,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-            }
-        }
-
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Spacer(Modifier.weight(1f))
-            DockButton(
-                glyph = PlayerGlyph.PREVIOUS,
-                label = previousLabel,
-                enabled = previousEnabled && controlsEnabled,
+            OsdTransportButton(
+                text = "CH−",
+                label = "Channel -",
+                enabled = previousActive,
                 focusRequester = previousFocus,
-                upTarget = upFocus,
-                leftTarget = previousFocus,
-                rightTarget = rewindFocus,
-                onFocusHint = ::hintFor,
+                leftTarget = if (previousActive) previousFocus else playFocus,
+                rightTarget = playFocus,
+                onZoneFocused = onZoneFocused,
                 onClick = onPrevious
             )
-            DockButton(
-                glyph = PlayerGlyph.REWIND,
-                label = "Back 10 s",
-                enabled = controlsEnabled,
-                focusRequester = rewindFocus,
-                upTarget = upFocus,
-                leftTarget = if (previousEnabled) previousFocus else rewindFocus,
-                rightTarget = playFocus,
-                onFocusHint = ::hintFor,
-                onClick = onRewind
-            )
-            DockButton(
+            Spacer(Modifier.width(14.dp))
+            OsdTransportButton(
                 glyph = if (isPlaying) PlayerGlyph.PAUSE else PlayerGlyph.PLAY,
                 label = if (isPlaying) "Pause" else "Play",
                 enabled = controlsEnabled,
                 primary = true,
                 focusRequester = playFocus,
-                upTarget = upFocus,
-                leftTarget = rewindFocus,
-                rightTarget = forwardFocus,
-                onFocusHint = ::hintFor,
+                leftTarget = if (previousActive) previousFocus else playFocus,
+                rightTarget = if (nextActive) nextFocus else playFocus,
+                onZoneFocused = onZoneFocused,
                 onClick = onPlayPause
             )
-            DockButton(
+            Spacer(Modifier.width(14.dp))
+            OsdTransportButton(
+                text = "CH+",
+                label = "Channel +",
+                enabled = nextActive,
+                focusRequester = nextFocus,
+                leftTarget = playFocus,
+                rightTarget = if (nextActive) nextFocus else playFocus,
+                onZoneFocused = onZoneFocused,
+                onClick = onNext
+            )
+        } else {
+            OsdTransportButton(
+                glyph = PlayerGlyph.PREVIOUS,
+                label = "Previous episode",
+                enabled = previousActive,
+                focusRequester = previousFocus,
+                leftTarget = if (previousActive) previousFocus else rewindFocus,
+                rightTarget = if (previousActive) rewindFocus else playFocus,
+                onZoneFocused = onZoneFocused,
+                onClick = onPrevious
+            )
+            Spacer(Modifier.width(8.dp))
+            OsdTransportButton(
+                glyph = PlayerGlyph.REWIND,
+                label = "Back 10 s",
+                enabled = controlsEnabled,
+                focusRequester = rewindFocus,
+                leftTarget = if (previousActive) previousFocus else rewindFocus,
+                rightTarget = playFocus,
+                onZoneFocused = onZoneFocused,
+                onClick = onRewind
+            )
+            Spacer(Modifier.width(8.dp))
+            OsdTransportButton(
+                glyph = if (isPlaying) PlayerGlyph.PAUSE else PlayerGlyph.PLAY,
+                label = if (isPlaying) "Pause" else "Play",
+                enabled = controlsEnabled,
+                primary = true,
+                focusRequester = playFocus,
+                leftTarget = rewindFocus,
+                rightTarget = forwardFocus,
+                onZoneFocused = onZoneFocused,
+                onClick = onPlayPause
+            )
+            Spacer(Modifier.width(8.dp))
+            OsdTransportButton(
                 glyph = PlayerGlyph.FORWARD,
                 label = "Forward 10 s",
                 enabled = controlsEnabled,
                 focusRequester = forwardFocus,
-                upTarget = upFocus,
                 leftTarget = playFocus,
-                rightTarget = when {
-                    nextEnabled -> nextFocus
-                    else -> aspectFocus
-                },
-                onFocusHint = ::hintFor,
+                rightTarget = if (nextActive) nextFocus else forwardFocus,
+                onZoneFocused = onZoneFocused,
                 onClick = onForward
             )
-            DockButton(
+            Spacer(Modifier.width(8.dp))
+            OsdTransportButton(
                 glyph = PlayerGlyph.NEXT,
-                label = nextLabel,
-                enabled = nextEnabled && controlsEnabled,
+                label = "Next episode",
+                enabled = nextActive,
                 active = nextHighlight,
                 focusRequester = nextFocus,
-                upTarget = upFocus,
-                leftTarget = forwardFocus,
-                rightTarget = aspectFocus,
-                onFocusHint = ::hintFor,
+                leftTarget = if (nextActive) forwardFocus else playFocus,
+                rightTarget = if (nextActive) nextFocus else playFocus,
+                onZoneFocused = onZoneFocused,
                 onClick = onNext
-            )
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.width(10.dp))
-            DockButton(
-                frameText = aspectLabel,
-                label = "Display · $aspectLabel",
-                active = aspectActive,
-                focusRequester = aspectFocus,
-                upTarget = upFocus,
-                leftTarget = when {
-                    nextEnabled -> nextFocus
-                    else -> forwardFocus
-                },
-                rightTarget = sourcesFocus,
-                onFocusHint = ::hintFor,
-                onClick = onCycleAspect
-            )
-            DockButton(
-                glyph = PlayerGlyph.SOURCES,
-                label = "Playback sources",
-                focusRequester = sourcesFocus,
-                upTarget = upFocus,
-                leftTarget = aspectFocus,
-                rightTarget = if (qualityVisible) qualityFocus else subtitlesFocus,
-                onFocusHint = ::hintFor,
-                onClick = onSources
-            )
-            if (qualityVisible) {
-                DockButton(
-                    text = qualityLabel ?: "AUTO",
-                    label = "Quality · ${qualityLabel ?: "Auto"}",
-                    focusRequester = qualityFocus,
-                    upTarget = upFocus,
-                    leftTarget = sourcesFocus,
-                    rightTarget = subtitlesFocus,
-                    onFocusHint = ::hintFor,
-                    onClick = onQuality
-                )
-            }
-            DockButton(
-                glyph = PlayerGlyph.SUBTITLES,
-                label = if (subtitlesOn) "Subtitles · On" else "Subtitles · Off",
-                active = subtitlesOn,
-                focusRequester = subtitlesFocus,
-                upTarget = upFocus,
-                leftTarget = if (qualityVisible) qualityFocus else sourcesFocus,
-                rightTarget = decoderFocus,
-                onFocusHint = ::hintFor,
-                onClick = onSubtitles
-            )
-            DockButton(
-                text = decoderLabel,
-                label = "Decoder · $decoderLabel",
-                active = decoderLabel != "AUTO",
-                focusRequester = decoderFocus,
-                upTarget = upFocus,
-                leftTarget = subtitlesFocus,
-                rightTarget = externalFocus,
-                onFocusHint = ::hintFor,
-                onClick = onCycleDecoder
-            )
-            DockButton(
-                glyph = PlayerGlyph.EXTERNAL,
-                label = "Play in external player",
-                focusRequester = externalFocus,
-                upTarget = upFocus,
-                leftTarget = decoderFocus,
-                rightTarget = moreFocus,
-                onFocusHint = ::hintFor,
-                onClick = onExternal
-            )
-            DockButton(
-                glyph = PlayerGlyph.MORE,
-                label = "More",
-                focusRequester = moreFocus,
-                upTarget = upFocus,
-                leftTarget = externalFocus,
-                rightTarget = moreFocus,
-                onFocusHint = ::hintFor,
-                onClick = onOverflow
             )
         }
     }
 }
 
 @Composable
-private fun DockButton(
+private fun OsdTransportButton(
     glyph: PlayerGlyph? = null,
     text: String? = null,
-    frameText: String? = null,
     label: String,
-    enabled: Boolean = true,
+    enabled: Boolean,
     active: Boolean = false,
     primary: Boolean = false,
-    focusRequester: FocusRequester? = null,
-    upTarget: FocusRequester? = null,
-    leftTarget: FocusRequester? = null,
-    rightTarget: FocusRequester? = null,
-    onFocusHint: (Any, String, Boolean) -> Unit = { _, _, _ -> },
+    focusRequester: FocusRequester,
+    leftTarget: FocusRequester,
+    rightTarget: FocusRequester,
+    onZoneFocused: (OsdZone) -> Unit,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val hintToken = remember { Any() }
-    // Labels change under the focus (Subtitles · Off → On, Play → Pause), so
-    // the hint is re-reported whenever the text does instead of freezing.
-    LaunchedEffect(focused, label) {
-        if (focused) onFocusHint(hintToken, label, true)
-    }
-    val diameter = if (primary) 66.dp else 52.dp
+    val diameter = if (primary) 68.dp else 54.dp
     val tint = if (active) Cinema.Gold else Cinema.TextPrimary
     Box(
         modifier = Modifier
-            .padding(horizontal = 4.dp)
             .size(diameter)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusRequester(focusRequester)
             .focusProperties {
-                upTarget?.let { up = it }
-                leftTarget?.let { left = it }
-                rightTarget?.let { right = it }
+                left = leftTarget
+                right = rightTarget
             }
             .graphicsLayer { alpha = if (enabled) 1f else 0.32f }
             .glassSurface(
@@ -582,7 +605,11 @@ private fun DockButton(
             )
             .onFocusChanged {
                 focused = it.isFocused
-                onFocusHint(hintToken, label, it.isFocused)
+                if (it.isFocused) onZoneFocused(OsdZone.CENTER)
+            }
+            .semantics {
+                role = Role.Button
+                contentDescription = label
             }
             .clickable(
                 enabled = enabled,
@@ -592,26 +619,11 @@ private fun DockButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (frameText != null) {
-            // Live aspect mode label; the size shrinks with the text length and
-            // compensates the device font scale so every mode (Fit → Original)
-            // stays inside the round button face.
-            val face = diameter * 0.76f
-            val base = (face.value / (frameText.length * 0.52f)).coerceIn(7f, 11f)
-            val labelSize = (base / LocalDensity.current.fontScale).coerceAtLeast(5f).sp
-            Text(
-                text = frameText,
-                color = tint,
-                fontSize = labelSize,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false
-            )
-        } else if (text != null) {
+        if (text != null) {
             Text(
                 text = text,
                 color = tint,
-                fontSize = if (text.length >= 5) 10.sp else 13.sp,
+                fontSize = if (text.length > 3) 11.sp else 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false
@@ -626,36 +638,213 @@ private fun DockButton(
     }
 }
 
+@Composable
+private fun OsdBottomBar(
+    state: PlayerOsdState,
+    player: Player?,
+    isScrubbing: Boolean,
+    scrubFraction: Float,
+    seekEnabled: Boolean,
+    seekFocus: FocusRequester,
+    liveNowTitle: (Long) -> String?,
+    liveChannelName: String,
+    liveChannelNumber: Int?,
+    onZoneFocused: (OsdZone) -> Unit,
+    onScrubStart: () -> Unit,
+    onScrub: (Float) -> Unit,
+    onScrubEnd: (Float) -> Unit,
+    onSeekRelative: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(OsdBottomScrim)
+            .padding(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 24.dp)
+    ) {
+        if (state.isLive) {
+            OsdLiveRow(
+                liveNowTitle = liveNowTitle,
+                channelName = liveChannelName,
+                channelNumber = liveChannelNumber
+            )
+        } else {
+            OsdVodProgressRow(
+                state = state,
+                player = player,
+                isScrubbing = isScrubbing,
+                scrubFraction = scrubFraction,
+                seekEnabled = seekEnabled,
+                seekFocus = seekFocus,
+                onZoneFocused = onZoneFocused,
+                onScrubStart = onScrubStart,
+                onScrub = onScrub,
+                onScrubEnd = onScrubEnd,
+                onSeekRelative = onSeekRelative
+            )
+        }
+    }
+}
+
 /**
- * Contextual skip offer. It floats above the end of the seek bar so it reads as
- * an action on the timeline rather than another transport control; up from the
- * seek bar is the only way in, which keeps the transport row's left/right walk
- * uninterrupted while a segment is offered.
+ * VOD progress. The playhead poll lives here so position, buffered position and
+ * duration only invalidate this row, never the rest of the OSD.
  */
 @Composable
-private fun SkipPill(
+private fun OsdVodProgressRow(
+    state: PlayerOsdState,
+    player: Player?,
+    isScrubbing: Boolean,
+    scrubFraction: Float,
+    seekEnabled: Boolean,
+    seekFocus: FocusRequester,
+    onZoneFocused: (OsdZone) -> Unit,
+    onScrubStart: () -> Unit,
+    onScrub: (Float) -> Unit,
+    onScrubEnd: (Float) -> Unit,
+    onSeekRelative: (Long) -> Unit
+) {
+    // No poll while scrubbing: the row follows the drag position instead.
+    LaunchedEffect(player, isScrubbing) {
+        if (isScrubbing) return@LaunchedEffect
+        while (true) {
+            val target = player
+            if (target != null) {
+                state.positionMs = target.currentPosition.coerceAtLeast(0L)
+                state.bufferedMs = target.bufferedPosition.coerceAtLeast(0L)
+                val duration = target.duration
+                if (duration > 0) state.durationMs = duration
+            }
+            delay(500L)
+        }
+    }
+    val duration = state.durationMs
+    val displayPosition = if (isScrubbing && duration > 0L) {
+        (scrubFraction * duration).toLong()
+    } else {
+        state.positionMs
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = formatTime(displayPosition),
+            color = Cinema.TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.width(16.dp))
+        PlayerSeekBar(
+            positionMs = displayPosition,
+            bufferedMs = state.bufferedMs,
+            durationMs = duration,
+            enabled = seekEnabled,
+            focusRequester = seekFocus,
+            onFocusChange = { focused ->
+                if (focused) onZoneFocused(OsdZone.BOTTOM)
+            },
+            onScrubStart = onScrubStart,
+            onScrub = onScrub,
+            onScrubEnd = onScrubEnd,
+            onSeekRelative = onSeekRelative,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            // A VOD row with nothing loaded yet is not live; claiming so
+            // reads as a channel when the search simply found no source.
+            text = if (duration > 0) formatTime(duration) else "",
+            color = Cinema.TextSecondary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+/** Live bottom bar: LIVE badge, channel number and the current EPG title. */
+@Composable
+private fun OsdLiveRow(
+    liveNowTitle: (Long) -> String?,
+    channelName: String,
+    channelNumber: Int?
+) {
+    val nowMs by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(1_000L)
+            value = System.currentTimeMillis()
+        }
+    }
+    val nowTitle = liveNowTitle(nowMs)?.takeIf { it.isNotBlank() }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .background(Color.Black.copy(alpha = 0.55f), OsdPillShape)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(7.dp)
+                    .background(Cinema.Offline, CircleShape)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "LIVE",
+                color = Cinema.Offline,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(
+            text = buildString {
+                channelNumber?.let { append("CH $it") }
+                if (channelName.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(channelName)
+                }
+            }.ifBlank { "Live" },
+            color = Cinema.TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (nowTitle != null) {
+            Spacer(Modifier.width(14.dp))
+            Text(
+                text = "NOW · $nowTitle",
+                color = Cinema.TextSecondary,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/** Contextual skip offer that floats just above the VOD bottom bar. */
+@Composable
+private fun OsdSkipPill(
     text: String,
-    hint: String,
     focusRequester: FocusRequester,
-    downTarget: FocusRequester,
-    onFocusHint: (String, Boolean) -> Unit = { _, _ -> },
-    onFocusChange: (Boolean) -> Unit = {},
+    onFocusChange: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = DockPillShape
     Box(
         modifier = modifier
             .focusRequester(focusRequester)
             .focusProperties {
                 up = FocusRequester.Cancel
-                down = downTarget
                 left = FocusRequester.Cancel
                 right = FocusRequester.Cancel
             }
             .glassSurface(
-                shape = shape,
+                shape = OsdPillShape,
                 focused = focused,
                 base = Glass.AccentWash,
                 scale = FocusScale.PILL,
@@ -663,7 +852,6 @@ private fun SkipPill(
             )
             .onFocusChanged {
                 focused = it.isFocused
-                onFocusHint(hint, it.isFocused)
                 onFocusChange(it.isFocused)
             }
             .clickable(
@@ -685,65 +873,164 @@ private fun SkipPill(
     }
 }
 
+/**
+ * Anchored overflow menu. Only composed while open. Every row clamps its own
+ * D-pad edges, so Up/Down cannot leak to the controls behind the menu.
+ */
 @Composable
-private fun PlayerVodProgressRow(
-    player: Player?,
-    durationMs: Long,
-    isScrubbing: Boolean,
-    scrubFraction: Float,
-    enabled: Boolean,
-    focusRequester: FocusRequester,
-    onFocusChange: (Boolean) -> Unit,
-    onScrubStart: () -> Unit,
-    onScrub: (Float) -> Unit,
-    onScrubEnd: (Float) -> Unit,
-    onSeekRelative: (Long) -> Unit
+private fun OsdOverflowMenu(
+    items: List<OsdOverflowItem>,
+    focusTick: Int,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    var positionMs by remember(player) { mutableLongStateOf(0L) }
-    var bufferedMs by remember(player) { mutableLongStateOf(0L) }
-    LaunchedEffect(player, isScrubbing) {
-        while (true) {
-            if (player != null && !isScrubbing) {
-                positionMs = player.currentPosition.coerceAtLeast(0L)
-                bufferedMs = player.bufferedPosition.coerceAtLeast(0L)
-            }
-            delay(500L)
+    val focusRequesters = remember(items.size) { List(items.size) { FocusRequester() } }
+    var rowFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(items.size, focusTick) {
+        rowFocused = false
+        val first = focusRequesters.firstOrNull() ?: return@LaunchedEffect
+        repeat(OSD_FOCUS_ATTEMPTS) { attempt ->
+            // Never pull focus back once a row already holds it.
+            if (rowFocused) return@LaunchedEffect
+            runCatching { first.requestFocus() }
+            delay(if (attempt == 0) 60L else OSD_FOCUS_RETRY_MS)
         }
     }
-    val displayPosition = if (isScrubbing && durationMs > 0L) {
-        (scrubFraction * durationMs).toLong()
-    } else {
-        positionMs
+    Column(
+        modifier
+            .fillMaxWidth(0.44f)
+            .widthIn(max = 380.dp)
+            .heightIn(max = 400.dp)
+            .glassSurface(
+                shape = RoundedCornerShape(CinemaDimens.CardRadius),
+                base = Glass.Sheet
+            )
+            .verticalScroll(rememberScrollState())
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        items.forEachIndexed { index, item ->
+            OsdOverflowRow(
+                item = item,
+                focusRequester = focusRequesters[index],
+                upTarget = focusRequesters.getOrNull(index - 1),
+                downTarget = focusRequesters.getOrNull(index + 1),
+                onRowFocus = { rowFocused = it },
+                onClick = {
+                    item.onSelect()
+                    if (item.closesMenu) onClose()
+                }
+            )
+        }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+}
+
+@Composable
+private fun OsdOverflowRow(
+    item: OsdOverflowItem,
+    focusRequester: FocusRequester,
+    upTarget: FocusRequester?,
+    downTarget: FocusRequester?,
+    onRowFocus: (Boolean) -> Unit,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp)
+            // Scroll the menu so a row focused below the fold is fully shown.
+            .bringIntoViewRequester(bringIntoViewRequester)
+            .focusRequester(focusRequester)
+            .focusProperties {
+                up = upTarget ?: FocusRequester.Cancel
+                down = downTarget ?: FocusRequester.Cancel
+                left = FocusRequester.Cancel
+                right = FocusRequester.Cancel
+            }
+            .glassSurface(
+                shape = OsdMenuRowShape,
+                focused = focused,
+                scale = FocusScale.ROW,
+                lift = 0.1f
+            )
+            .onFocusChanged {
+                focused = it.isFocused
+                onRowFocus(it.isFocused)
+                if (it.isFocused) {
+                    scope.launch { bringIntoViewRequester.bringIntoView() }
+                }
+            }
+            .semantics { role = Role.Button }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PlayerGlyphIcon(
+            glyph = item.glyph,
+            tint = if (focused) Cinema.Gold else Cinema.TextSecondary,
+            size = 18.dp
+        )
+        Spacer(Modifier.width(12.dp))
         Text(
-            text = formatTime(displayPosition),
+            text = item.label,
             color = Cinema.TextPrimary,
             fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(Modifier.width(16.dp))
-        PlayerSeekBar(
-            positionMs = displayPosition,
-            bufferedMs = bufferedMs,
-            durationMs = durationMs,
-            enabled = enabled,
-            focusRequester = focusRequester,
-            onFocusChange = onFocusChange,
-            onScrubStart = onScrubStart,
-            onScrub = onScrub,
-            onScrubEnd = onScrubEnd,
-            onSeekRelative = onSeekRelative,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        Spacer(Modifier.width(16.dp))
+        if (!item.value.isNullOrBlank()) {
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = item.value,
+                color = if (focused) Cinema.Gold else Cinema.TextMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 140.dp)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun InfoRow(label: String, value: String, focusRequester: FocusRequester? = null) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .glassSurface(
+                shape = OsdInfoRowShape,
+                focused = focused,
+                scale = FocusScale.ROW,
+                lift = 0.06f
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.Top
+    ) {
         Text(
-            // A VOD row with nothing loaded yet is not live; claiming so
-            // reads as a channel when the search simply found no source.
-            text = if (durationMs > 0) formatTime(durationMs) else "",
-            color = Cinema.TextSecondary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold
+            text = label.uppercase(),
+            color = Cinema.TextMuted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.width(132.dp)
+        )
+        Text(
+            text = value,
+            color = Cinema.TextPrimary,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f)
         )
     }
 }
@@ -872,201 +1159,6 @@ internal fun PlayerSeekBar(
     }
 }
 
-/**
- * Live OSD timeline: the current programme, a start/end-flanked progress bar
- * built from the guide window, and the next programme. It never shows the
- * player buffer, which is meaningless for a live edge.
- */
-@Composable
-private fun LiveProgramRow(
-    programAt: (Long) -> LiveProgramInfo?,
-    channelName: String
-) {
-    val nowMs by produceState(System.currentTimeMillis()) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(1_000L)
-        }
-    }
-    val program = programAt(nowMs)
-    val hasWindow = program != null && program.stopMs > program.startMs
-    // The guide publishes absolute timestamps, so these are wall-clock labels
-    // rather than the elapsed-time format used for the VOD seek bar.
-    val clock = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            text = program?.title?.takeIf { it.isNotBlank() }
-                ?: channelName.takeIf { it.isNotBlank() }
-                ?: "Live",
-            color = Cinema.TextPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(7.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = if (hasWindow) clock.format(Date(program!!.startMs)) else "",
-                color = Cinema.TextSecondary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.width(14.dp))
-            LiveProgressBar(
-                fraction = program?.progressAt(nowMs) ?: 0f,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(14.dp))
-            Text(
-                text = if (hasWindow) clock.format(Date(program!!.stopMs)) else "LIVE",
-                color = if (hasWindow) Cinema.TextSecondary else Cinema.Gold,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = when {
-                program?.nextTitle.isNullOrBlank() -> "NEXT · Guide data unavailable"
-                program?.nextStartMs == null -> "NEXT · ${program.nextTitle}"
-                else -> "NEXT · ${program.nextTitle} · ${clock.format(Date(program.nextStartMs))}"
-            },
-            color = Cinema.TextMuted,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun LiveProgressBar(fraction: Float, modifier: Modifier = Modifier) {
-    Canvas(
-        modifier
-            .fillMaxWidth()
-            .height(20.dp)
-    ) {
-        val centerY = size.height / 2f
-        val barHeight = 6.dp.toPx()
-        val radius = CornerRadius(barHeight / 2f)
-        drawRoundRect(
-            color = Color.White.copy(alpha = 0.16f),
-            topLeft = Offset(0f, centerY - barHeight / 2f),
-            size = Size(size.width, barHeight),
-            cornerRadius = radius
-        )
-        val clamped = fraction.coerceIn(0f, 1f)
-        if (clamped > 0f) {
-            drawRoundRect(
-                color = Cinema.Gold,
-                topLeft = Offset(0f, centerY - barHeight / 2f),
-                size = Size(size.width * clamped, barHeight),
-                cornerRadius = radius
-            )
-        }
-    }
-}
-
-@Composable
-internal fun OsdMenuRow(
-    glyph: PlayerGlyph,
-    label: String,
-    value: String? = null,
-    focusRequester: FocusRequester? = null,
-    compact: Boolean = false,
-    onClick: () -> Unit
-) {
-    var focused by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = if (compact) 30.dp else 48.dp)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .glassSurface(
-                shape = DockMenuRowShape,
-                focused = focused,
-                scale = FocusScale.ROW,
-                lift = 0.12f
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .semantics { role = Role.Button }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .padding(
-                horizontal = if (compact) 10.dp else 14.dp,
-                vertical = if (compact) 4.dp else 10.dp
-            ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        PlayerGlyphIcon(
-            glyph = glyph,
-            tint = Cinema.TextSecondary,
-            size = if (compact) 16.dp else 20.dp
-        )
-        Spacer(Modifier.width(if (compact) 10.dp else 16.dp))
-        Text(
-            text = label,
-            color = Cinema.TextPrimary,
-            fontSize = if (compact) 13.sp else 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (!value.isNullOrBlank()) {
-            Spacer(Modifier.width(if (compact) 8.dp else 16.dp))
-            // The label wins the row: a long value used to take its intrinsic
-            // width and squeeze names into "I…" in the two-column sheet.
-            Text(
-                text = value,
-                color = Cinema.TextMuted,
-                fontSize = if (compact) 11.sp else 13.sp,
-                modifier = Modifier.widthIn(max = if (compact) 132.dp else 180.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-internal fun InfoRow(label: String, value: String, focusRequester: FocusRequester? = null) {
-    var focused by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .glassSurface(
-                shape = DockInfoRowShape,
-                focused = focused,
-                scale = FocusScale.ROW,
-                lift = 0.06f
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Text(
-            text = label.uppercase(),
-            color = Cinema.TextMuted,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.width(132.dp)
-        )
-        Text(
-            text = value,
-            color = Cinema.TextPrimary,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
 internal fun formatTime(ms: Long): String {
     if (ms <= 0) return "00:00"
     val totalSeconds = ms / 1000
@@ -1079,13 +1171,3 @@ internal fun formatTime(ms: Long): String {
         "%02d:%02d".format(minutes, seconds)
     }
 }
-
-internal fun formatDurationLabel(ms: Long): String {
-    val minutes = ms / 60_000
-    if (minutes <= 0) return "${(ms / 1000).coerceAtLeast(0)}s"
-    val hours = minutes / 60
-    return if (hours > 0) "${hours}h ${minutes % 60}m" else "${minutes}m"
-}
-
-private fun formatKbps(bitsPerSecond: Long): String =
-    if (bitsPerSecond <= 0) "— kbps" else "${bitsPerSecond / 1_000} kbps"

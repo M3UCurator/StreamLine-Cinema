@@ -18,10 +18,6 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -206,18 +202,23 @@ private enum class AspectMode(
 ) {
     ORIGINAL("Original", AspectRatioFrameLayout.RESIZE_MODE_FIT),
     FIT("Fit", AspectRatioFrameLayout.RESIZE_MODE_FIT),
-    R16_9("16:9", AspectRatioFrameLayout.RESIZE_MODE_FILL, 16f / 9f),
-    R18_9("18:9", AspectRatioFrameLayout.RESIZE_MODE_FILL, 18f / 9f),
-    STRETCH("Stretch", AspectRatioFrameLayout.RESIZE_MODE_FILL),
-    CROP("Crop", AspectRatioFrameLayout.RESIZE_MODE_ZOOM)
+    STRETCH("Fill", AspectRatioFrameLayout.RESIZE_MODE_FILL),
+    CROP("Zoom", AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
+    R16_9("16:9", AspectRatioFrameLayout.RESIZE_MODE_FILL, 16f / 9f)
 }
 
-private enum class OsdPanel { AUDIO, SUBTITLES, OVERFLOW, TOOLS, QUALITY, TRANSPORT, INFO, STATS }
+/** Aspect ratios offered by the overflow cycle: Fit, Fill, Zoom, 16:9. */
+private val AspectCycle = listOf(
+    AspectMode.FIT, AspectMode.STRETCH, AspectMode.CROP, AspectMode.R16_9
+)
 
-private enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK }
+private enum class OsdPanel { AUDIO, SUBTITLES, TOOLS, QUALITY, TRANSPORT, INFO, STATS }
 
-private val OsdScrimBrush = Brush.verticalGradient(
-    listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent)
+private enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK, MORE }
+
+private val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+private val ENGINE_CHOICES = listOf(
+    PlaybackEngine.AUTO, PlaybackEngine.BUILT_IN, PlaybackEngine.VLC, PlaybackEngine.MPV
 )
 private val NextUpScrimBrush = Brush.verticalGradient(
     0f to Color.Black.copy(alpha = 0.10f),
@@ -226,10 +227,8 @@ private val NextUpScrimBrush = Brush.verticalGradient(
 private val OsdPillShape = RoundedCornerShape(CinemaDimens.PillRadius)
 private val OsdControlShape = RoundedCornerShape(CinemaDimens.ControlRadius)
 private val OsdCardShape = RoundedCornerShape(CinemaDimens.CardRadius)
-private val OsdSideSheetShape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
 private val OsdSliderShape = RoundedCornerShape(4.dp)
 private val OsdTrackShape = RoundedCornerShape(2.dp)
-private val NetworkBpsProbe: () -> Long = { PlaybackBandwidth.estimateBps() }
 
 // Live edge policy for HLS and DASH. Keep a practical cushion (4.5 s target)
 // and only nudge speed gently around it. A forward jump happens only when the
@@ -557,22 +556,24 @@ fun PlayerScreen(
     // card is open; the player stays paused until the viewer picks an action.
     var resumeOfferAtMs by remember { mutableStateOf<Long?>(null) }
 
-    var osdVisible by remember { mutableStateOf(true) }
+    val osd = remember { PlayerOsdState(isLive) }
     var interaction by remember { mutableIntStateOf(0) }
-    var locked by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf<OsdPanel?>(null) }
     var osdFocusTarget by remember { mutableStateOf(OsdFocus.PLAY) }
-    var timelineFocused by remember { mutableStateOf(false) }
-    var skipFocused by remember { mutableStateOf(false) }
-    var backFocused by remember { mutableStateOf(false) }
-    var dockFocused by remember { mutableStateOf(false) }
+    var osdFocusTick by remember { mutableIntStateOf(0) }
+    // Focus zone currently holding the remote: top bar, transport or bottom bar.
+    var osdZone by remember { mutableStateOf<OsdZone?>(null) }
 
     fun hideOsd() {
-        osdVisible = false
-        dockFocused = false
-        timelineFocused = false
-        skipFocused = false
-        backFocused = false
+        osd.visible = false
+        osd.isOverflowOpen = false
+        osdZone = null
+    }
+
+    fun lockControls() {
+        osd.locked = true
+        panel = null
+        hideOsd()
     }
 
     var decoderMode by remember { mutableStateOf(settings.decoderType) }
@@ -733,6 +734,8 @@ fun PlayerScreen(
     var failoverNote by remember { mutableStateOf<String?>(null) }
 
     val playbackUrl = current?.url
+    // Applies to the current source only; Live always plays at 1x.
+    var playbackSpeed by remember(playbackUrl, isLive) { mutableFloatStateOf(1f) }
     val fileName = remember(playbackUrl, title) { mediaFileName(playbackUrl, title) }
 
     val episodeSlots = remember(item) { item?.let(::buildEpisodeSlots).orEmpty() }
@@ -827,7 +830,23 @@ fun PlayerScreen(
 
     fun wake(target: OsdFocus = OsdFocus.PLAY) {
         osdFocusTarget = target
-        osdVisible = true
+        osd.visible = true
+        osdFocusTick++
+        interaction++
+    }
+
+    fun openOverflow() {
+        osd.isOverflowOpen = true
+        osdZone = null
+        interaction++
+    }
+
+    /** Closes the overflow menu and hands the remote back to the ⋮ button. */
+    fun closeOverflow() {
+        osd.isOverflowOpen = false
+        osdFocusTarget = OsdFocus.MORE
+        osdZone = null
+        osdFocusTick++
         interaction++
     }
 
@@ -846,7 +865,8 @@ fun PlayerScreen(
     }
 
     fun cycleAspect() {
-        aspectMode = AspectMode.entries[(aspectMode.ordinal + 1) % AspectMode.entries.size]
+        val index = AspectCycle.indexOf(aspectMode)
+        aspectMode = AspectCycle[(index + 1) % AspectCycle.size]
         interaction++
     }
 
@@ -1022,6 +1042,12 @@ fun PlayerScreen(
         }
     }
     val playerOrNull: Player? = builtPlayer?.player
+    LaunchedEffect(playerOrNull, playbackSpeed, isLive) {
+        val target = playerOrNull ?: return@LaunchedEffect
+        runCatching {
+            target.playbackParameters = PlaybackParameters(if (isLive) 1f else playbackSpeed)
+        }
+    }
     LaunchedEffect(playerOrNull, subtitleSyncMs) {
         if (playerOrNull is NativeEnginePlayer) playerOrNull.applySubtitleDelay(subtitleSyncMs)
     }
@@ -1061,10 +1087,11 @@ fun PlayerScreen(
     }
     BackHandler {
         when {
-            locked -> osdVisible = true
+            // Locked swallows BACK in the root handler; never exit from here.
+            osd.locked -> Unit
             panel != null -> {
                 panel = null
-                if (!osdVisible) wake(OsdFocus.PLAY)
+                if (!osd.visible) wake(OsdFocus.PLAY) else osdFocusTick++
             }
             showPicker -> {
                 // Before a source plays the picker is the play trigger, so BACK
@@ -1074,14 +1101,17 @@ fun PlayerScreen(
                     cancelPrePlay()
                 } else {
                     showPicker = false
-                    if (!osdVisible) wake(OsdFocus.PLAY)
+                    if (!osd.visible) wake(OsdFocus.PLAY) else osdFocusTick++
                 }
             }
+            // BACK unwinds in order: overflow menu, main OSD, then exit.
+            osd.isOverflowOpen -> closeOverflow()
             current == null -> cancelPrePlay()
-            // The cards are hidden while the OSD is up, so BACK leaves in one
-            // press unless a visible card can close first.
-            !osdVisible && resumeOfferAtMs != null -> dismissResumeOffer()
-            !osdVisible && nextUpSlot != null -> dismissNextUp()
+            // The cards are hidden while the OSD is up, so BACK closes a card
+            // first and only then leaves.
+            !osd.visible && resumeOfferAtMs != null -> dismissResumeOffer()
+            !osd.visible && nextUpSlot != null -> dismissNextUp()
+            osd.visible -> hideOsd()
             else -> leavePlayer()
         }
     }
@@ -1534,8 +1564,8 @@ fun PlayerScreen(
     // (i.e. the user is likely to zap next), resolve the neighbours' manifests
     // ahead of time so a press is served from cache instead of paying the full
     // addon round trip.
-    LaunchedEffect(osdVisible, isLive, liveIndex) {
-        if (!osdVisible || !isLive) return@LaunchedEffect
+    LaunchedEffect(osd.visible, isLive, liveIndex) {
+        if (!osd.visible || !isLive) return@LaunchedEffect
         val repo = repository ?: return@LaunchedEffect
         delay(400)
         // The neighbour resolve pulls manifests from the same CDN the channel
@@ -1572,6 +1602,31 @@ fun PlayerScreen(
         val store = settingsStore ?: return
         pendingSeekMs = if (isLive) null else resumePosition()
         runCatching { store.update { it.copy(normalizeVolume = !it.normalizeVolume) } }
+        interaction++
+    }
+
+    fun cyclePlaybackSpeed() {
+        if (isLive) return
+        val index = PLAYBACK_SPEEDS.indexOf(playbackSpeed)
+        playbackSpeed = PLAYBACK_SPEEDS[(index + 1) % PLAYBACK_SPEEDS.size]
+        interaction++
+    }
+
+    fun cycleEqPreset() {
+        val next = (eqPreset + 1) % WinampEqPreset.AllPresets.size
+        eqPreset = next
+        eqCustom = false
+        eqLevels = presetLevels(WinampEqPreset.AllPresets[next])
+        interaction++
+    }
+
+    fun cycleEngine() {
+        val store = settingsStore ?: return
+        val index = ENGINE_CHOICES.indexOf(settings.playbackEngine)
+        val next = ENGINE_CHOICES[(index + 1) % ENGINE_CHOICES.size]
+        pendingSeekMs = if (isLive) null else resumePosition()
+        nativeFallback = false
+        runCatching { store.update { it.copy(playbackEngine = next) } }
         interaction++
     }
 
@@ -2695,23 +2750,12 @@ fun PlayerScreen(
     val liveChannel = channels.getOrNull(liveIndex)
     // The live row owns its 1 s clock. Resolve the guide at the timestamp the
     // row passes so the root does not recompose every second.
-    val liveProgramAt: (Long) -> LiveProgramInfo? = remember(liveChannel, liveGuide) {
+    val liveNowTitle: (Long) -> String? = remember(liveChannel, liveGuide) {
         val channel = liveChannel
         if (channel == null) {
             { null }
         } else {
-            { nowMs ->
-                liveGuide.nowNext(channel.epgId, channel.name, nowMs)?.let { nowNext ->
-                    val now = nowNext.now
-                    LiveProgramInfo(
-                        title = now?.title.orEmpty(),
-                        startMs = now?.startMs ?: 0L,
-                        stopMs = now?.stopMs ?: 0L,
-                        nextTitle = nowNext.next?.title,
-                        nextStartMs = nowNext.next?.startMs
-                    )
-                }
-            }
+            { nowMs -> liveGuide.nowNext(channel.epgId, channel.name, nowMs)?.now?.title }
         }
     }
 
@@ -2854,45 +2898,55 @@ fun PlayerScreen(
     val seekFocus = remember { FocusRequester() }
     val skipFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
+    val moreFocus = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
     val unlockFocus = remember { FocusRequester() }
 
-    // Live has no seek bar, so nothing is composed for seekFocus there; without
-    // the isLive gate UP from the dock asked a requester that never exists.
-    val seekEnabled = !isLive && durationMs > 0 && !locked && gesturesEnabled
+    // Live has no scrub track, so nothing is composed for seekFocus there.
+    val seekEnabled = !isLive && durationMs > 0 && !osd.locked && gesturesEnabled
 
-    LaunchedEffect(osdVisible, osdFocusTarget, locked, current != null) {
+    LaunchedEffect(
+        osd.visible,
+        osdFocusTarget,
+        osd.locked,
+        osd.isOverflowOpen,
+        current != null,
+        osdFocusTick
+    ) {
         // Locked is checked before OSD visibility: the unlock pill is composed even
         // when the OSD is hidden, so the root must never take focus while locked or
         // the remote dead-ends. The pill is composed on demand, so retry a few times
         // before giving up on slow boxes.
-        if (locked) {
+        if (osd.locked) {
             repeat(FOCUS_ATTEMPTS) {
                 delay(FOCUS_RETRY_MS)
                 runCatching { unlockFocus.requestFocus() }
             }
             return@LaunchedEffect
         }
-        if (!osdVisible) {
+        if (!osd.visible) {
             runCatching { rootFocus.requestFocus() }
             return@LaunchedEffect
         }
-        // Nothing is playing: the search overlay owns the remote, and a dock
-        // button behind it must not take focus back from its CANCEL.
+        // The open overflow menu owns focus and places it on its own first row.
+        if (osd.isOverflowOpen) return@LaunchedEffect
+        // Nothing is playing: the search overlay owns the remote, and a control
+        // behind it must not take focus back from its CANCEL.
         if (current == null) return@LaunchedEffect
-        val requester = when {
-            osdFocusTarget == OsdFocus.TIMELINE && seekEnabled -> seekFocus
-            osdFocusTarget == OsdFocus.SKIP -> skipFocus
-            osdFocusTarget == OsdFocus.BACK -> backFocus
-            else -> playFocus
+        val (requester, zone) = when {
+            osdFocusTarget == OsdFocus.TIMELINE && seekEnabled -> seekFocus to OsdZone.BOTTOM
+            osdFocusTarget == OsdFocus.SKIP && !isLive -> skipFocus to OsdZone.SKIP
+            osdFocusTarget == OsdFocus.BACK -> backFocus to OsdZone.TOP
+            osdFocusTarget == OsdFocus.MORE -> moreFocus to OsdZone.TOP
+            else -> playFocus to OsdZone.CENTER
         }
-        // The OSD is composed on demand and animated in; on a slow TV box the
-        // first requests can land before the button is focusable, so keep asking
-        // until an OSD control reports focus (or the user moves focus elsewhere).
+        // Compose nodes arrive on demand; on a slow TV box the first requests
+        // can land before the target is focusable, so keep asking until that
+        // zone reports focus (or the user moves focus elsewhere).
         repeat(FOCUS_ATTEMPTS) {
             runCatching { requester.requestFocus() }
             delay(FOCUS_RETRY_MS)
-            if (dockFocused || timelineFocused || skipFocused || backFocused) return@LaunchedEffect
+            if (osdZone == zone) return@LaunchedEffect
         }
     }
 
@@ -2987,12 +3041,6 @@ fun PlayerScreen(
         fallbackIntroActive -> SkipKind.INTRO.short
         else -> null
     }
-    val skipHint = when {
-        nextUpSlot != null -> ""
-        skipOffer != null -> skipOffer?.kind?.label.orEmpty()
-        fallbackIntroActive -> SkipKind.INTRO.label
-        else -> ""
-    }
     val skipTargetMs = skipOffer?.targetMs ?: fallbackIntroEndMs
     val nextHighlight by remember(isLive, nextSlot, durationMs, creditsStartMs) {
         derivedStateOf {
@@ -3012,26 +3060,33 @@ fun PlayerScreen(
         }
         // The offer disappears once the playhead passes it, so hand focus back
         // to the transport before that happens.
-        skipFocused = false
-        dockFocused = true
+        osdZone = OsdZone.CENTER
         osdFocusTarget = OsdFocus.PLAY
+        osdFocusTick++
         runCatching { playFocus.requestFocus() }
         interaction++
     }
 
     // The offer expires on its own once the playhead leaves the segment; drop
-    // focus back to the bar instead of leaving the remote on a hidden node.
-    LaunchedEffect(skipLabel, skipFocused) {
-        if (skipLabel != null || !skipFocused) return@LaunchedEffect
-        skipFocused = false
-        timelineFocused = true
-        osdFocusTarget = OsdFocus.TIMELINE
-        runCatching { seekFocus.requestFocus() }
+    // focus back to the scrub track instead of leaving the remote on a hidden node.
+    LaunchedEffect(skipLabel, osdZone) {
+        if (skipLabel != null || osdZone != OsdZone.SKIP) return@LaunchedEffect
+        if (seekEnabled) {
+            osdZone = OsdZone.BOTTOM
+            osdFocusTarget = OsdFocus.TIMELINE
+            runCatching { seekFocus.requestFocus() }
+        } else {
+            osdZone = OsdZone.CENTER
+            osdFocusTarget = OsdFocus.PLAY
+            runCatching { playFocus.requestFocus() }
+        }
     }
 
-    val anyDialog = panel != null || showPicker || openWithOpen
-    LaunchedEffect(osdVisible, interaction, locked, anyDialog, isScrubbing) {
-        if (!osdVisible || locked || anyDialog || isScrubbing) return@LaunchedEffect
+    // While the overflow menu, a panel or a picker is open the auto-dismiss
+    // clock is paused, not reset.
+    val anyDialog = panel != null || showPicker || openWithOpen || osd.isOverflowOpen
+    LaunchedEffect(osd.visible, interaction, osd.locked, anyDialog, isScrubbing) {
+        if (!osd.visible || osd.locked || anyDialog || isScrubbing) return@LaunchedEffect
         delay(3_000)
         hideOsd()
     }
@@ -3053,24 +3108,8 @@ fun PlayerScreen(
             else -> item.title
         }
     }
-    val episodeRuntimeMinutes = remember(item, activeSeason, activeEpisode) {
-        item?.seasons
-            ?.firstOrNull { it.number == activeSeason }
-            ?.episodes
-            ?.firstOrNull { it.number == activeEpisode }
-            ?.runtimeMinutes
-    }
-    val lengthLabel = when {
-        durationMs > 0 -> formatDurationLabel(durationMs)
-        item == null -> "LIVE"
-        episodeRuntimeMinutes != null -> formatDurationLabel(episodeRuntimeMinutes * 60_000L)
-        item.runtimeMinutes != null -> formatDurationLabel(item.runtimeMinutes * 60_000L)
-        else -> null
-    }
-    val headerMeta = listOfNotNull(
-        lengthLabel,
-        current?.name?.takeIf { it.isNotBlank() }
-    ).joinToString("  •  ")
+    val qualityBadge = compactQualityBadge(qualityLabel, videoPixelSize)
+    LaunchedEffect(qualityBadge) { osd.qualityBadge = qualityBadge }
 
     val searchedCount = searchSteps.count { it.phase != StreamSearchPhase.SEARCHING }
     val searchStatus = if (searchInProgress) {
@@ -3548,13 +3587,13 @@ fun PlayerScreen(
                     // BACK while locked must not reach BackHandler: dispatching it
                     // drops key focus to the root Box and leaves the pill unfocused
                     // until another key. Consume it and keep the pill focused.
-                    if (!locked) return@onPreviewKeyEvent false
+                    if (!osd.locked) return@onPreviewKeyEvent false
                     interaction++
                     runCatching { unlockFocus.requestFocus() }
                     return@onPreviewKeyEvent true
                 }
                 if (nativeMediaKey(keyCode)) return@onPreviewKeyEvent true
-                if (locked) {
+                if (osd.locked) {
                     interaction++
                     // If focus ever lands on the root while locked, any key must
                     // hand it back to the unlock pill instead of doing nothing.
@@ -3562,18 +3601,24 @@ fun PlayerScreen(
                     return@onPreviewKeyEvent false
                 }
                 // Nothing is playing yet: the search overlay owns the remote so
-                // its CANCEL is reachable, instead of the OSD dock behind it.
+                // its CANCEL is reachable, instead of the OSD behind it.
                 if (current == null) return@onPreviewKeyEvent false
+                if (osd.isOverflowOpen) {
+                    // Overflow rows clamp their own D-pad edges. Any key only
+                    // resets the auto-hide clock behind the paused menu.
+                    interaction++
+                    return@onPreviewKeyEvent false
+                }
                 if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
                     // Remote CH+/CH- surf live channels like LEFT/RIGHT.
-                    if (!osdVisible) wake(OsdFocus.PLAY)
+                    if (!osd.visible) wake(OsdFocus.PLAY)
                     if (isLive) {
                         if (nextUpSlot != null) dismissNextUp()
                         tuneChannel(if (keyCode == KeyEvent.KEYCODE_CHANNEL_UP) 1 else -1)
                     }
                     return@onPreviewKeyEvent true
                 }
-                if (!osdVisible) {
+                if (!osd.visible) {
                     when (keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
                             // LEFT/RIGHT also retire the pills; any key wakes the OSD.
@@ -3625,24 +3670,59 @@ fun PlayerScreen(
                         }
                     }
                 } else {
-                    // Explicit zones: header (top), timeline, dock (bottom). Whatever the
-                    // focused control is, UP and DOWN always move toward the neighbouring
-                    // zone, so a remote never gets trapped inside the dock.
+                    // Three focus zones: top bar, centre transport and the VOD
+                    // bottom bar. Live composes no focusable bottom bar, so DOWN
+                    // from the transport dismisses the OSD instead of landing on
+                    // an empty zone.
                     when (keyCode) {
                         KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            when {
-                                dockFocused -> hideOsd()
-                                // The skip pill floats over the timeline, so DOWN
-                                // belongs back on the bar rather than the transport row.
-                                skipFocused -> {
-                                    skipFocused = false
-                                    timelineFocused = true
+                            when (osdZone) {
+                                OsdZone.TOP, null -> {
+                                    osdZone = OsdZone.CENTER
+                                    osdFocusTarget = OsdFocus.PLAY
+                                    runCatching { playFocus.requestFocus() }
+                                }
+                                OsdZone.CENTER -> {
+                                    if (seekEnabled) {
+                                        osdZone = OsdZone.BOTTOM
+                                        osdFocusTarget = OsdFocus.TIMELINE
+                                        runCatching { seekFocus.requestFocus() }
+                                    } else {
+                                        hideOsd()
+                                    }
+                                }
+                                OsdZone.SKIP -> {
+                                    osdZone = OsdZone.BOTTOM
                                     osdFocusTarget = OsdFocus.TIMELINE
                                     runCatching { seekFocus.requestFocus() }
                                 }
-                                else -> {
-                                    dockFocused = true
-                                    timelineFocused = false
+                                OsdZone.BOTTOM -> hideOsd()
+                            }
+                            interaction++
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            when (osdZone) {
+                                OsdZone.BOTTOM -> {
+                                    if (!isLive && skipLabel != null) {
+                                        osdZone = OsdZone.SKIP
+                                        osdFocusTarget = OsdFocus.SKIP
+                                        runCatching { skipFocus.requestFocus() }
+                                    } else {
+                                        osdZone = OsdZone.CENTER
+                                        osdFocusTarget = OsdFocus.PLAY
+                                        runCatching { playFocus.requestFocus() }
+                                    }
+                                }
+                                OsdZone.SKIP -> Unit
+                                OsdZone.CENTER -> {
+                                    osdZone = OsdZone.TOP
+                                    osdFocusTarget = OsdFocus.BACK
+                                    runCatching { backFocus.requestFocus() }
+                                }
+                                OsdZone.TOP -> Unit
+                                null -> {
+                                    osdZone = OsdZone.CENTER
                                     osdFocusTarget = OsdFocus.PLAY
                                     runCatching { playFocus.requestFocus() }
                                 }
@@ -3650,45 +3730,20 @@ fun PlayerScreen(
                             interaction++
                             true
                         }
-                        KeyEvent.KEYCODE_DPAD_UP -> {
-                            when {
-                                dockFocused -> {
-                                    dockFocused = false
-                                    if (seekEnabled) {
-                                        osdFocusTarget = OsdFocus.TIMELINE
-                                        runCatching { seekFocus.requestFocus() }
-                                    } else {
-                                        osdFocusTarget = OsdFocus.BACK
-                                        runCatching { backFocus.requestFocus() }
-                                    }
-                                }
-                                timelineFocused && skipLabel != null -> {
-                                    skipFocused = false
-                                    timelineFocused = false
-                                    osdFocusTarget = OsdFocus.SKIP
-                                    runCatching { skipFocus.requestFocus() }
-                                }
-                                skipFocused -> Unit
-                                !backFocused -> {
-                                    osdFocusTarget = OsdFocus.BACK
-                                    runCatching { backFocus.requestFocus() }
-                                }
-                            }
-                            interaction++
-                            true
-                        }
                         else -> {
-                            if (skipFocused &&
+                            if (osdZone == OsdZone.SKIP &&
                                 (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                                    keyCode == KeyEvent.KEYCODE_ENTER)
+                                    keyCode == KeyEvent.KEYCODE_ENTER ||
+                                    keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
                             ) {
                                 applySkip()
                                 interaction++
                                 true
-                            } else if (!dockFocused && !timelineFocused && !skipFocused && !backFocused) {
+                            } else if (osdZone == null) {
                                 // Touch wakes the OSD without handing focus to it (touch
                                 // mode refuses programmatic focus), so the first remote
                                 // key after a tap lands on the transport row.
+                                osdZone = OsdZone.CENTER
                                 osdFocusTarget = OsdFocus.PLAY
                                 runCatching { playFocus.requestFocus() }
                                 interaction++
@@ -3838,7 +3893,7 @@ fun PlayerScreen(
             }
         }
 
-        if (current != null && searchInProgress && !osdVisible) {
+        if (current != null && searchInProgress && !osd.visible) {
             SearchProgressPill(
                 done = searchedCount,
                 total = searchSteps.size,
@@ -3848,7 +3903,7 @@ fun PlayerScreen(
             )
         }
 
-        if (!osdVisible && !locked) {
+        if (!osd.visible && !osd.locked) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -3877,7 +3932,7 @@ fun PlayerScreen(
         // The offer owns the clean video surface after a return from an
         // external player; with the OSD up, its transport and timeline already
         // cover the same spot.
-        if (!osdVisible && !locked && nativeError == null) {
+        if (!osd.visible && !osd.locked && nativeError == null) {
             resumeOfferAtMs?.let { at ->
                 ResumeCard(
                     atMs = at,
@@ -3892,7 +3947,7 @@ fun PlayerScreen(
 
         // The pill owns the clean video surface; with the OSD up, its transport
         // and NEXT button already cover the same hand-off.
-        if (!osdVisible && !locked && !nextUpCancelled) {
+        if (!osd.visible && !osd.locked && !nextUpCancelled) {
             nextUpOffer?.let { offer ->
                 NextUpCard(
                     slot = offer.slot,
@@ -4008,8 +4063,14 @@ fun PlayerScreen(
             }
         }
 
-        val reconnectLabel = reconnectNotice
-        if (failure == null && reconnectLabel != null) {
+        // One status pill: reconnect and failover notices show on the clean
+        // surface; the rest belong to the OSD and hide with it.
+        val statusPill = reconnectNotice ?: if (current != null && osd.visible) {
+            externalMessage ?: failoverNote ?: skipNotice ?: searchStatus
+        } else {
+            null
+        }
+        if (failure == null && statusPill != null) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -4017,7 +4078,7 @@ fun PlayerScreen(
                 contentAlignment = Alignment.TopCenter
             ) {
                 Text(
-                    reconnectLabel,
+                    statusPill,
                     color = Cinema.Gold,
                     fontSize = 13.sp,
                     lineHeight = 16.sp,
@@ -4028,174 +4089,235 @@ fun PlayerScreen(
             }
         }
 
-        AnimatedVisibility(
-            // With no source loaded the search/empty overlay owns the screen;
-            // a disabled transport dock only covers its explanation.
-            visible = osdVisible && !locked && current != null,
-            enter = fadeIn(tween(140)),
-            exit = fadeOut(tween(160)),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            detectTapGestures { hideOsd() }
-                        }
-                )
-
-                Box(
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(200.dp)
-                        .background(OsdScrimBrush)
-                )
-
-                PlayerTopHeader(
-                    title = headerTitleText,
-                    meta = headerMeta,
-                    status = externalMessage ?: failoverNote ?: skipNotice
-                        ?: searchStatus.takeIf { current != null },
-                    networkBps = NetworkBpsProbe,
-                    backFocus = backFocus,
-                    onBack = { leavePlayer() },
-                    onBackFocusChange = { focused ->
-                        backFocused = focused
-                        if (focused) {
-                            dockFocused = false
-                            timelineFocused = false
-                        }
-                        interaction++
-                    },
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-
-                PlayerDock(
-                    player = playerOrNull,
-                    durationMs = durationMs,
-                    isPlaying = isPlaying,
-                    controlsEnabled = playerOrNull != null,
-                    seekEnabled = seekEnabled,
-                    previousEnabled = if (isLive) liveIndex > 0 else previousSlot != null,
-                    nextEnabled = if (isLive) liveIndex < channels.lastIndex else nextSlot != null,
-                    aspectLabel = aspectMode.label,
-                    aspectActive = aspectMode != AspectMode.FIT,
-                    qualityLabel = qualityLabel,
-                    qualityVisible = qualityVisible,
-                    subtitlesOn = !dropSubtitles,
-                    decoderLabel = decoderMode.label,
-                    skipLabel = skipLabel,
-                    skipHint = skipHint,
-                    nextHighlight = nextHighlight,
-                    previousLabel = if (isLive) "Previous channel" else "Previous episode",
-                    nextLabel = if (isLive) "Next channel" else "Next episode",
-                    playFocus = playFocus,
-                    seekFocus = seekFocus,
-                    skipFocus = skipFocus,
-                    onSeekFocusChange = { focused ->
-                        timelineFocused = focused
-                        if (focused) {
-                            dockFocused = false
-                            skipFocused = false
-                            backFocused = false
-                        }
-                    },
-                    onSkipFocusChange = { focused ->
-                        skipFocused = focused
-                        if (focused) {
-                            dockFocused = false
-                            timelineFocused = false
-                            backFocused = false
-                        }
-                    },
-                    onDockFocusChange = {
-                        dockFocused = true
-                        backFocused = false
-                        skipFocused = false
-                        timelineFocused = false
-                        interaction++
-                    },
-                    onScrubStart = {
-                        wasPlayingBeforeScrub = playerOrNull?.isPlaying == true
-                        isScrubbing = true
-                        lastScrubSeekAt = 0L
-                        // Only the playhead is held; the surface stays attached
-                        // so the frames at the touched position keep rendering.
-                        playerOrNull?.pause()
-                        interaction++
-                    },
-                    onScrub = { fraction ->
-                        scrubFraction = fraction
-                        val active = playerOrNull
-                        val duration = durationMs
-                        if (active != null && duration > 0) {
-                            val target = (fraction * duration).toLong()
-                            val now = SystemClock.elapsedRealtime()
-                            if (now - lastScrubSeekAt >= SCRUB_PREVIEW_INTERVAL_MS) {
-                                lastScrubSeekAt = now
-                                active.seekTo(target)
-                                healthResetToken++
-                                positionMs = target
-                                notePlayhead(target)
-                            }
-                        }
-                    },
-                    onScrubEnd = { fraction ->
-                        val duration = durationMs
-                        val active = playerOrNull
-                        if (active != null && duration > 0) {
-                            val target = (fraction * duration).toLong()
+        // Composed only while visible: hiding the OSD unmounts every node,
+        // including the overflow menu. The PlayerView sits behind this layer
+        // and is never rebuilt by an OSD toggle.
+        if (osd.visible && !osd.locked && current != null) {
+            PlayerOsd(
+                state = osd,
+                player = playerOrNull,
+                title = headerTitleText,
+                isPlaying = isPlaying,
+                controlsEnabled = playerOrNull != null,
+                seekEnabled = seekEnabled,
+                previousEnabled = if (isLive) liveIndex > 0 else previousSlot != null,
+                nextEnabled = if (isLive) liveIndex < channels.lastIndex else nextSlot != null,
+                nextHighlight = nextHighlight,
+                skipLabel = if (isLive) null else skipLabel,
+                qualityClickable = qualityVisible,
+                liveNowTitle = liveNowTitle,
+                liveChannelName = liveChannel?.name.orEmpty(),
+                liveChannelNumber = if (isLive) liveIndex + 1 else null,
+                isScrubbing = isScrubbing,
+                scrubFraction = scrubFraction,
+                backFocus = backFocus,
+                playFocus = playFocus,
+                seekFocus = seekFocus,
+                skipFocus = skipFocus,
+                moreFocus = moreFocus,
+                onZoneFocused = { osdZone = it },
+                onDismiss = ::hideOsd,
+                onBack = { leavePlayer() },
+                onQuality = {
+                    panel = OsdPanel.QUALITY
+                    interaction++
+                },
+                onLock = ::lockControls,
+                onOpenOverflow = ::openOverflow,
+                onCloseOverflow = ::closeOverflow,
+                onPlayPause = {
+                    playerOrNull?.let { p ->
+                        if (p.isPlaying) p.pause() else p.play()
+                    }
+                    interaction++
+                },
+                onPrevious = {
+                    if (isLive) tuneChannel(-1) else previousSlot?.let(::playSlot)
+                },
+                onNext = {
+                    if (isLive) tuneChannel(1) else nextSlot?.let(::playSlot)
+                },
+                onRewind = { seekBy(-10_000L) },
+                onForward = { seekBy(10_000L) },
+                onSkipSegment = { applySkip() },
+                onScrubStart = {
+                    wasPlayingBeforeScrub = playerOrNull?.isPlaying == true
+                    isScrubbing = true
+                    lastScrubSeekAt = 0L
+                    // Only the playhead is held; the surface stays attached
+                    // so the frames at the touched position keep rendering.
+                    playerOrNull?.pause()
+                    interaction++
+                },
+                onScrub = { fraction ->
+                    scrubFraction = fraction
+                    val active = playerOrNull
+                    val duration = durationMs
+                    if (active != null && duration > 0) {
+                        val target = (fraction * duration).toLong()
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastScrubSeekAt >= SCRUB_PREVIEW_INTERVAL_MS) {
+                            lastScrubSeekAt = now
                             active.seekTo(target)
                             healthResetToken++
                             positionMs = target
                             notePlayhead(target)
-                            saveProgressThrottled()
                         }
-                        isScrubbing = false
-                        lastUserSeekAt = SystemClock.elapsedRealtime()
-                        if (wasPlayingBeforeScrub) active?.play()
+                    }
+                },
+                onScrubEnd = { fraction ->
+                    val duration = durationMs
+                    val active = playerOrNull
+                    if (active != null && duration > 0) {
+                        val target = (fraction * duration).toLong()
+                        active.seekTo(target)
+                        healthResetToken++
+                        positionMs = target
+                        notePlayhead(target)
+                        saveProgressThrottled()
+                    }
+                    isScrubbing = false
+                    lastUserSeekAt = SystemClock.elapsedRealtime()
+                    if (wasPlayingBeforeScrub) active?.play()
+                    interaction++
+                },
+                onSeekRelative = { delta -> seekBy(delta) },
+                // Built only while the overflow menu is open.
+                overflowItems = {
+                    val rows = mutableListOf<OsdOverflowItem>()
+                    fun row(
+                        glyph: PlayerGlyph,
+                        label: String,
+                        value: String? = null,
+                        closesMenu: Boolean = false,
+                        onSelect: () -> Unit
+                    ) {
+                        rows += OsdOverflowItem(glyph, label, value, closesMenu, onSelect)
+                    }
+                    row(
+                        glyph = PlayerGlyph.AUDIO,
+                        label = "Audio track",
+                        value = audioChoices.firstOrNull { it.selected }?.label ?: "Auto"
+                    ) {
+                        panel = OsdPanel.AUDIO
                         interaction++
-                    },
-                    onSeekRelative = { delta -> seekBy(delta) },
-                    onPlayPause = {
-                        playerOrNull?.let { p ->
-                            if (p.isPlaying) p.pause() else p.play()
+                    }
+                    row(
+                        glyph = PlayerGlyph.SUBTITLES,
+                        label = "Subtitles",
+                        value = when {
+                            dropSubtitles -> "Off"
+                            externalSubtitleName != null -> externalSubtitleName
+                            onlineSubtitlesOn -> "Online"
+                            else -> textChoices.firstOrNull { it.selected }?.label ?: "On"
                         }
+                    ) {
+                        panel = OsdPanel.SUBTITLES
                         interaction++
-                    },
-                    onPrevious = {
-                        if (isLive) tuneChannel(-1) else previousSlot?.let(::playSlot)
-                    },
-                    onNext = {
-                        if (isLive) tuneChannel(1) else nextSlot?.let(::playSlot)
-                    },
-                    onRewind = { seekBy(-10_000L) },
-                    onForward = { seekBy(10_000L) },
-                    onSkipSegment = { applySkip() },
-                    onCycleAspect = { cycleAspect() },
-                    onSources = {
+                    }
+                    row(PlayerGlyph.ASPECT, "Aspect ratio", aspectMode.label) { cycleAspect() }
+                    if (!isLive) {
+                        row(PlayerGlyph.SPEED, "Playback speed", speedLabel(playbackSpeed)) {
+                            cyclePlaybackSpeed()
+                        }
+                    }
+                    row(
+                        glyph = PlayerGlyph.TUNE,
+                        label = "Audio preset",
+                        value = if (eqCustom) {
+                            "Custom"
+                        } else {
+                            WinampEqPreset.AllPresets.getOrElse(eqPreset) { WinampEqPreset.Cinema }.name
+                        }
+                    ) { cycleEqPreset() }
+                    row(
+                        glyph = PlayerGlyph.SOURCES,
+                        label = "Playback source",
+                        value = current?.name ?: "Auto",
+                        closesMenu = true
+                    ) {
                         showPicker = true
                         interaction++
-                    },
-                    onQuality = {
-                        panel = OsdPanel.QUALITY
+                    }
+                    if (qualityVisible) {
+                        row(PlayerGlyph.DECODER, "Stream quality", qualityBadge) {
+                            panel = OsdPanel.QUALITY
+                            interaction++
+                        }
+                    }
+                    row(PlayerGlyph.BOOST, "Picture & sound", "${volumePercent}%") {
+                        panel = OsdPanel.TOOLS
                         interaction++
-                    },
-                    onSubtitles = { panel = OsdPanel.SUBTITLES },
-                    onCycleDecoder = { cycleDecoder() },
-                    onExternal = { openOpenWith() },
-                    onOverflow = { panel = OsdPanel.OVERFLOW },
-                    isLive = isLive,
-                    liveProgramAt = liveProgramAt,
-                    liveChannelName = liveChannel?.name.orEmpty(),
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            }
+                    }
+                    row(PlayerGlyph.DECODER, "Playback engine", engineLabel(settings.playbackEngine)) {
+                        cycleEngine()
+                    }
+                    row(
+                        glyph = PlayerGlyph.EXTERNAL,
+                        label = "Open in external player",
+                        closesMenu = true
+                    ) { openOpenWith() }
+                    row(
+                        glyph = PlayerGlyph.STEREO,
+                        label = "Stereo downmix",
+                        value = if (settings.forceStereoDownmix) "On" else "Off"
+                    ) { toggleStereoDownmix() }
+                    if (proxyCapable) {
+                        row(
+                            glyph = PlayerGlyph.SOURCES,
+                            label = "Stream route",
+                            value = when {
+                                transportMode == TransportMode.DIRECT -> "Direct"
+                                transportMode == TransportMode.PROXY -> "Proxy"
+                                proxyStreamId != null -> "Auto · Proxy"
+                                else -> "Auto · Direct"
+                            }
+                        ) {
+                            panel = OsdPanel.TRANSPORT
+                            interaction++
+                        }
+                    }
+                    if (isLive) {
+                        row(
+                            glyph = PlayerGlyph.FORWARD,
+                            label = "Jump to live",
+                            value = "Live edge",
+                            closesMenu = true
+                        ) {
+                            if (jumpToLiveEdge(playerOrNull, isLive, userRequested = true)) {
+                                healthResetToken++
+                                externalMessage = "Jumped to live"
+                            }
+                            interaction++
+                        }
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        row(PlayerGlyph.PIP, "Picture in picture", closesMenu = true) { enterPip() }
+                    }
+                    row(PlayerGlyph.INFO, "Stream info", "Codec & bitrate") {
+                        panel = OsdPanel.INFO
+                        interaction++
+                    }
+                    row(PlayerGlyph.STATS, "Stats for nerds", "Live counters") {
+                        panel = OsdPanel.STATS
+                        interaction++
+                    }
+                    row(PlayerGlyph.LOCK, "Lock controls", closesMenu = true) { lockControls() }
+                    row(PlayerGlyph.RELOAD, "Reload stream", closesMenu = true) {
+                        pendingSeekMs = if (isLive) null else resumePosition().takeIf { it > 1_000 }
+                        reconnectAttempt = 0
+                        reconnectNotice = null
+                        retryPlanMs = null
+                        reloadToken++
+                        interaction++
+                    }
+                    rows
+                },
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
-        trickplayText?.takeIf { !osdVisible }?.let { hint ->
+        trickplayText?.takeIf { !osd.visible }?.let { hint ->
             Text(
                 text = hint,
                 color = Cinema.Gold,
@@ -4214,20 +4336,21 @@ fun PlayerScreen(
             )
         }
 
-        if (locked) {
+        if (osd.locked) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.25f))
                     .pointerInput(Unit) {
-                        detectTapGestures { osdVisible = true }
+                        detectTapGestures { osd.visible = true }
                     }
             )
             UnlockButton(
                 focusRequester = unlockFocus,
                 onUnlock = {
-                    locked = false
-                    osdVisible = true
+                    osd.locked = false
+                    osd.visible = true
+                    osdFocusTick++
                     interaction++
                 },
                 modifier = Modifier
@@ -4238,21 +4361,17 @@ fun PlayerScreen(
     }
 
     val activePanel = panel
-    val overflowFirstFocus = remember { FocusRequester() }
     val infoFirstFocus = remember { FocusRequester() }
-    // The OSD used to stay up behind the dialog. The right-hand sheet covers
-    // the player clock, which then showed through underneath its CLOSE button,
-    // so only the sheet steps the controls out; closing anything hidden brings
-    // them straight back.
+    // A panel dialog sits in its own window; when it closes over an open
+    // overflow menu, hand focus back to that menu instead of dropping it.
     LaunchedEffect(activePanel) {
-        if (activePanel == OsdPanel.OVERFLOW) hideOsd()
+        if (activePanel == null && osd.isOverflowOpen) osd.overflowFocusTick++
     }
     if (activePanel != null) {
         OsdPanelDialog(
             title = when (activePanel) {
                 OsdPanel.AUDIO -> "Audio tracks"
                 OsdPanel.SUBTITLES -> "Subtitles & captions"
-                OsdPanel.OVERFLOW -> "Playback options"
                 OsdPanel.TOOLS -> "Visuals & audio"
                 OsdPanel.QUALITY -> "Stream quality"
                 OsdPanel.TRANSPORT -> "Stream route"
@@ -4261,11 +4380,9 @@ fun PlayerScreen(
             },
             onDismiss = {
                 panel = null
-                if (!osdVisible) wake(OsdFocus.PLAY)
+                if (!osd.visible) wake(OsdFocus.PLAY) else osdFocusTick++
             },
-            sideSheet = activePanel == OsdPanel.OVERFLOW,
             initialFocus = when (activePanel) {
-                OsdPanel.OVERFLOW -> overflowFirstFocus
                 OsdPanel.INFO -> infoFirstFocus
                 else -> null
             }
@@ -4452,143 +4569,6 @@ fun PlayerScreen(
                         )
                     }
                 }
-                OsdPanel.OVERFLOW -> {
-                    // One rail, ordered by what people change mid-film: tracks
-                    // and loudness first, then the stream route, then the
-                    // diagnostics and session controls. Stereo downmix moved
-                    // here when the dock took over the external hand-off.
-                    Column(
-                        Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
-                    ) {
-                        OsdMenuRow(
-                            glyph = PlayerGlyph.SOURCES,
-                            label = "Playback source",
-                            value = current?.name ?: "Auto",
-                            focusRequester = overflowFirstFocus,
-                            compact = true,
-                            onClick = {
-                                panel = null
-                                showPicker = true
-                            }
-                        )
-                        OsdMenuRow(
-                            glyph = PlayerGlyph.AUDIO,
-                            label = "Audio track",
-                            value = audioChoices.firstOrNull { it.selected }?.label ?: "Auto",
-                            compact = true,
-                            onClick = { panel = OsdPanel.AUDIO }
-                        )
-                        OsdMenuRow(
-                            glyph = PlayerGlyph.BOOST,
-                            label = "Volume / equalizer",
-                            value = "${volumePercent}% · " + if (eqCustom) {
-                                "Custom"
-                            } else {
-                                WinampEqPreset.AllPresets
-                                    .getOrElse(eqPreset) { WinampEqPreset.Cinema }
-                                    .name
-                            },
-                            compact = true,
-                            onClick = { panel = OsdPanel.TOOLS }
-                        )
-                        OsdMenuRow(
-                            glyph = PlayerGlyph.STEREO,
-                            label = "Stereo downmix",
-                            value = if (settings.forceStereoDownmix) "On" else "Off",
-                            compact = true,
-                            onClick = { toggleStereoDownmix() }
-                        )
-                        if (qualityVisible) {
-                            OsdMenuRow(
-                                glyph = PlayerGlyph.DECODER,
-                                label = "Stream quality",
-                                value = qualityLabel ?: "Auto",
-                                compact = true,
-                                onClick = { panel = OsdPanel.QUALITY }
-                            )
-                        }
-                        if (proxyCapable) {
-                            OsdMenuRow(
-                                glyph = PlayerGlyph.SOURCES,
-                                label = "Stream route",
-                                value = when {
-                                    transportMode == TransportMode.DIRECT -> "Direct"
-                                    transportMode == TransportMode.PROXY -> "Proxy"
-                                    proxyStreamId != null -> "Auto · Proxy"
-                                    else -> "Auto · Direct"
-                                },
-                                compact = true,
-                                onClick = { panel = OsdPanel.TRANSPORT }
-                            )
-                        }
-                        if (isLive) {
-                            OsdMenuRow(
-                                glyph = PlayerGlyph.FORWARD,
-                                label = "Jump to live",
-                                value = "Live edge",
-                                compact = true,
-                                onClick = {
-                                    panel = null
-                                    if (jumpToLiveEdge(playerOrNull, isLive, userRequested = true)) {
-                                        healthResetToken++
-                                        externalMessage = "Jumped to live"
-                                    }
-                                    interaction++
-                                }
-                            )
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            OsdMenuRow(
-                                glyph = PlayerGlyph.PIP,
-                                label = "Picture in picture",
-                                compact = true,
-                                onClick = {
-                                    panel = null
-                                    enterPip()
-                                }
-                            )
-                        }
-                        OsdMenuRow(
-                            glyph = PlayerGlyph.INFO,
-                            label = "Info",
-                            value = "Codec & bitrate",
-                            compact = true,
-                            onClick = { panel = OsdPanel.INFO }
-                        )
-                        OsdMenuRow(
-                            glyph = PlayerGlyph.DECODER,
-                            label = "Stats for nerds",
-                            value = "Live counters",
-                            compact = true,
-                            onClick = { panel = OsdPanel.STATS }
-                        )
-                        OsdMenuRow(
-                            glyph = PlayerGlyph.LOCK,
-                            label = "Lock controls",
-                            compact = true,
-                            onClick = {
-                                locked = true
-                                panel = null
-                                hideOsd()
-                            }
-                        )
-                        OsdMenuRow(
-                            glyph = PlayerGlyph.RELOAD,
-                            label = "Reload stream",
-                            compact = true,
-                            onClick = {
-                                pendingSeekMs = if (isLive) null else resumePosition().takeIf { it > 1_000 }
-                                reconnectAttempt = 0
-                                reconnectNotice = null
-                                retryPlanMs = null
-                                reloadToken++
-                                panel = null
-                                interaction++
-                            }
-                        )
-                    }
-                }
                 OsdPanel.TOOLS -> {
                     SectionRow("Disable / override")
                     Chip(
@@ -4600,12 +4580,8 @@ fun PlayerScreen(
                     )
                     Chip(
                         label = "Lock touch / controls",
-                        selected = locked,
-                        onClick = {
-                            locked = true
-                            panel = null
-                            hideOsd()
-                        }
+                        selected = osd.locked,
+                        onClick = { lockControls() }
                     )
                     Chip(
                         label = if (gesturesEnabled) "Gestures enabled" else "Gestures overridden",
@@ -5000,7 +4976,7 @@ fun PlayerScreen(
             onDismiss = {
                 showPicker = false
                 awaitingPick = false
-                if (!osdVisible) wake(OsdFocus.PLAY)
+                if (!osd.visible) wake(OsdFocus.PLAY) else osdFocusTick++
             },
             // Nothing playing means this picker is the play trigger, so it can
             // offer CANCEL; mid-playback it is only a source switch.
@@ -5012,7 +4988,7 @@ fun PlayerScreen(
                 val wasAwaiting = awaitingPick
                 showPicker = false
                 awaitingPick = false
-                if (!osdVisible) wake(OsdFocus.PLAY)
+                if (!osd.visible) wake(OsdFocus.PLAY) else osdFocusTick++
                 if (wasAwaiting || index != optionIndex) chooseOption(index, resume = false)
             }
         )
@@ -5036,6 +5012,42 @@ fun PlayerScreen(
 private val QUALITY_ORDER = listOf(
     "8K", "4K", "2160p", "1440p", "1080p", "720p", "576p", "480p", "360p", "240p"
 )
+
+private fun speedLabel(speed: Float): String {
+    val text = if (speed == speed.toInt().toFloat()) speed.toInt().toString() else speed.toString()
+    return "${text}×"
+}
+
+private fun engineLabel(engine: PlaybackEngine): String = when (engine) {
+    PlaybackEngine.AUTO -> "Auto"
+    PlaybackEngine.BUILT_IN -> "Media3"
+    PlaybackEngine.EXTERNAL -> "External"
+    PlaybackEngine.VLC -> "VLC"
+    PlaybackEngine.MPV -> "MPV"
+}
+
+/** Short top-bar chip: FHD, HD, 4K… from the source tag or the decoded frame size. */
+private fun compactQualityBadge(label: String?, size: IntSize): String {
+    val text = label?.trim().orEmpty()
+    if (text.isNotEmpty() && !text.equals("AUTO", ignoreCase = true)) {
+        return when (text.lowercase(Locale.ROOT)) {
+            "8k", "4320p" -> "8K"
+            "4k", "2160p" -> "4K"
+            "1440p", "qhd" -> "QHD"
+            "1080p", "fhd" -> "FHD"
+            "720p", "hd" -> "HD"
+            "576p", "540p", "480p", "360p", "240p", "sd" -> "SD"
+            else -> text.uppercase(Locale.ROOT).take(5)
+        }
+    }
+    return when {
+        size.height >= 2000 -> "4K"
+        size.height >= 1000 -> "FHD"
+        size.height >= 700 -> "HD"
+        size.height > 0 -> "SD"
+        else -> "AUTO"
+    }
+}
 
 /** Distinct supported video heights in a live adaptive stream, best first. */
 private fun videoQualityChoices(tracks: Tracks?): List<Pair<String, Int>> {
@@ -5180,7 +5192,6 @@ private fun OsdPanelDialog(
     title: String,
     onDismiss: () -> Unit,
     initialFocus: FocusRequester? = null,
-    sideSheet: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val closeFocus = remember { FocusRequester() }
@@ -5221,76 +5232,38 @@ private fun OsdPanelDialog(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (sideSheet) 0.55f else 0.82f))
+                .background(Color.Black.copy(alpha = 0.82f))
                 .pointerInput(Unit) {
                     detectTapGestures { onDismiss() }
                 },
-            contentAlignment = if (sideSheet) Alignment.CenterEnd else Alignment.Center
+            contentAlignment = Alignment.Center
         ) {
             Column(
                 Modifier
-                    .then(
-                        if (sideSheet) {
-                            // Full-height right rail holding one column of compact
-                            // rows, so every overflow item stays on screen without
-                            // scrolling. The fraction has to be applied outside
-                            // widthIn — the other order takes the fraction of the
-                            // cap and the labels collapse to an ellipsis.
-                            Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(0.44f)
-                                .widthIn(max = 420.dp)
-                        } else {
-                            Modifier
-                                .widthIn(max = 780.dp)
-                                .fillMaxWidth(0.8f)
-                                .heightIn(max = minOf(640.dp, (LocalConfiguration.current.screenHeightDp * 0.8f).dp))
-                        }
-                    )
+                    .widthIn(max = 780.dp)
+                    .fillMaxWidth(0.8f)
+                    .heightIn(max = minOf(640.dp, (LocalConfiguration.current.screenHeightDp * 0.8f).dp))
                     .glassSurface(
-                        shape = if (sideSheet) OsdSideSheetShape else OsdCardShape,
+                        shape = OsdCardShape,
                         base = Glass.Sheet
                     )
-                    .padding(if (sideSheet) 12.dp else 22.dp)
+                    .padding(22.dp)
                     .verticalScroll(rememberScrollState())
                     .pointerInput(Unit) {
                         detectTapGestures { }
                     }
                     .onFocusChanged { if (it.hasFocus) focusSettled = true },
-                verticalArrangement = Arrangement.spacedBy(if (sideSheet) 6.dp else 10.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (sideSheet) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = title,
-                            color = Cinema.TextPrimary,
-                            style = CinemaType.SectionTitle,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TvButton(
-                            label = "CLOSE",
-                            style = TvButtonStyle.GHOST,
-                            compact = true,
-                            onClick = onDismiss,
-                            focusRequester = closeFocus
-                        )
-                    }
-                } else {
-                    Text(title, color = Cinema.TextPrimary, style = CinemaType.SectionTitle)
-                }
+                Text(title, color = Cinema.TextPrimary, style = CinemaType.SectionTitle)
                 content()
-                if (!sideSheet) {
-                    Spacer(Modifier.height(4.dp))
-                    TvButton(
-                        label = "CLOSE",
-                        style = TvButtonStyle.GHOST,
-                        onClick = onDismiss,
-                        focusRequester = closeFocus
-                    )
-                }
+                Spacer(Modifier.height(4.dp))
+                TvButton(
+                    label = "CLOSE",
+                    style = TvButtonStyle.GHOST,
+                    onClick = onDismiss,
+                    focusRequester = closeFocus
+                )
             }
         }
     }

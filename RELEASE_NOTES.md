@@ -1,3 +1,18 @@
+# StreamLine Cinema v12.157
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.157 — Minimal three-zone player OSD
+
+- **The OSD has three zones.** The top bar holds Back, a one-line title, the quality chip, lock and ⋮. The centre holds the transport row: VOD has previous, 10 s back, play/pause, 10 s forward and next; Live has CH−, play/pause and CH+. The bottom bar has elapsed time, the scrub track and total duration on VOD, and a LIVE badge with channel number, name and current EPG title on Live.
+- **All secondary controls live in one overflow menu.** Audio track, subtitles, aspect ratio (Fit, Fill, Zoom, 16:9), playback speed (VOD only), audio preset, playback source, stream quality, picture & sound, playback engine, external player, stereo downmix, stream route, jump to live, PiP, stream info, stats, lock and reload. The menu is made only while open, pauses auto-dismiss, keeps D-pad focus inside its list and scrolls the focused row into view. Back closes it and returns focus to ⋮.
+- **Less work while hidden and while playing.** The OSD and overflow menu leave composition when hidden. The playhead poll writes only the bottom bar state, so the running clock never recomposes the top bar, transport, menu or video surface. Playback and the PlayerView are never rebuilt by an OSD change.
+- **D-pad order and removals.** Up and Down move top, centre and bottom (Live skips the bottom bar). Back closes the menu, then the OSD, then leaves playback. Removed: the right-hand overflow sheet, the old header (meta line, clock, network bitrate) and dock, the full-screen scrim, and the focus flags they used.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.157.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.157.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.157-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
 # StreamLine Cinema v12.156
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

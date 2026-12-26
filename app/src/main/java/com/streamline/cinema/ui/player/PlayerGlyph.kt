@@ -28,7 +28,8 @@ private val DecoderPins = floatArrayOf(0.36f, 0.5f, 0.64f)
 internal enum class PlayerGlyph {
     BACK, PLAY, PAUSE, PREVIOUS, NEXT, REWIND, FORWARD,
     SUBTITLES, DECODER, MORE,
-    INFO, EXTERNAL, AUDIO, BOOST, STEREO, SOURCES, PIP, LOCK, RELOAD
+    INFO, EXTERNAL, AUDIO, BOOST, STEREO, SOURCES, PIP, LOCK, RELOAD,
+    ASPECT, SPEED, TUNE, STATS
 }
 
 /** Vector glyphs drawn in code so the player adds no icon dependency to the APK. */
@@ -209,6 +210,41 @@ private fun DrawScope.drawGlyph(glyph: PlayerGlyph, tint: Color) {
                 sweepDir = -1f,
                 stroke = sw
             )
+        }
+        PlayerGlyph.ASPECT -> {
+            // Frame with letterbox bars above and below.
+            drawRoundRect(tint, at(0.12f, 0.24f), Size(w * 0.76f, h * 0.52f), CornerRadius(sw), style = stroke)
+            drawLine(tint, at(0.34f, 0.12f), at(0.34f, 0.22f), sw * 0.75f, StrokeCap.Round)
+            drawLine(tint, at(0.66f, 0.12f), at(0.66f, 0.22f), sw * 0.75f, StrokeCap.Round)
+            drawLine(tint, at(0.34f, 0.78f), at(0.34f, 0.88f), sw * 0.75f, StrokeCap.Round)
+            drawLine(tint, at(0.66f, 0.78f), at(0.66f, 0.88f), sw * 0.75f, StrokeCap.Round)
+        }
+        PlayerGlyph.SPEED -> {
+            // Speedometer arc with needle.
+            drawArc(
+                tint, 180f, 180f, false,
+                topLeft = at(0.14f, 0.26f),
+                size = Size(w * 0.72f, h * 0.72f),
+                style = stroke
+            )
+            drawLine(tint, at(0.5f, 0.6f), at(0.7f, 0.36f), sw, StrokeCap.Round)
+            drawCircle(tint, sw * 0.8f, at(0.5f, 0.6f))
+        }
+        PlayerGlyph.TUNE -> {
+            // Three equalizer sliders.
+            val xs = floatArrayOf(0.24f, 0.5f, 0.76f)
+            val knobs = floatArrayOf(0.62f, 0.36f, 0.56f)
+            for (i in xs.indices) {
+                drawLine(tint, at(xs[i], 0.14f), at(xs[i], 0.86f), sw * 0.75f, StrokeCap.Round)
+                drawCircle(tint, sw * 1.15f, at(xs[i], knobs[i]))
+            }
+        }
+        PlayerGlyph.STATS -> {
+            // Bar chart.
+            drawLine(tint, at(0.14f, 0.84f), at(0.86f, 0.84f), sw, StrokeCap.Round)
+            drawRoundRect(tint, at(0.2f, 0.52f), Size(w * 0.12f, h * 0.28f), CornerRadius(sw * 0.4f))
+            drawRoundRect(tint, at(0.44f, 0.34f), Size(w * 0.12f, h * 0.46f), CornerRadius(sw * 0.4f))
+            drawRoundRect(tint, at(0.68f, 0.18f), Size(w * 0.12f, h * 0.62f), CornerRadius(sw * 0.4f))
         }
     }
 }

@@ -1,3 +1,16 @@
+# StreamLine Cinema v12.155
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.155 — Settings accordion and audit fixes
+
+- **Settings groups fold away.** Each group header is a focus button with focus ring, focus/select sounds, a chevron and an Expanded/Collapsed screen-reader state. Open/closed is saved per group and survives tab switches; on first visit one group per section starts open.
+- **Less scrolling, stable layout.** Long option menus scroll inside a 220 dp window so the trigger stays on screen, descriptions and info values wrap, badge previews wrap with FlowRow, pill radii use the design tokens, dynamic lists keep stable keys, quick D-pad input on the rail is no longer pulled back, and returning from Kids Curation opens the Kids mode group before focusing its button.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.155.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.155.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.155-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
 # StreamLine Cinema v12.154
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

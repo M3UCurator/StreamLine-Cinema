@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +31,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -138,6 +140,18 @@ private enum class SettingsSection(val label: String, val subtitle: String) {
     NETWORK("Network", "DNS, addons and connectivity"),
     ABOUT("About", "Build and application details")
 }
+
+/** Groups open the first time a section is shown so the accordion starts with one example. */
+private val DEFAULT_OPEN_GROUPS = setOf(
+    "Playback engine",
+    "TMDB access",
+    "Parental PIN",
+    "Resolver",
+    "Updates"
+)
+
+/** Key for one group's open/closed state in the screen state store. */
+private fun settingsGroupKey(title: String) = "settings.group.$title"
 
 @Composable
 fun SettingsScreen(
@@ -267,6 +281,7 @@ fun SettingsScreen(
     }
     val railResumeOffset = remember { screenState.value("settings.rail.offset")?.toIntOrNull() }
     val railFocus = remember { SettingsSection.entries.associateWith { FocusRequester() } }
+    var railFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         // Entering the tab should land on the section the viewer last used, with
         // the rail where it was. Focusing the row makes Compose bring it into view,
@@ -275,6 +290,8 @@ fun SettingsScreen(
         runCatching { railScroll.scrollTo(keep) }
         delay(170)
         repeat(8) { attempt ->
+            // Stop once the rail has focus so a quick D-pad press is not pulled back.
+            if (railFocused) return@LaunchedEffect
             if (!view.hasFocus()) runCatching { view.requestFocusFromTouch() }
             runCatching { railFocus.getValue(section).requestFocus() }
             runCatching { railScroll.scrollTo(keep) }
@@ -284,6 +301,8 @@ fun SettingsScreen(
     val manageKidsFocus = remember { FocusRequester() }
     LaunchedEffect(focusSignal) {
         if (focusSignal > 0 && section == SettingsSection.PARENTAL) {
+            // The Kids mode group may be collapsed, so open it to compose the button.
+            screenState.setValue(settingsGroupKey("Kids mode"), "true")
             delay(180)
             if (!view.hasFocus()) runCatching { view.requestFocusFromTouch() }
             runCatching { manageKidsFocus.requestFocus() }
@@ -439,6 +458,8 @@ fun SettingsScreen(
                 Modifier
                     .weight(1f)
                     .verticalScroll(railScroll)
+                    .focusGroup()
+                    .onFocusChanged { railFocused = it.hasFocus }
             ) {
                 SettingsSection.entries.forEach { item ->
                     SettingsNavRow(
@@ -1183,7 +1204,7 @@ fun SettingsScreen(
                                         "Routes TMDB requests through this proxy",
                                         color = Cinema.TextMuted,
                                         fontSize = 10.sp,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -1255,7 +1276,7 @@ fun SettingsScreen(
                                     "Terms appear as one-tap chips under Playroom search",
                                     color = Cinema.TextSecondary,
                                     fontSize = 11.sp,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -1293,58 +1314,60 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             iptvSources.forEach { source ->
                                 val guide = source.epgUrl.ifBlank { source.extractedEpgUrl }
-                                IptvSourceCard(
-                                    source = source,
-                                    guide = guide,
-                                    expanded = expandedIptvId == source.id,
-                                    autoShift = epgState.autoShifts[source.id],
-                                    iptvBusy = iptvBusy,
-                                    iptvBusyId = iptvBusyId,
-                                    editFocus = iptvEditFocus.getOrPut(source.id) {
-                                        FocusRequester()
-                                    },
-                                    onToggle = {
-                                        expandedIptvId =
-                                            if (expandedIptvId == source.id) null else source.id
-                                    },
-                                    onShift = { step ->
-                                        val effective = if (source.epgShiftAuto) {
-                                            epgState.autoShifts[source.id] ?: 0
-                                        } else {
-                                            source.epgShiftMinutes
-                                        }
-                                        vm.setIptvEpgShift(source.id, effective + step)
-                                    },
-                                    onResetShift = { vm.resetIptvEpgShift(source.id) },
-                                    onEdit = {
-                                        iptvEditSource = source
-                                        iptvFocusReturnId = source.id
-                                        railReturnOffset = railScroll.value
-                                        paneReturnOffset = sectionScroll.value
-                                        iptvEditName = source.name
-                                        iptvEditUrl = source.location
-                                        iptvEditEpgUrl = source.epgUrl
-                                        iptvEditError = null
-                                    },
-                                    onReload = {
-                                        iptvBusyId = source.id
-                                        iptvError = null
-                                        iptvNotice = null
-                                        scope.launch {
-                                            val error = vm.refreshIptvSourceNow(source.id)
-                                            iptvBusyId = null
-                                            if (error == null) {
-                                                iptvNotice = "${source.name} reloaded"
+                                key(source.id) {
+                                    IptvSourceCard(
+                                        source = source,
+                                        guide = guide,
+                                        expanded = expandedIptvId == source.id,
+                                        autoShift = epgState.autoShifts[source.id],
+                                        iptvBusy = iptvBusy,
+                                        iptvBusyId = iptvBusyId,
+                                        editFocus = iptvEditFocus.getOrPut(source.id) {
+                                            FocusRequester()
+                                        },
+                                        onToggle = {
+                                            expandedIptvId =
+                                                if (expandedIptvId == source.id) null else source.id
+                                        },
+                                        onShift = { step ->
+                                            val effective = if (source.epgShiftAuto) {
+                                                epgState.autoShifts[source.id] ?: 0
                                             } else {
-                                                iptvError = error
+                                                source.epgShiftMinutes
                                             }
-                                        }
-                                    },
-                                    onToggleEnabled = {
-                                        vm.setIptvEnabled(source.id, !source.enabled)
-                                    },
-                                    onRemove = { vm.removeIptvSource(source.id) }
-                                )
+                                            vm.setIptvEpgShift(source.id, effective + step)
+                                        },
+                                        onResetShift = { vm.resetIptvEpgShift(source.id) },
+                                        onEdit = {
+                                            iptvEditSource = source
+                                            iptvFocusReturnId = source.id
+                                            railReturnOffset = railScroll.value
+                                            paneReturnOffset = sectionScroll.value
+                                            iptvEditName = source.name
+                                            iptvEditUrl = source.location
+                                            iptvEditEpgUrl = source.epgUrl
+                                            iptvEditError = null
+                                        },
+                                        onReload = {
+                                            iptvBusyId = source.id
+                                            iptvError = null
+                                            iptvNotice = null
+                                            scope.launch {
+                                                val error = vm.refreshIptvSourceNow(source.id)
+                                                iptvBusyId = null
+                                                if (error == null) {
+                                                    iptvNotice = "${source.name} reloaded"
+                                                } else {
+                                                    iptvError = error
+                                                }
+                                            }
+                                        },
+                                        onToggleEnabled = {
+                                            vm.setIptvEnabled(source.id, !source.enabled)
+                                        },
+                                        onRemove = { vm.removeIptvSource(source.id) }
+                                    )
+                                }
                             }
                         }
                         }
@@ -1769,7 +1792,7 @@ fun SettingsScreen(
                                 "Whitelist shared by every Kids profile",
                                 color = Cinema.TextMuted,
                                 fontSize = 11.sp,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1797,7 +1820,7 @@ fun SettingsScreen(
                                 else "Clearing moves every approved title back to the adult library",
                                 color = Cinema.TextMuted,
                                 fontSize = 11.sp,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1932,32 +1955,34 @@ fun SettingsScreen(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 settings.customDnsServers.forEach { server ->
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .glassSurface(
-                                                shape = RoundedCornerShape(10.dp),
-                                                base = Glass.Control,
-                                                sheen = 0.5f
+                                    key(server) {
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .glassSurface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    base = Glass.Control,
+                                                    sheen = 0.5f
+                                                )
+                                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                server,
+                                                color = Cinema.TextPrimary,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
                                             )
-                                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            server,
-                                            color = Cinema.TextPrimary,
-                                            fontSize = 12.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        TvButton(
-                                            label = "REMOVE SERVER",
-                                            icon = AppIcon.CLOSE,
-                                            style = TvButtonStyle.DANGER,
-                                            compact = true,
-                                            onClick = { vm.removeCustomDnsServer(server) }
-                                        )
+                                            TvButton(
+                                                label = "REMOVE SERVER",
+                                                icon = AppIcon.CLOSE,
+                                                style = TvButtonStyle.DANGER,
+                                                compact = true,
+                                                onClick = { vm.removeCustomDnsServer(server) }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2048,69 +2073,71 @@ fun SettingsScreen(
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             settings.addons.forEachIndexed { index, addon ->
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Cinema.Panel.copy(alpha = 0.55f))
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Text(
-                                        text = "${index + 1}",
-                                        color = Cinema.Gold,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Column(Modifier.weight(1f)) {
+                                key(addon.id) {
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Cinema.Panel.copy(alpha = 0.55f))
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
                                         Text(
-                                            addon.name.ifBlank { "Unnamed addon" },
-                                            color = Cinema.TextPrimary,
+                                            text = "${index + 1}",
+                                            color = Cinema.Gold,
                                             fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            fontWeight = FontWeight.Bold
                                         )
-                                        Text(
-                                            addon.manifestUrl,
-                                            color = Cinema.TextMuted,
-                                            fontSize = 10.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                addon.name.ifBlank { "Unnamed addon" },
+                                                color = Cinema.TextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                addon.manifestUrl,
+                                                color = Cinema.TextMuted,
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        TvButton(
+                                            label = "▲",
+                                            style = TvButtonStyle.GHOST,
+                                            compact = true,
+                                            enabled = index > 0,
+                                            onClick = { vm.moveAddon(addon.id, -1) }
+                                        )
+                                        TvButton(
+                                            label = "▼",
+                                            style = TvButtonStyle.GHOST,
+                                            compact = true,
+                                            enabled = index < settings.addons.lastIndex,
+                                            onClick = { vm.moveAddon(addon.id, 1) }
+                                        )
+                                        TvButton(
+                                            label = if (addon.enabled) "ACTIVE" else "PAUSED",
+                                            style = if (addon.enabled) {
+                                                TvButtonStyle.SECONDARY
+                                            } else {
+                                                TvButtonStyle.GHOST
+                                            },
+                                            compact = true,
+                                            onClick = { vm.toggleAddon(addon.id) }
+                                        )
+                                        TvButton(
+                                            label = "REMOVE",
+                                            icon = AppIcon.CLOSE,
+                                            style = TvButtonStyle.GHOST,
+                                            compact = true,
+                                            onClick = { vm.deleteAddon(addon.id) }
                                         )
                                     }
-                                    TvButton(
-                                        label = "▲",
-                                        style = TvButtonStyle.GHOST,
-                                        compact = true,
-                                        enabled = index > 0,
-                                        onClick = { vm.moveAddon(addon.id, -1) }
-                                    )
-                                    TvButton(
-                                        label = "▼",
-                                        style = TvButtonStyle.GHOST,
-                                        compact = true,
-                                        enabled = index < settings.addons.lastIndex,
-                                        onClick = { vm.moveAddon(addon.id, 1) }
-                                    )
-                                    TvButton(
-                                        label = if (addon.enabled) "ACTIVE" else "PAUSED",
-                                        style = if (addon.enabled) {
-                                            TvButtonStyle.SECONDARY
-                                        } else {
-                                            TvButtonStyle.GHOST
-                                        },
-                                        compact = true,
-                                        onClick = { vm.toggleAddon(addon.id) }
-                                    )
-                                    TvButton(
-                                        label = "REMOVE",
-                                        icon = AppIcon.CLOSE,
-                                        style = TvButtonStyle.GHOST,
-                                        compact = true,
-                                        onClick = { vm.deleteAddon(addon.id) }
-                                    )
                                 }
                             }
                         }
@@ -2320,9 +2347,10 @@ fun SettingsScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.width(110.dp)
                                     )
-                                    Row(
+                                    FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
                                         entries.take(8).forEach { badge ->
                                             AsyncImage(
@@ -2424,7 +2452,7 @@ fun SettingsScreen(
                                         .fillMaxWidth()
                                         .padding(top = 10.dp)
                                         .height(3.dp)
-                                        .clip(RoundedCornerShape(50))
+                                        .clip(RoundedCornerShape(CinemaDimens.PillRadius))
                                         .background(Color.White.copy(alpha = 0.10f))
                                 ) {
                                     Box(
@@ -2807,7 +2835,7 @@ private fun SettingsNavRow(
                 Modifier
                     .width(3.dp)
                     .height(14.dp)
-                    .background(Cinema.Gold, RoundedCornerShape(2.dp))
+                    .background(Cinema.Gold, RoundedCornerShape(CinemaDimens.PillRadius))
             )
         }
     }
@@ -2898,8 +2926,7 @@ private fun SettingsToggleRow(
                     description,
                     color = Cinema.TextMuted,
                     fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    lineHeight = 15.sp
                 )
             }
         }
@@ -3172,8 +3199,7 @@ private fun <T> SettingsSelectRow(
                         description,
                         color = Cinema.TextMuted,
                         fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        lineHeight = 15.sp
                     )
                 }
             }
@@ -3182,7 +3208,7 @@ private fun <T> SettingsSelectRow(
                 color = Cinema.Gold,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
@@ -3192,18 +3218,28 @@ private fun <T> SettingsSelectRow(
             )
         }
         if (expanded) {
-            options.forEachIndexed { index, option ->
-                SettingsOptionRow(
-                    label = optionLabel(option),
-                    selected = option == selected,
-                    focusRequester = optionFocus.getOrNull(index),
-                    onClick = {
-                        sounds.select()
-                        onSelect(option)
-                        expanded = false
-                        restoreTick++
-                    }
-                )
+            // Bounded list: long menus scroll inside the group so the trigger above
+            // stays on screen instead of being pushed out of view.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                options.forEachIndexed { index, option ->
+                    SettingsOptionRow(
+                        label = optionLabel(option),
+                        selected = option == selected,
+                        focusRequester = optionFocus.getOrNull(index),
+                        onClick = {
+                            sounds.select()
+                            onSelect(option)
+                            expanded = false
+                            restoreTick++
+                        }
+                    )
+                }
             }
         }
     }
@@ -3268,16 +3304,15 @@ private fun SettingsInfoRow(title: String, value: String) {
             title,
             color = Cinema.TextSecondary,
             fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(0.9f)
         )
         Text(
             value,
             color = Cinema.TextMuted,
             fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            lineHeight = 15.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1.5f)
         )
     }
 }
@@ -3288,6 +3323,14 @@ private fun SettingsGroup(
     hint: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val screenState = LocalScreenState.current
+    val stateKey = settingsGroupKey(title)
+    // Accordion: the header toggles the group body. Open/closed lives in the screen
+    // state store so it survives tab switches and other code can open a group.
+    val expanded = screenState.value(stateKey)?.toBooleanStrictOrNull()
+        ?: (title in DEFAULT_OPEN_GROUPS)
+    var focused by remember { mutableStateOf(false) }
+    val sounds = LocalUiSounds.current
     Column(
         Modifier
             .fillMaxWidth()
@@ -3296,10 +3339,39 @@ private fun SettingsGroup(
                 base = Glass.Sheet,
                 sheen = 0.6f
             )
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = if (expanded) 14.dp else 8.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .glassSurface(
+                    shape = RoundedCornerShape(CinemaDimens.RowRadius),
+                    focused = focused,
+                    base = if (focused) Glass.AccentWash else Color.Transparent,
+                    scale = FocusScale.ROW,
+                    sheen = 0.45f
+                )
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) sounds.focus()
+                }
+                .semantics {
+                    role = Role.Button
+                    contentDescription = buildString {
+                        append(title)
+                        hint?.takeIf { it.isNotBlank() }?.let { append(", $it") }
+                    }
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    sounds.select()
+                    screenState.setValue(stateKey, (!expanded).toString())
+                }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -3307,7 +3379,7 @@ private fun SettingsGroup(
                 Modifier
                     .width(3.dp)
                     .height(14.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape(CinemaDimens.PillRadius))
                     .background(Cinema.Gold)
             )
             Text(
@@ -3321,14 +3393,21 @@ private fun SettingsGroup(
                 modifier = Modifier.weight(1f)
             )
             hint?.let { InfoPill(it, Cinema.Gold, Cinema.PanelRaised) }
+            Text(
+                if (expanded) "▴" else "▾",
+                color = if (focused) Cinema.TextPrimary else Cinema.TextMuted,
+                fontSize = 10.sp
+            )
         }
-        Spacer(Modifier.height(10.dp))
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            content = content
-        )
-        Spacer(Modifier.height(4.dp))
+        if (expanded) {
+            Spacer(Modifier.height(10.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                content = content
+            )
+            Spacer(Modifier.height(4.dp))
+        }
     }
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(if (expanded) 14.dp else 8.dp))
 }

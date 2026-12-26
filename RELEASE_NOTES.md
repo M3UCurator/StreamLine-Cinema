@@ -1,3 +1,16 @@
+# StreamLine Cinema v12.159
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.159 — Audio track discovery and consolidated Audio & sound
+
+- **Audio tracks discovered from the player.** The player now reads audio track groups from `player.currentTracks` and exposes `AudioTrackOption` with label, language, channel count, selection state and track group. The audio track picker and saved audio pick restore use these discovered tracks.
+- **One Audio & sound panel.** The separate Audio track, Audio preset, Picture & sound and Stereo downmix overflow rows are replaced by one Audio & sound row that opens the Tools panel with audio track chips, stereo downmix toggle, picture settings, equalizer preset and volume.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.159.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.159.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.159-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
 # StreamLine Cinema v12.158
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

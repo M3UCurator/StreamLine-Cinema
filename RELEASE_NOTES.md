@@ -1,3 +1,15 @@
+# StreamLine Cinema v12.161
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.161 — Automated D-pad focus tests
+
+- **Instrumented focus tests.** Added Compose UI tests for PinDialog, Import, Favorites, Library, KidsCuration, ProfileGate and Detail entry focus, plus removal-recovery checks for Favorites and Library. Tests use a shared `ScreenTestSetup` helper and seeded data.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.161.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.161.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.161-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
 # StreamLine Cinema v12.160
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

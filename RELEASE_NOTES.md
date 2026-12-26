@@ -1,3 +1,16 @@
+# StreamLine Cinema v12.162
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.162 — Live IPTV back buffer removed
+
+- **Live keeps no rewind tail.** Live IPTV windows now use a 0 s back buffer, since live streams do not use rewind. This cuts memory use and keeps channel zaps fast.
+- **VOD profile updated.** VOD now uses a 15 s / 50 s window with a 2.5 s start and 5 s re-buffer.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.162.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.162.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.162-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
 # StreamLine Cinema v12.161
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

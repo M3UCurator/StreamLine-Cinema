@@ -1840,25 +1840,40 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
     fun unhideLiveGroup(catalogKey: String, group: String) =
         container.livePrefs.unhideGroup(catalogKey, IPTV_GROUP_EXTRA, group)
 
-    fun moveLiveChannel(channel: LiveChannel, delta: Int) {
+    /**
+     * Places [key] beside its visible neighbour [anchorKey]. Other entries,
+     * such as hidden, starred or searched-out rows, can sit between the two in
+     * the full list; the move still lands one visible step away.
+     */
+    private fun <T> movedNextTo(
+        items: List<T>,
+        keyOf: (T) -> String,
+        key: String,
+        anchorKey: String
+    ): List<T>? {
+        val from = items.indexOfFirst { keyOf(it) == key }
+        val anchor = items.indexOfFirst { keyOf(it) == anchorKey }
+        if (from < 0 || anchor < 0 || from == anchor) return null
+        val moved = items.toMutableList()
+        val item = moved.removeAt(from)
+        val at = moved.indexOfFirst { keyOf(it) == anchorKey }
+        moved.add(if (from < anchor) at + 1 else at, item)
+        return moved
+    }
+
+    fun moveLiveChannel(channel: LiveChannel, anchorKey: String) {
         val state = _live.value
         val catalog = state.selected ?: return
-        val index = state.channels.indexOfFirst { it.key == channel.key }
-        val target = index + delta
-        if (index < 0 || target !in state.channels.indices) return
-        val moved = state.channels.toMutableList().apply { add(target, removeAt(index)) }
+        val moved = movedNextTo(state.channels, { it.key }, channel.key, anchorKey) ?: return
         container.livePrefs.setChannelOrder(catalog.key, moved.map { it.key })
         _live.update { it.copy(channels = moved) }
     }
 
-    fun moveLiveGroup(extraName: String, group: String, delta: Int) {
+    fun moveLiveGroup(extraName: String, group: String, anchorKey: String) {
         val state = _live.value
         val catalog = state.selected ?: return
         val extra = catalog.extras.firstOrNull { it.name == extraName } ?: return
-        val index = extra.options.indexOf(group)
-        val target = index + delta
-        if (index < 0 || target !in extra.options.indices) return
-        val moved = extra.options.toMutableList().apply { add(target, removeAt(index)) }
+        val moved = movedNextTo(extra.options, { it }, group, anchorKey) ?: return
         container.livePrefs.setGroupOrder(catalog.key, extraName, moved)
         val updated = catalog.copy(
             extras = catalog.extras.map {
@@ -1875,12 +1890,9 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun moveLiveCatalog(catalog: LiveCatalog, delta: Int) {
+    fun moveLiveCatalog(catalog: LiveCatalog, anchorKey: String) {
         val state = _live.value
-        val index = state.catalogs.indexOfFirst { it.key == catalog.key }
-        val target = index + delta
-        if (index < 0 || target !in state.catalogs.indices) return
-        val moved = state.catalogs.toMutableList().apply { add(target, removeAt(index)) }
+        val moved = movedNextTo(state.catalogs, { it.key }, catalog.key, anchorKey) ?: return
         container.livePrefs.setCatalogOrder(moved.map { it.key })
         _live.update { it.copy(catalogs = moved) }
     }

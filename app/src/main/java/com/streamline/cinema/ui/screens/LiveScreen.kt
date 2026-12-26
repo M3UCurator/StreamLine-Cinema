@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,7 +117,8 @@ private data class LiveSidebarEntry(
     val selected: Boolean = false,
     val divider: Boolean = false,
     val onClick: () -> Unit = {},
-    val onLongClick: (() -> Unit)? = null
+    val onLongClick: (() -> Unit)? = null,
+    val onMove: ((Int) -> Unit)? = null
 )
 
 @Composable
@@ -250,6 +252,42 @@ fun LiveScreen(
         guideFocusTick += 1
     }
 
+    val focusMemory = LocalFocusMemory.current
+    val sidebarListState = rememberScreenListState("live.sidebar")
+    val rowsListState = rememberScreenListState("live.rows")
+    val sidebarFirstFocus = remember { FocusRequester() }
+    val refocusRowFocus = remember { FocusRequester() }
+    val currentChannels by rememberUpdatedState(channels)
+    var refocusTick by remember { mutableIntStateOf(0) }
+    var refocusRowKey by remember { mutableStateOf<String?>(null) }
+    // Removing the focused control leaves the D-pad with no target. This moves
+    // focus to the given row or the remembered row, scrolling it into view, and
+    // falls back to the first sidebar control when no row can take focus.
+    val refocus: (String?) -> Unit = { rowKey ->
+        refocusRowKey = rowKey
+        refocusTick += 1
+    }
+    LaunchedEffect(refocusTick) {
+        if (refocusTick == 0) return@LaunchedEffect
+        delay(160)
+        if (!view.hasFocus()) runCatching { view.requestFocusFromTouch() }
+        val rowKey = refocusRowKey ?: focusMemory.recall("live.rows")
+        val index = currentChannels.indexOfFirst { it.key == rowKey }
+        val focusedRow = if (index >= 0) {
+            // Attach the requester to the remembered row before asking for focus.
+            refocusRowKey = rowKey
+            runCatching { rowsListState.scrollToItem(index) }
+            delay(60)
+            runCatching { refocusRowFocus.requestFocus() }.isSuccess
+        } else {
+            false
+        }
+        if (!focusedRow) {
+            runCatching { sidebarListState.scrollToItem(0) }
+            runCatching { sidebarFirstFocus.requestFocus() }
+        }
+    }
+
     // One reload path per rail action: selecting a source loads its first
     // group, All clears the group filter, and Favorites keeps the whole
     // playlist so it spans every IPTV group.
@@ -335,14 +373,23 @@ fun LiveScreen(
             )
             if (groups.isNotEmpty()) {
                 add(LiveSidebarEntry(key = "divider", divider = true))
-                groups.forEach { group ->
+                groups.forEachIndexed { index, group ->
                     add(
                         LiveSidebarEntry(
                             key = "group:$group",
                             label = group,
                             selected = !favoritesOnly && !searching && iptvGroup == group,
                             onClick = { selectIptvGroup(group) },
-                            onLongClick = { groupMenu = group }
+                            onLongClick = { groupMenu = group },
+                            onMove = if (arranging) {
+                                { delta: Int ->
+                                    groups.getOrNull(index + delta)?.let { neighbor ->
+                                        vm.moveLiveGroup("group-title", group, neighbor)
+                                    }
+                                }
+                            } else {
+                                null
+                            }
                         )
                     )
                 }
@@ -367,7 +414,7 @@ fun LiveScreen(
             if (source.catalogs.size > 1) {
                 add(LiveSidebarEntry(key = "divider", divider = true))
             }
-            source.catalogs.forEach { catalog ->
+            source.catalogs.forEachIndexed { index, catalog ->
                 add(
                     LiveSidebarEntry(
                         key = "catalog:${catalog.key}",
@@ -381,7 +428,16 @@ fun LiveScreen(
                                 vm.selectLiveCatalog(catalog)
                             }
                         },
-                        onLongClick = { catalogMenu = catalog }
+                        onLongClick = { catalogMenu = catalog },
+                        onMove = if (arranging) {
+                            { delta: Int ->
+                                source.catalogs.getOrNull(index + delta)?.let { neighbor ->
+                                    vm.moveLiveCatalog(catalog, neighbor.key)
+                                }
+                            }
+                        } else {
+                            null
+                        }
                     )
                 )
             }
@@ -396,338 +452,8 @@ fun LiveScreen(
         }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            Column(Modifier.padding(start = 48.dp, end = 48.dp, top = 16.dp)) {
-                // At larger font scales the action strip is wider than the title
-                // column can spare, so it drops to its own line instead of clipping.
-                val stackActions = LocalDensity.current.fontScale > 1.15f
-                val titleBlock: @Composable () -> Unit = {
-                    Column {
-                        Text(
-                            text = "ON AIR",
-                            color = Cinema.Offline,
-                            style = CinemaType.Kicker
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Live",
-                            color = Cinema.TextPrimary,
-                            style = CinemaType.PageTitle
-                        )
-                        Text(
-                            text = buildString {
-                                append("${channels.size} channels")
-                                if (sources.size > 1) {
-                                    activeSource?.label?.let { append(" · $it") }
-                                }
-                                activeGroupLabel?.takeIf { it.isNotBlank() }?.let {
-                                    append(" · $it")
-                                }
-                                if (favoritesOnly) {
-                                    append(" · saved only")
-                                } else if (livePrefs.favorites.isNotEmpty()) {
-                                    append(" · ${livePrefs.favorites.size} saved")
-                                }
-                                if (searching) append(" · search")
-                                if (epg.loading && epg.guide.isEmpty) append(" · guide loading")
-                            },
-                            color = Cinema.TextMuted,
-                            style = CinemaType.BodySmall
-                        )
-                    }
-                }
-                val actions: @Composable () -> Unit = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (deadKeys.isNotEmpty()) {
-                            TvButton(
-                                "CLEAR DEAD (${deadKeys.size})",
-                                { vm.forgetDeadChannels(deadKeys) },
-                                style = TvButtonStyle.GHOST,
-                                compact = true,
-                                icon = AppIcon.CLOSE
-                            )
-                        }
-                        if (live.channels.isNotEmpty()) {
-                            TvButton(
-                                if (arranging) "DONE" else "ARRANGE",
-                                { arranging = !arranging },
-                                style = if (arranging) TvButtonStyle.PRIMARY else TvButtonStyle.GHOST,
-                                compact = true,
-                                icon = if (arranging) AppIcon.CHECK else AppIcon.SORT
-                            )
-                        }
-                        TvButton(
-                            "GUIDE",
-                            { showGuide = true },
-                            style = TvButtonStyle.SECONDARY,
-                            compact = true,
-                            glyph = "≡",
-                            enabled = !epg.guide.isEmpty && channels.isNotEmpty(),
-                            focusRequester = guideFocus
-                        )
-                        TvButton(
-                            "REFRESH",
-                            { vm.refreshLive(force = true) },
-                            style = TvButtonStyle.SECONDARY,
-                            compact = true,
-                            icon = AppIcon.REFRESH,
-                            enabled = !live.loading
-                        )
-                        TvButton(
-                            "DETAILS",
-                            { showGuideStatus = true },
-                            style = TvButtonStyle.GHOST,
-                            compact = true,
-                            glyph = "ⓘ",
-                            enabled = statusDetails.isNotEmpty()
-                        )
-                    }
-                }
-                if (stackActions) {
-                    titleBlock()
-                    Spacer(Modifier.height(10.dp))
-                    actions()
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        titleBlock()
-                        Spacer(Modifier.weight(1f))
-                        actions()
-                    }
-                }
-                if (sources.size > 1) {
-                    Spacer(Modifier.height(10.dp))
-                    val labelWidth = (64f * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)).dp
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "SOURCE",
-                            color = Cinema.TextFaint,
-                            style = CinemaType.Overline,
-                            maxLines = 1,
-                            modifier = Modifier.width(labelWidth)
-                        )
-                        LazyRow(
-                            state = rememberScreenListState("live.sources"),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            items(sources, key = { it.key }) { source ->
-                                val singleCatalog = source.catalogs.singleOrNull()
-                                Chip(
-                                    label = source.label,
-                                    selected = source.key == activeSource?.key,
-                                    onClick = { selectSource(source) },
-                                    compact = true,
-                                    onLongClick = singleCatalog?.let { catalog ->
-                                        { catalogMenu = catalog }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-                if (extraGroups.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    extraGroups.forEach { extra ->
-                        SelectionGroup(
-                            extra = extra,
-                            selected = live.filters[extra.name],
-                            onSelect = { value -> vm.setLiveFilter(extra.name, value) },
-                            stateKeyPrefix = "live.group"
-                        )
-                        Spacer(Modifier.height(6.dp))
-                    }
-                }
-                live.message?.let { message ->
-                    Spacer(Modifier.height(10.dp))
-                    ErrorBanner(message)
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(start = 48.dp, end = 48.dp)
-            ) {
-                Column(Modifier.width(SIDEBAR_WIDTH).fillMaxHeight()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = activeSource?.label?.uppercase(Locale.US) ?: "LISTS",
-                            color = Cinema.TextFaint,
-                            style = CinemaType.Overline,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (hiddenTotal > 0) {
-                            TvButton(
-                                "HIDDEN ($hiddenTotal)",
-                                { showHidden = true },
-                                style = TvButtonStyle.GHOST,
-                                compact = true,
-                                icon = AppIcon.CIRCLE
-                            )
-                        }
-                    }
-                    LazyColumn(
-                        state = rememberScreenListState("live.sidebar"),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp),
-                        modifier = Modifier.fillMaxWidth().weight(1f)
-                    ) {
-                        items(sidebarEntries, key = { it.key }) { entry ->
-                            if (entry.divider) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                                        .height(1.dp)
-                                        .background(Glass.Hairline)
-                                )
-                            } else {
-                                LiveSidebarRow(
-                                    label = entry.label,
-                                    selected = entry.selected,
-                                    onClick = entry.onClick,
-                                    onLongClick = entry.onLongClick
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.width(18.dp))
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    Column(Modifier.fillMaxSize()) {
-                        if (searching) {
-                            TvTextField(
-                                value = channelQuery,
-                                onValueChange = { channelQuery = it },
-                                placeholder = "Search this playlist's channels…",
-                                leadingGlyph = "⌕",
-                                focusRequester = searchFocus,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(Modifier.height(10.dp))
-                        }
-                        Box(Modifier.weight(1f)) {
-                            // The header plus a search field leave too little room
-                            // for these tall states on a 1080p panel, so they scroll
-                            // and focus bringIntoView keeps the action reachable.
-                            val emptyModifier = Modifier.verticalScroll(rememberScrollState())
-                            when {
-                                visibleCatalogs.isEmpty() && live.catalogs.isNotEmpty() -> EmptyState(
-                                    title = "Every live list is hidden",
-                                    message = "Long-press a list on the SOURCE strip and choose Hide list. " +
-                                        "Everything hidden can be brought back from the HIDDEN panel.",
-                                    modifier = emptyModifier,
-                                    actionLabel = "UNHIDE",
-                                    onAction = { showHidden = true }
-                                )
-                                live.loading && channels.isEmpty() -> LiveSkeletonRows()
-                                channels.isEmpty() && live.message != null -> EmptyState(
-                                    title = "Live feed unavailable",
-                                    message = live.message ?: "The live catalogs could not be reached.",
-                                    modifier = emptyModifier,
-                                    actionLabel = "RETRY",
-                                    onAction = { vm.refreshLive(force = true) }
-                                )
-                                channels.isEmpty() && profile.isKids -> EmptyState(
-                                    title = "No approved channels",
-                                    message = "A parent can approve live channels from Settings ▸ " +
-                                        "Parental ▸ Manage Kids Library. Only approved channels appear here.",
-                                    modifier = emptyModifier,
-                                    actionLabel = "OPEN SETTINGS",
-                                    onAction = onOpenSettings
-                                )
-                                channels.isEmpty() && searching && live.channels.isNotEmpty() -> EmptyState(
-                                    title = "No matching channels",
-                                    message = "Nothing in this playlist matches " +
-                                        "“${channelQuery.trim()}”.",
-                                    modifier = emptyModifier,
-                                    actionLabel = "CLEAR",
-                                    onAction = { channelQuery = "" }
-                                )
-                                channels.isEmpty() && favoritesOnly && live.channels.isNotEmpty() -> EmptyState(
-                                    title = "No saved channels",
-                                    message = "Hold OK on a channel to star it. Saved channels are kept " +
-                                        "across restarts and playlists.",
-                                    modifier = emptyModifier,
-                                    actionLabel = "SHOW ALL",
-                                    onAction = { favoritesOnly = false }
-                                )
-                                channels.isEmpty() &&
-                                    live.channels.any { it.key in livePrefs.hiddenChannels } -> EmptyState(
-                                    title = "Every channel here is hidden",
-                                    message = "Long-press a channel row and choose Hide channel. " +
-                                        "Hidden channels keep their stars and order.",
-                                    modifier = emptyModifier,
-                                    actionLabel = "UNHIDE",
-                                    onAction = { showHidden = true }
-                                )
-                                channels.isEmpty() -> EmptyState(
-                                    title = "No live channels yet",
-                                    message = "Add a live Stremio addon such as FayaTV, or an IPTV playlist " +
-                                        "(M3U/M3U8/XSPF) in Settings. Channels appear here and open straight " +
-                                        "into the native player.",
-                                    modifier = emptyModifier,
-                                    actionLabel = "OPEN SETTINGS",
-                                    onAction = onOpenSettings
-                                )
-                                else -> Column(Modifier.fillMaxSize()) {
-                                    LiveTableHeader()
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .height(1.dp)
-                                            .background(Glass.Hairline)
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    LazyColumn(
-                                        state = rememberScreenListState("live.rows"),
-                                        contentPadding = PaddingValues(bottom = 40.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        itemsIndexed(channels, key = { _, channel -> channel.key }) { index, channel ->
-                                            LiveChannelRow(
-                                                number = channel.channelNumber ?: (index + 1),
-                                                channel = channel,
-                                                busy = live.resolving == channel.key,
-                                                dead = channel.key in deadKeys,
-                                                now = epg.guide.nowNext(channel.epgId, channel.name, nowMs)?.now,
-                                                nowMs = nowMs,
-                                                favorite = channel.key in livePrefs.favorites,
-                                                arranging = arranging,
-                                                onShowActions = { channelMenu = channel },
-                                                onMove = { delta -> vm.moveLiveChannel(channel, delta) },
-                                                onClick = {
-                                                    vm.resolveLive(channel) { option ->
-                                                        if (option != null) {
-                                                            // Hand the whole list to the player so arrows can surf channels.
-                                                            onPlay(
-                                                                option,
-                                                                channel.name,
-                                                                channels,
-                                                                channels.indexOf(channel)
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
+        // Leaving the main column out of the tree while the guide is open keeps
+        // focus and OK presses inside the guide.
         if (showGuide) {
             GuideOverlay(
                 title = listOfNotNull(activeSource?.label, activeGroupLabel)
@@ -753,6 +479,387 @@ fun LiveScreen(
                 onRefresh = { vm.refreshEpg(force = true) },
                 onClose = closeGuide
             )
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.padding(start = 48.dp, end = 48.dp, top = 16.dp)) {
+                    // At larger font scales the action strip is wider than the title
+                    // column can spare, so it drops to its own line instead of clipping.
+                    val stackActions = LocalDensity.current.fontScale > 1.15f
+                    val titleBlock: @Composable () -> Unit = {
+                        Column {
+                            Text(
+                                text = "ON AIR",
+                                color = Cinema.Offline,
+                                style = CinemaType.Kicker
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Live",
+                                color = Cinema.TextPrimary,
+                                style = CinemaType.PageTitle
+                            )
+                            Text(
+                                text = buildString {
+                                    append("${channels.size} channels")
+                                    if (sources.size > 1) {
+                                        activeSource?.label?.let { append(" · $it") }
+                                    }
+                                    activeGroupLabel?.takeIf { it.isNotBlank() }?.let {
+                                        append(" · $it")
+                                    }
+                                    if (favoritesOnly) {
+                                        append(" · saved only")
+                                    } else if (livePrefs.favorites.isNotEmpty()) {
+                                        append(" · ${livePrefs.favorites.size} saved")
+                                    }
+                                    if (searching) append(" · search")
+                                    if (epg.loading && epg.guide.isEmpty) append(" · guide loading")
+                                },
+                                color = Cinema.TextMuted,
+                                style = CinemaType.BodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    val actions: @Composable () -> Unit = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (deadKeys.isNotEmpty()) {
+                                TvButton(
+                                    "CLEAR DEAD (${deadKeys.size})",
+                                    {
+                                        vm.forgetDeadChannels(deadKeys)
+                                        refocus(null)
+                                    },
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    icon = AppIcon.CLOSE
+                                )
+                            }
+                            if (live.channels.isNotEmpty()) {
+                                TvButton(
+                                    if (arranging) "DONE" else "ARRANGE",
+                                    { arranging = !arranging },
+                                    style = if (arranging) TvButtonStyle.PRIMARY else TvButtonStyle.GHOST,
+                                    compact = true,
+                                    icon = if (arranging) AppIcon.CHECK else AppIcon.SORT
+                                )
+                            }
+                            TvButton(
+                                "GUIDE",
+                                { showGuide = true },
+                                style = TvButtonStyle.SECONDARY,
+                                compact = true,
+                                glyph = "≡",
+                                enabled = !epg.guide.isEmpty && channels.isNotEmpty(),
+                                focusRequester = guideFocus
+                            )
+                            TvButton(
+                                "REFRESH",
+                                { vm.refreshLive(force = true) },
+                                style = TvButtonStyle.SECONDARY,
+                                compact = true,
+                                icon = AppIcon.REFRESH,
+                                enabled = !live.loading
+                            )
+                            TvButton(
+                                "DETAILS",
+                                { showGuideStatus = true },
+                                style = TvButtonStyle.GHOST,
+                                compact = true,
+                                glyph = "ⓘ",
+                                enabled = statusDetails.isNotEmpty()
+                            )
+                        }
+                    }
+                    if (stackActions) {
+                        titleBlock()
+                        Spacer(Modifier.height(10.dp))
+                        actions()
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { titleBlock() }
+                            Spacer(Modifier.width(16.dp))
+                            actions()
+                        }
+                    }
+                    if (arranging) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "ARRANGING · ▲ ▼ moves a channel · ◀ ▶ moves a group, list or chip · DONE when finished",
+                            color = Cinema.Gold,
+                            style = CinemaType.BodySmall
+                        )
+                    }
+                    if (sources.size > 1) {
+                        Spacer(Modifier.height(10.dp))
+                        val labelWidth = fontScaled(64.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "SOURCE",
+                                color = Cinema.TextFaint,
+                                style = CinemaType.Overline,
+                                maxLines = 1,
+                                modifier = Modifier.width(labelWidth)
+                            )
+                            LazyRow(
+                                state = rememberScreenListState("live.sources"),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                items(sources, key = { it.key }) { source ->
+                                    val singleCatalog = source.catalogs.singleOrNull()
+                                    Chip(
+                                        label = source.label,
+                                        selected = source.key == activeSource?.key,
+                                        onClick = { selectSource(source) },
+                                        compact = true,
+                                        onLongClick = singleCatalog?.let { catalog ->
+                                            { catalogMenu = catalog }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (extraGroups.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        extraGroups.forEach { extra ->
+                            SelectionGroup(
+                                extra = extra,
+                                selected = live.filters[extra.name],
+                                onSelect = { value -> vm.setLiveFilter(extra.name, value) },
+                                stateKeyPrefix = "live.group",
+                                arranging = arranging,
+                                onMove = { value, delta ->
+                                    val options = extra.options
+                                    options.getOrNull(options.indexOf(value) + delta)?.let { neighbor ->
+                                        vm.moveLiveGroup(extra.name, value, neighbor)
+                                    }
+                                }
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                    live.message?.let { message ->
+                        Spacer(Modifier.height(10.dp))
+                        ErrorBanner(message)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(start = 48.dp, end = 48.dp)
+                ) {
+                    Column(Modifier.width(SIDEBAR_WIDTH).fillMaxHeight()) {
+                        // When the last list is hidden the rail is empty, so the
+                        // HIDDEN button becomes the focus fallback target.
+                        val firstSidebarKey = sidebarEntries.firstOrNull { !it.divider }?.key
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = activeSource?.label?.uppercase(Locale.US) ?: "LISTS",
+                                color = Cinema.TextFaint,
+                                style = CinemaType.Overline,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (hiddenTotal > 0) {
+                                TvButton(
+                                    "HIDDEN ($hiddenTotal)",
+                                    { showHidden = true },
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    icon = AppIcon.CIRCLE,
+                                    focusRequester = if (firstSidebarKey == null) {
+                                        sidebarFirstFocus
+                                    } else {
+                                        null
+                                    }
+                                )
+                            }
+                        }
+                        LazyColumn(
+                            state = sidebarListState,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                            modifier = Modifier.fillMaxWidth().weight(1f)
+                        ) {
+                            items(sidebarEntries, key = { it.key }) { entry ->
+                                if (entry.divider) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                            .height(1.dp)
+                                            .background(Glass.Hairline)
+                                    )
+                                } else {
+                                    LiveSidebarRow(
+                                        label = entry.label,
+                                        selected = entry.selected,
+                                        onClick = entry.onClick,
+                                        onLongClick = entry.onLongClick,
+                                        focusRequester = if (entry.key == firstSidebarKey) {
+                                            sidebarFirstFocus
+                                        } else {
+                                            null
+                                        },
+                                        onMove = entry.onMove
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(18.dp))
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        Column(Modifier.fillMaxSize()) {
+                            if (searching) {
+                                TvTextField(
+                                    value = channelQuery,
+                                    onValueChange = { channelQuery = it },
+                                    placeholder = "Search this playlist's channels…",
+                                    leadingGlyph = "⌕",
+                                    focusRequester = searchFocus,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(Modifier.height(10.dp))
+                            }
+                            Box(Modifier.weight(1f)) {
+                                // The header plus a search field leave too little room
+                                // for these tall states on a 1080p panel, so they scroll
+                                // and focus bringIntoView keeps the action reachable.
+                                val emptyModifier = Modifier.verticalScroll(rememberScrollState())
+                                when {
+                                    visibleCatalogs.isEmpty() && live.catalogs.isNotEmpty() -> EmptyState(
+                                        title = "Every live list is hidden",
+                                        message = "Long-press a list on the SOURCE strip and choose Hide list. " +
+                                            "Everything hidden can be brought back from the HIDDEN panel.",
+                                        modifier = emptyModifier,
+                                        actionLabel = "UNHIDE",
+                                        onAction = { showHidden = true }
+                                    )
+                                    live.loading && channels.isEmpty() -> LiveSkeletonRows()
+                                    channels.isEmpty() && live.message != null -> EmptyState(
+                                        title = "Live feed unavailable",
+                                        message = live.message ?: "The live catalogs could not be reached.",
+                                        modifier = emptyModifier,
+                                        actionLabel = "RETRY",
+                                        onAction = { vm.refreshLive(force = true) }
+                                    )
+                                    channels.isEmpty() && profile.isKids -> EmptyState(
+                                        title = "No approved channels",
+                                        message = "A parent can approve live channels from Settings ▸ " +
+                                            "Parental ▸ Manage Kids Library. Only approved channels appear here.",
+                                        modifier = emptyModifier,
+                                        actionLabel = "OPEN SETTINGS",
+                                        onAction = onOpenSettings
+                                    )
+                                    channels.isEmpty() && searching && live.channels.isNotEmpty() -> EmptyState(
+                                        title = "No matching channels",
+                                        message = "Nothing in this playlist matches " +
+                                            "“${channelQuery.trim()}”.",
+                                        modifier = emptyModifier,
+                                        actionLabel = "CLEAR",
+                                        onAction = {
+                                            channelQuery = ""
+                                            searchTick += 1
+                                        }
+                                    )
+                                    channels.isEmpty() && favoritesOnly && live.channels.isNotEmpty() -> EmptyState(
+                                        title = "No saved channels",
+                                        message = "Hold OK on a channel to star it. Saved channels are kept " +
+                                            "across restarts and playlists.",
+                                        modifier = emptyModifier,
+                                        actionLabel = "SHOW ALL",
+                                        onAction = {
+                                            favoritesOnly = false
+                                            refocus(null)
+                                        }
+                                    )
+                                    channels.isEmpty() &&
+                                        live.channels.any { it.key in livePrefs.hiddenChannels } -> EmptyState(
+                                        title = "Every channel here is hidden",
+                                        message = "Long-press a channel row and choose Hide channel. " +
+                                            "Hidden channels keep their stars and order.",
+                                        modifier = emptyModifier,
+                                        actionLabel = "UNHIDE",
+                                        onAction = { showHidden = true }
+                                    )
+                                    channels.isEmpty() -> EmptyState(
+                                        title = "No live channels yet",
+                                        message = "Add a live Stremio addon such as FayaTV, or an IPTV playlist " +
+                                            "(M3U/M3U8/XSPF) in Settings. Channels appear here and open straight " +
+                                            "into the native player.",
+                                        modifier = emptyModifier,
+                                        actionLabel = "OPEN SETTINGS",
+                                        onAction = onOpenSettings
+                                    )
+                                    else -> Column(Modifier.fillMaxSize()) {
+                                        LiveTableHeader()
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(1.dp)
+                                                .background(Glass.Hairline)
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        LazyColumn(
+                                            state = rowsListState,
+                                            contentPadding = PaddingValues(bottom = 40.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            itemsIndexed(channels, key = { _, channel -> channel.key }) { index, channel ->
+                                                LiveChannelRow(
+                                                    number = channel.channelNumber ?: (index + 1),
+                                                    channel = channel,
+                                                    busy = live.resolving == channel.key,
+                                                    dead = channel.key in deadKeys,
+                                                    now = epg.guide.nowNext(channel.epgId, channel.name, nowMs)?.now,
+                                                    nowMs = nowMs,
+                                                    favorite = channel.key in livePrefs.favorites,
+                                                    arranging = arranging,
+                                                    focusRequester = if (channel.key == refocusRowKey) {
+                                                        refocusRowFocus
+                                                    } else {
+                                                        null
+                                                    },
+                                                    onShowActions = { channelMenu = channel },
+                                                    onMove = { delta ->
+                                                        channels.getOrNull(index + delta)?.let { neighbor ->
+                                                            vm.moveLiveChannel(channel, neighbor.key)
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        vm.resolveLive(channel) { option ->
+                                                            if (option != null) {
+                                                                // Hand the whole list to the player so arrows can surf channels.
+                                                                onPlay(
+                                                                    option,
+                                                                    channel.name,
+                                                                    channels,
+                                                                    channels.indexOf(channel)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (showGuideStatus) {
@@ -770,7 +877,10 @@ fun LiveScreen(
                             key = "list:$key",
                             kind = "LIVE LIST",
                             label = label
-                        ) { vm.unhideLiveCatalog(key) }
+                        ) {
+                            vm.unhideLiveCatalog(key)
+                            refocus(null)
+                        }
                     )
                 }
                 livePrefs.hiddenGroups.forEach { (id, groups) ->
@@ -782,7 +892,10 @@ fun LiveScreen(
                                 key = "group:$id|$group",
                                 kind = "GROUP · ${listName.ifBlank { "IPTV" }}",
                                 label = group
-                            ) { vm.unhideLiveGroup(catalogKey, group) }
+                            ) {
+                                vm.unhideLiveGroup(catalogKey, group)
+                                refocus(null)
+                            }
                         )
                     }
                 }
@@ -792,7 +905,10 @@ fun LiveScreen(
                             key = "channel:$key",
                             kind = "CHANNEL",
                             label = label
-                        ) { vm.unhideLiveChannel(key) }
+                        ) {
+                            vm.unhideLiveChannel(key)
+                            refocus(null)
+                        }
                     )
                 }
             }
@@ -810,7 +926,12 @@ fun LiveScreen(
                     } else {
                         LiveMenuAction("STAR CHANNEL", "★") { vm.toggleLiveFavorite(channel) }
                     },
-                    LiveMenuAction("HIDE CHANNEL", "◌") { vm.toggleLiveChannelHidden(channel) },
+                    LiveMenuAction("HIDE CHANNEL", "◌") {
+                        val index = channels.indexOfFirst { it.key == channel.key }
+                        val neighbor = channels.getOrNull(index + 1) ?: channels.getOrNull(index - 1)
+                        vm.toggleLiveChannelHidden(channel)
+                        refocus(neighbor?.key)
+                    },
                     LiveMenuAction("CLOSE", "✕") {}
                 ),
                 onClose = { channelMenu = null }
@@ -823,7 +944,10 @@ fun LiveScreen(
                 subtitle = "Hides this IPTV group from the rail. The playlist keeps its " +
                     "other groups and the guide.",
                 actions = listOf(
-                    LiveMenuAction("HIDE GROUP", "◌") { vm.toggleLiveGroupHidden(group) },
+                    LiveMenuAction("HIDE GROUP", "◌") {
+                        vm.toggleLiveGroupHidden(group)
+                        refocus(null)
+                    },
                     LiveMenuAction("CLOSE", "✕") {}
                 ),
                 onClose = { groupMenu = null }
@@ -835,7 +959,10 @@ fun LiveScreen(
                 title = catalog.name.ifBlank { catalog.addonName.ifBlank { "Live list" } },
                 subtitle = "Hides this list from the rail. Channels, stars and order are kept.",
                 actions = listOf(
-                    LiveMenuAction("HIDE LIST", "◌") { vm.toggleLiveCatalogHidden(catalog) },
+                    LiveMenuAction("HIDE LIST", "◌") {
+                        vm.toggleLiveCatalogHidden(catalog)
+                        refocus(null)
+                    },
                     LiveMenuAction("CLOSE", "✕") {}
                 ),
                 onClose = { catalogMenu = null }
@@ -978,9 +1105,11 @@ private fun HiddenLiveDialog(
 ) {
     BackHandler(onBack = onClose)
     val closeFocus = remember { FocusRequester() }
+    val firstEntryFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(160)
-        runCatching { closeFocus.requestFocus() }
+        val target = if (entries.isNotEmpty()) firstEntryFocus else closeFocus
+        runCatching { target.requestFocus() }
     }
     Dialog(
         onDismissRequest = onClose,
@@ -1020,7 +1149,7 @@ private fun HiddenLiveDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.heightIn(max = 430.dp)
                 ) {
-                    items(entries, key = { it.key }) { entry ->
+                    itemsIndexed(entries, key = { _, entry -> entry.key }) { index, entry ->
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -1038,7 +1167,7 @@ private fun HiddenLiveDialog(
                                     color = Cinema.TextPrimary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -1050,7 +1179,8 @@ private fun HiddenLiveDialog(
                                 },
                                 style = TvButtonStyle.SECONDARY,
                                 compact = true,
-                                icon = AppIcon.REPLAY
+                                icon = AppIcon.REPLAY,
+                                focusRequester = if (index == 0) firstEntryFocus else null
                             )
                         }
                     }
@@ -1077,7 +1207,9 @@ private fun LiveSidebarRow(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
+    onMove: ((Int) -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
@@ -1085,8 +1217,27 @@ private fun LiveSidebarRow(
         Modifier
             .fillMaxWidth()
             .height(42.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .then(
+                if (onMove != null) {
+                    Modifier.onKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        when (event.key) {
+                            Key.DirectionLeft -> {
+                                onMove(-1); true
+                            }
+                            Key.DirectionRight -> {
+                                onMove(1); true
+                            }
+                            else -> false
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .glassSurface(
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(CinemaDimens.RowRadius),
                 focused = focused,
                 base = if (selected) Glass.AccentWash else Color.Transparent,
                 // A flat rail: the sheen is a focus cue here, not a fill.
@@ -1100,7 +1251,11 @@ private fun LiveSidebarRow(
             .semantics {
                 role = Role.RadioButton
                 this.selected = selected
-                contentDescription = label
+                contentDescription = buildString {
+                    append(label)
+                    if (onLongClick != null) append(", hold OK for actions")
+                    if (onMove != null) append(", use left and right to move")
+                }
             }
             .combinedClickable(
                 onClick = {
@@ -1124,7 +1279,7 @@ private fun LiveSidebarRow(
                 Modifier
                     .width(3.dp)
                     .height(16.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(RoundedCornerShape(CinemaDimens.PillRadius))
                     .background(if (selected) Cinema.Gold else Color.Transparent)
             )
             Spacer(Modifier.width(10.dp))
@@ -1140,18 +1295,23 @@ private fun LiveSidebarRow(
     }
 }
 
+/** Scales a fixed column width with the system font size, capped at 1.5×. */
+@Composable
+private fun fontScaled(base: Dp): Dp =
+    base * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+
 @Composable
 private fun LiveTableHeader() {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        LiveColumnLabel("#", Modifier.width(44.dp))
+        LiveColumnLabel("#", Modifier.width(fontScaled(44.dp)))
         // The logo column sits between the number and the name.
         Spacer(Modifier.width(82.dp))
         LiveColumnLabel("CHANNEL", Modifier.weight(1.15f))
         LiveColumnLabel("NOW", Modifier.weight(1.5f))
-        LiveColumnLabel("TIME", Modifier.width(104.dp), alignEnd = true)
+        LiveColumnLabel("TIME", Modifier.width(fontScaled(104.dp)), alignEnd = true)
     }
 }
 
@@ -1212,6 +1372,7 @@ private fun LiveChannelRow(
     nowMs: Long,
     favorite: Boolean,
     arranging: Boolean,
+    focusRequester: FocusRequester? = null,
     onShowActions: () -> Unit,
     onMove: (Int) -> Unit,
     onClick: () -> Unit
@@ -1219,8 +1380,9 @@ private fun LiveChannelRow(
     var focused by remember { mutableStateOf(false) }
     val focusMemory = LocalFocusMemory.current
     val sounds = LocalUiSounds.current
-    val rowFocus = remember { FocusRequester() }
-    val shape = RoundedCornerShape(8.dp)
+    val ownFocus = remember { FocusRequester() }
+    val rowFocus = focusRequester ?: ownFocus
+    val shape = RoundedCornerShape(CinemaDimens.RowRadius)
 
     LaunchedEffect(focusMemory.restoreTick("live.rows"), channel.key) {
         if (focusMemory.recall("live.rows") == channel.key) {
@@ -1261,13 +1423,16 @@ private fun LiveChannelRow(
                     if (favorite) append(", saved")
                     if (dead) append(", marked dead")
                     now?.let { append(", now ${it.title}") }
+                    if (arranging) append(", arranging, use up and down to move")
                     append(", hold OK for actions")
                 }
             }
             .combinedClickable(
                 onClick = {
-                    sounds.select()
-                    onClick()
+                    if (!arranging) {
+                        sounds.select()
+                        onClick()
+                    }
                 },
                 onLongClick = {
                     sounds.select()
@@ -1289,7 +1454,7 @@ private fun LiveChannelRow(
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
-            modifier = Modifier.width(44.dp)
+            modifier = Modifier.width(fontScaled(44.dp))
         )
         Box(
             Modifier
@@ -1347,7 +1512,7 @@ private fun LiveChannelRow(
             fontSize = 11.sp,
             textAlign = TextAlign.End,
             maxLines = 1,
-            modifier = Modifier.width(104.dp)
+            modifier = Modifier.width(fontScaled(104.dp))
         )
     }
 }
@@ -1382,7 +1547,7 @@ private fun EpgProgress(
         modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(CinemaDimens.PillRadius))
             .background(Color.White.copy(alpha = 0.12f))
     ) {
         Box(
@@ -1406,6 +1571,14 @@ private fun GuideOverlay(
     onClose: () -> Unit
 ) {
     BackHandler(onBack = onClose)
+    val closeFocus = remember { FocusRequester() }
+    val firstRowFocus = remember { FocusRequester() }
+    // The guide replaces the main screen, so it must claim focus itself.
+    LaunchedEffect(Unit) {
+        delay(140)
+        val target = if (channels.isNotEmpty()) firstRowFocus else closeFocus
+        runCatching { target.requestFocus() }
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -1440,7 +1613,8 @@ private fun GuideOverlay(
                 onClose,
                 style = TvButtonStyle.SECONDARY,
                 compact = true,
-                icon = AppIcon.CLOSE
+                icon = AppIcon.CLOSE,
+                focusRequester = closeFocus
             )
         }
         Spacer(Modifier.height(4.dp))
@@ -1455,22 +1629,23 @@ private fun GuideOverlay(
         )
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
-            GuideHeader("TIME", Modifier.width(96.dp))
-            GuideHeader("CHANNEL", Modifier.width(190.dp))
+            GuideHeader("TIME", Modifier.width(fontScaled(96.dp)))
+            GuideHeader("CHANNEL", Modifier.width(fontScaled(190.dp)))
             GuideHeader("NOW", Modifier.weight(1f))
-            GuideHeader("NEXT", Modifier.width(230.dp))
+            GuideHeader("NEXT", Modifier.width(fontScaled(230.dp)))
         }
         Spacer(Modifier.height(6.dp))
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(channels, key = { it.key }) { channel ->
+            itemsIndexed(channels, key = { _, channel -> channel.key }) { index, channel ->
                 GuideRow(
                     channel = channel,
                     nowNext = epg.nowNext(channel.epgId, channel.name, nowMs),
                     nowMs = nowMs,
                     busy = resolving == channel.key,
+                    focusRequester = if (index == 0) firstRowFocus else null,
                     onClick = { onTune(channel) }
                 )
             }
@@ -1515,14 +1690,20 @@ private fun GuideStatusDialog(
                 style = CinemaType.BodySmall
             )
             Spacer(Modifier.height(14.dp))
-            details.forEach { line ->
-                Text(
-                    "•  $line",
-                    color = Cinema.TextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
-                )
-                Spacer(Modifier.height(7.dp))
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 430.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                details.forEach { line ->
+                    Text(
+                        "•  $line",
+                        color = Cinema.TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
             }
             Row(Modifier.padding(top = 10.dp)) {
                 TvButton(
@@ -1556,16 +1737,18 @@ private fun GuideRow(
     nowNext: EpgNowNext?,
     nowMs: Long,
     busy: Boolean,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
-    val rowShape = RoundedCornerShape(8.dp)
+    val rowShape = RoundedCornerShape(CinemaDimens.RowRadius)
     val now = nowNext?.now
     val next = nowNext?.next
     Row(
         Modifier
             .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .glassSurface(
                 shape = rowShape,
                 focused = focused,
@@ -1600,9 +1783,11 @@ private fun GuideRow(
             text = if (now != null) "${clock(now.startMs)} – ${clock(now.stopMs)}" else "—",
             color = if (focused) Cinema.Gold else Cinema.TextSecondary,
             fontSize = 10.sp,
-            modifier = Modifier.width(96.dp)
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(fontScaled(96.dp))
         )
-        Column(Modifier.width(190.dp)) {
+        Column(Modifier.width(fontScaled(190.dp))) {
             Text(
                 text = channel.name,
                 color = Cinema.TextPrimary,
@@ -1634,7 +1819,7 @@ private fun GuideRow(
             fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(230.dp)
+            modifier = Modifier.width(fontScaled(230.dp))
         )
     }
 }

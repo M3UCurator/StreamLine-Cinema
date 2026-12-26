@@ -1,3 +1,18 @@
+# StreamLine Cinema v12.156
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.156 — Live screen audit fixes
+
+- **Guide overlay owns focus.** The guide replaces the main screen while open, so the header, sidebar and rows behind it cannot take focus or OK presses. Focus starts on the first guide row (or CLOSE when empty), and Back returns focus to GUIDE.
+- **Focus returns after a removed control.** CLEAR DEAD, hide channel, hide group, hide list, unhide, search CLEAR and SHOW ALL now move focus to the next or remembered row. The search field, the first sidebar entry or the HIDDEN button takes focus when no row is left.
+- **ARRANGE covers the whole rail.** OK no longer plays a channel in ARRANGE, a hint line lists the keys, and groups, lists and extra chips reorder with Left/Right. Each press moves one visible step, even past hidden, starred or searched-out rows.
+- **Fit and consistency.** The header status line stops at two lines so actions stay on screen, table and guide column widths grow up to 1.5× font, row shapes use the design radius tokens, the guide status dialog stops at 430 dp and scrolls, and the Hidden panel opens on the first UNHIDE button with two-line labels. Sidebar rows tell screen readers about the long-press menu.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.156.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.156.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.156-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
 # StreamLine Cinema v12.155
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

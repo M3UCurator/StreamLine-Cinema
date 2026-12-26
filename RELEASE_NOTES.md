@@ -1,3 +1,17 @@
+# StreamLine Cinema v12.158
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.158 — Player OSD subtitles toggle, overflow reorder and Favorites fixes
+
+- **Subtitles/CC in the top bar.** The player top bar now has a CC button between the quality chip and lock. OK toggles captions on and off (gold when on). Hold OK opens the full Subtitles panel, so track picker, sync, style and files keep an entry point. The redundant Subtitles row is removed from the overflow menu.
+- **Overflow menu reordered.** Rows now run Playback source, Playback engine, Open in external player, Picture in picture, Stream route, Aspect ratio, Playback speed (VOD only), Stream quality, Audio track, Audio preset, Picture & sound, Stereo downmix, Jump to live (live only), Reload stream, Stream info, Stats for nerds, Lock controls.
+- **Favorites screen fixes.** Removal now asks first with a REMOVE / KEEP dialog and a reserved hint line. Focus moves to a neighbour card after removal, and remove mode turns off when the last card goes. Entry and fallback focus claim the page on first visit and after the grid empties. The REMOVE TITLES / DONE button keeps a fixed width. Filter chips snap in a LazyRow with 8 dp gaps and group semantics. The header stacks at large font. Empty state and grid use stable keys and the design gutter.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.158.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.158.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.158-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
 # StreamLine Cinema v12.157
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

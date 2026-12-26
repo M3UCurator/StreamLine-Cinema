@@ -4105,6 +4105,7 @@ fun PlayerScreen(
                 nextHighlight = nextHighlight,
                 skipLabel = if (isLive) null else skipLabel,
                 qualityClickable = qualityVisible,
+                subtitlesOn = !dropSubtitles,
                 liveNowTitle = liveNowTitle,
                 liveChannelName = liveChannel?.name.orEmpty(),
                 liveChannelNumber = if (isLive) liveIndex + 1 else null,
@@ -4120,6 +4121,14 @@ fun PlayerScreen(
                 onBack = { leavePlayer() },
                 onQuality = {
                     panel = OsdPanel.QUALITY
+                    interaction++
+                },
+                onToggleSubtitles = {
+                    if (dropSubtitles) enableCaptions() else selectText(null)
+                    interaction++
+                },
+                onSubtitlesOptions = {
+                    panel = OsdPanel.SUBTITLES
                     interaction++
                 },
                 onLock = ::lockControls,
@@ -4195,58 +4204,12 @@ fun PlayerScreen(
                         rows += OsdOverflowItem(glyph, label, value, closesMenu, onSelect)
                     }
                     row(
-                        glyph = PlayerGlyph.AUDIO,
-                        label = "Audio track",
-                        value = audioChoices.firstOrNull { it.selected }?.label ?: "Auto"
-                    ) {
-                        panel = OsdPanel.AUDIO
-                        interaction++
-                    }
-                    row(
-                        glyph = PlayerGlyph.SUBTITLES,
-                        label = "Subtitles",
-                        value = when {
-                            dropSubtitles -> "Off"
-                            externalSubtitleName != null -> externalSubtitleName
-                            onlineSubtitlesOn -> "Online"
-                            else -> textChoices.firstOrNull { it.selected }?.label ?: "On"
-                        }
-                    ) {
-                        panel = OsdPanel.SUBTITLES
-                        interaction++
-                    }
-                    row(PlayerGlyph.ASPECT, "Aspect ratio", aspectMode.label) { cycleAspect() }
-                    if (!isLive) {
-                        row(PlayerGlyph.SPEED, "Playback speed", speedLabel(playbackSpeed)) {
-                            cyclePlaybackSpeed()
-                        }
-                    }
-                    row(
-                        glyph = PlayerGlyph.TUNE,
-                        label = "Audio preset",
-                        value = if (eqCustom) {
-                            "Custom"
-                        } else {
-                            WinampEqPreset.AllPresets.getOrElse(eqPreset) { WinampEqPreset.Cinema }.name
-                        }
-                    ) { cycleEqPreset() }
-                    row(
                         glyph = PlayerGlyph.SOURCES,
                         label = "Playback source",
                         value = current?.name ?: "Auto",
                         closesMenu = true
                     ) {
                         showPicker = true
-                        interaction++
-                    }
-                    if (qualityVisible) {
-                        row(PlayerGlyph.DECODER, "Stream quality", qualityBadge) {
-                            panel = OsdPanel.QUALITY
-                            interaction++
-                        }
-                    }
-                    row(PlayerGlyph.BOOST, "Picture & sound", "${volumePercent}%") {
-                        panel = OsdPanel.TOOLS
                         interaction++
                     }
                     row(PlayerGlyph.DECODER, "Playback engine", engineLabel(settings.playbackEngine)) {
@@ -4257,11 +4220,9 @@ fun PlayerScreen(
                         label = "Open in external player",
                         closesMenu = true
                     ) { openOpenWith() }
-                    row(
-                        glyph = PlayerGlyph.STEREO,
-                        label = "Stereo downmix",
-                        value = if (settings.forceStereoDownmix) "On" else "Off"
-                    ) { toggleStereoDownmix() }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        row(PlayerGlyph.PIP, "Picture in picture", closesMenu = true) { enterPip() }
+                    }
                     if (proxyCapable) {
                         row(
                             glyph = PlayerGlyph.SOURCES,
@@ -4277,6 +4238,44 @@ fun PlayerScreen(
                             interaction++
                         }
                     }
+                    row(PlayerGlyph.ASPECT, "Aspect ratio", aspectMode.label) { cycleAspect() }
+                    if (!isLive) {
+                        row(PlayerGlyph.SPEED, "Playback speed", speedLabel(playbackSpeed)) {
+                            cyclePlaybackSpeed()
+                        }
+                    }
+                    if (qualityVisible) {
+                        row(PlayerGlyph.DECODER, "Stream quality", qualityBadge) {
+                            panel = OsdPanel.QUALITY
+                            interaction++
+                        }
+                    }
+                    row(
+                        glyph = PlayerGlyph.AUDIO,
+                        label = "Audio track",
+                        value = audioChoices.firstOrNull { it.selected }?.label ?: "Auto"
+                    ) {
+                        panel = OsdPanel.AUDIO
+                        interaction++
+                    }
+                    row(
+                        glyph = PlayerGlyph.TUNE,
+                        label = "Audio preset",
+                        value = if (eqCustom) {
+                            "Custom"
+                        } else {
+                            WinampEqPreset.AllPresets.getOrElse(eqPreset) { WinampEqPreset.Cinema }.name
+                        }
+                    ) { cycleEqPreset() }
+                    row(PlayerGlyph.BOOST, "Picture & sound", "${volumePercent}%") {
+                        panel = OsdPanel.TOOLS
+                        interaction++
+                    }
+                    row(
+                        glyph = PlayerGlyph.STEREO,
+                        label = "Stereo downmix",
+                        value = if (settings.forceStereoDownmix) "On" else "Off"
+                    ) { toggleStereoDownmix() }
                     if (isLive) {
                         row(
                             glyph = PlayerGlyph.FORWARD,
@@ -4291,8 +4290,13 @@ fun PlayerScreen(
                             interaction++
                         }
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        row(PlayerGlyph.PIP, "Picture in picture", closesMenu = true) { enterPip() }
+                    row(PlayerGlyph.RELOAD, "Reload stream", closesMenu = true) {
+                        pendingSeekMs = if (isLive) null else resumePosition().takeIf { it > 1_000 }
+                        reconnectAttempt = 0
+                        reconnectNotice = null
+                        retryPlanMs = null
+                        reloadToken++
+                        interaction++
                     }
                     row(PlayerGlyph.INFO, "Stream info", "Codec & bitrate") {
                         panel = OsdPanel.INFO
@@ -4303,14 +4307,6 @@ fun PlayerScreen(
                         interaction++
                     }
                     row(PlayerGlyph.LOCK, "Lock controls", closesMenu = true) { lockControls() }
-                    row(PlayerGlyph.RELOAD, "Reload stream", closesMenu = true) {
-                        pendingSeekMs = if (isLive) null else resumePosition().takeIf { it > 1_000 }
-                        reconnectAttempt = 0
-                        reconnectNotice = null
-                        retryPlanMs = null
-                        reloadToken++
-                        interaction++
-                    }
                     rows
                 },
                 modifier = Modifier.fillMaxSize()

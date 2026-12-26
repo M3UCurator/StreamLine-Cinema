@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,27 +16,37 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.streamline.cinema.CinemaViewModel
 import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.JsonBackup
@@ -46,20 +57,26 @@ import com.streamline.cinema.data.trackedSeasons
 import com.streamline.cinema.data.watchedEpisodesFor
 import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.Cinema
+import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.EmptyState
+import com.streamline.cinema.ui.Glass
+import com.streamline.cinema.ui.LocalFocusMemory
 import com.streamline.cinema.ui.LocalPosterStyle
 import com.streamline.cinema.ui.PosterCard
 import com.streamline.cinema.ui.RestoreSurfaceFocus
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.countLabel
+import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.rememberScreenGridState
+import com.streamline.cinema.ui.rememberScreenListState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -70,6 +87,11 @@ private enum class FavoriteFilter(val label: String) {
     MOVIES("Movies"),
     SHOWS("TV Shows")
 }
+
+private const val FavoritesGridKey = "favorites.grid"
+
+/** Horizontal gap between grid cards; the column count below must use the same value. */
+private val GridGap = 18.dp
 
 @Composable
 fun FavoritesScreen(
@@ -83,6 +105,8 @@ fun FavoritesScreen(
 
     var filter by rememberSaveable { mutableStateOf(FavoriteFilter.ALL) }
     var managing by rememberSaveable { mutableStateOf(false) }
+    // Title waiting on the confirm-remove dialog; null keeps the dialog hidden.
+    var pendingRemove by remember { mutableStateOf<CatalogItem?>(null) }
     val saved = favorites
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -108,7 +132,7 @@ fun FavoritesScreen(
     }
 
     LaunchedEffect(Unit) { vm.sniffFavoriteEpisodes() }
-    RestoreSurfaceFocus("favorites.grid")
+    RestoreSurfaceFocus(FavoritesGridKey)
 
     val filtered = remember(saved, filter) {
         when (filter) {
@@ -148,9 +172,79 @@ fun FavoritesScreen(
     val movieCount = saved.count { it.type == MediaType.MOVIE }
     val showCount = saved.count { it.type == MediaType.TV }
 
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = 48.dp, end = 48.dp, top = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    val focusMemory = LocalFocusMemory.current
+    val importFocus = remember { FocusRequester() }
+    val filterFirstFocus = remember { FocusRequester() }
+    val gridRequesters = remember(filtered) { filtered.map { FocusRequester() } }
+    var pageFocused by remember { mutableStateOf(false) }
+    // True once anything in the page has taken focus in the current fallback
+    // window. If focus then leaves to the tab bar, the fallback must not pull it back.
+    var pageClaimed by remember { mutableStateOf(false) }
+    // Bumped after a remove so the fallback runs once remaining cards have had
+    // their chance to claim the restore.
+    var fallbackTick by remember { mutableIntStateOf(0) }
+    // Read through latest-state holders so a fallback that is still pending
+    // when the list changes focuses the first card of the new list, not a
+    // requester from the old one.
+    val latestFiltered by rememberUpdatedState(filtered)
+    val latestSaved by rememberUpdatedState(saved)
+    val latestGridRequesters by rememberUpdatedState(gridRequesters)
+    val latestFilterFirstFocus by rememberUpdatedState(filterFirstFocus)
+    val latestImportFocus by rememberUpdatedState(importFocus)
+    fun focusPage() {
+        when {
+            latestFiltered.isNotEmpty() ->
+                latestGridRequesters.firstOrNull()?.let { runCatching { it.requestFocus() } }
+            latestSaved.isNotEmpty() -> runCatching { latestFilterFirstFocus.requestFocus() }
+            else -> runCatching { latestImportFocus.requestFocus() }
+        }
+    }
+    fun removeCard(item: CatalogItem, action: () -> Unit) {
+        val index = filtered.indexOfFirst { it.key == item.key }
+        val neighbour = if (index < 0) {
+            null
+        } else {
+            filtered.getOrNull(index + 1) ?: filtered.getOrNull(index - 1)
+        }
+        action()
+        if (neighbour != null) {
+            // Re-claim focus on the surface the removed card lived on.
+            focusMemory.record(FavoritesGridKey, neighbour.key)
+            focusMemory.requestRestore(FavoritesGridKey)
+        } else {
+            // Nothing is left to remove in this view; leave remove mode so the
+            // header and hint stay consistent.
+            managing = false
+        }
+        fallbackTick++
+    }
+    LaunchedEffect(saved.isEmpty()) {
+        if (saved.isEmpty()) managing = false
+    }
+    LaunchedEffect(filter, fallbackTick) {
+        // Cards claim a remembered restore ~90 ms after the request; after that,
+        // fall back so the remote is never left without a target.
+        pageClaimed = false
+        delay(if (fallbackTick == 0) 340 else 260)
+        if (!pageFocused && !pageClaimed) focusPage()
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .onFocusChanged {
+                pageFocused = it.hasFocus
+                if (it.hasFocus) pageClaimed = true
+            }
+    ) {
+        Column(
+            Modifier.padding(
+                start = CinemaDimens.ScreenGutter,
+                end = CinemaDimens.ScreenGutter,
+                top = 20.dp
+            )
+        ) {
+            val titleBlock: @Composable () -> Unit = {
                 Column {
                     Text(
                         text = "LIBRARY",
@@ -171,13 +265,15 @@ fun FavoritesScreen(
                         style = CinemaType.BodySmall
                     )
                 }
-                Spacer(Modifier.weight(1f))
+            }
+            val actions: @Composable () -> Unit = {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TvButton(
                         label = "IMPORT .JSON",
                         style = TvButtonStyle.SECONDARY,
                         compact = true,
                         glyph = "⇧",
+                        focusRequester = importFocus,
                         onClick = {
                             importPicker.launch(
                                 arrayOf("application/json", "text/plain", "*/*")
@@ -211,58 +307,101 @@ fun FavoritesScreen(
                         }
                     )
                     if (saved.isNotEmpty()) {
+                        // TvButton reserves the wider label itself, so DONE and
+                        // REMOVE TITLES share one button box and the pressed
+                        // button never moves.
                         TvButton(
                             label = if (managing) "DONE" else "REMOVE TITLES",
                             style = if (managing) TvButtonStyle.PRIMARY else TvButtonStyle.DANGER,
                             compact = true,
                             icon = if (managing) AppIcon.CHECK else AppIcon.CLOSE,
+                            reserveLabel = "REMOVE TITLES",
                             onClick = { managing = !managing }
                         )
                     }
+                }
+            }
+            // At large font scales the actions drop below the title so no
+            // label clips.
+            if (LocalDensity.current.fontScale > 1.15f) {
+                titleBlock()
+                Spacer(Modifier.height(10.dp))
+                actions()
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { titleBlock() }
+                    Spacer(Modifier.width(16.dp))
+                    actions()
                 }
             }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("FILTER", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
                 Spacer(Modifier.width(12.dp))
-                FavoriteFilter.entries.forEach { option ->
-                    Chip(
-                        label = option.label,
-                        selected = filter == option,
-                        onClick = { filter = option }
-                    )
+                val filterRowState = rememberScreenListState("$FavoritesGridKey.filter")
+                val filterSnap = rememberSnapFlingBehavior(lazyListState = filterRowState)
+                // Chips scroll and snap with 8 dp gaps, so PILL growth never
+                // overlaps a neighbour and the row cannot clip at large text.
+                LazyRow(
+                    state = filterRowState,
+                    flingBehavior = filterSnap,
+                    modifier = Modifier
+                        .weight(1f)
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    items(FavoriteFilter.entries, key = { it.name }) { option ->
+                        Chip(
+                            label = option.label,
+                            selected = filter == option,
+                            onClick = { filter = option },
+                            focusRequester = if (option == FavoriteFilter.entries.first()) {
+                                filterFirstFocus
+                            } else {
+                                null
+                            }
+                        )
+                    }
                 }
             }
-            if (managing) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Remove mode · press a poster to delete it from your library.",
-                    color = Cinema.Offline,
-                    fontSize = 11.sp
-                )
-            }
+            Spacer(Modifier.height(10.dp))
+            // Reserved single line: the hint switches on in remove mode without
+            // moving the grid below.
+            Text(
+                text = if (managing) {
+                    "Remove mode · press a poster to delete it. Titles can be re-imported at any time."
+                } else {
+                    " "
+                },
+                color = Cinema.TextSecondary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.height(18.dp))
         }
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val spacing = 18.dp
-            val columns = remember(maxWidth, posterStyle.gridCellWidth) {
-                val available = maxWidth - 96.dp
-                (((available + spacing) / (posterStyle.gridCellWidth + spacing)).toInt()).coerceAtLeast(1)
-            }
-            val requesters = remember(filtered) {
-                filtered.associate { it.key to FocusRequester() }
+            val gridColumns = remember(maxWidth, posterStyle.gridCellWidth) {
+                val available = maxWidth - CinemaDimens.ScreenGutter * 2
+                (((available + GridGap) / (posterStyle.gridCellWidth + GridGap)).toInt()).coerceAtLeast(1)
             }
             LazyVerticalGrid(
-                state = rememberScreenGridState("favorites.grid"),
+                state = rememberScreenGridState(FavoritesGridKey),
                 columns = GridCells.Adaptive(posterStyle.gridCellWidth),
-                contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                contentPadding = PaddingValues(
+                    start = CinemaDimens.ScreenGutter,
+                    end = CinemaDimens.ScreenGutter,
+                    bottom = CinemaDimens.ScreenGutter
+                ),
+                horizontalArrangement = Arrangement.spacedBy(GridGap),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 if (filtered.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "emptyState", span = { GridItemSpan(maxLineSpan) }) {
                         val (title, message) = when {
                             saved.isEmpty() -> "No favorites yet" to
                                 "Star a movie or TV show to collect it here."
@@ -284,30 +423,85 @@ fun FavoritesScreen(
                     }
                 } else {
                     itemsIndexed(filtered, key = { _, item -> item.key }) { index, item ->
-                        val rowStart = index % columns == 0
+                        val rowStart = index % gridColumns == 0
                         val status = episodeStatus[item.key]
                         PosterCard(
                             item = item,
                             onClick = { onOpenDetail(item) },
-                            focusRequester = requesters.getValue(item.key),
+                            focusRequester = gridRequesters.getOrNull(index),
                             leftFocus = if (rowStart) {
                                 null
                             } else {
-                                filtered.getOrNull(index - 1)?.let { requesters[it.key] }
+                                gridRequesters.getOrNull(index - 1)
                             },
                             starOnLeft = rowStart,
                             progress = progressByKey[item.key],
-                            favorite = favorites.any { it.key == item.key },
+                            // Every item on this screen is a favorite.
+                            favorite = true,
                             onRemove = if (!managing) {
                                 null
                             } else {
-                                ({ vm.removeFromLibrary(item) })
+                                ({ pendingRemove = item })
                             },
-                            onToggleFavorite = if (managing) null else ({ vm.toggleFavorite(item) }),
+                            onToggleFavorite = if (managing) {
+                                null
+                            } else {
+                                ({ removeCard(item) { vm.toggleFavorite(item) } })
+                            },
                             statusText = status,
-                            focusSurface = "favorites.grid"
+                            focusSurface = FavoritesGridKey
                         )
                     }
+                }
+            }
+        }
+    }
+
+    pendingRemove?.let { item ->
+        Dialog(onDismissRequest = { pendingRemove = null }) {
+            // REMOVE stays first so the dialog opens on KEEP.
+            val keepFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                delay(80)
+                runCatching { keepFocus.requestFocus() }
+            }
+            Column(
+                modifier = Modifier
+                    .width(460.dp)
+                    .glassSurface(
+                        shape = RoundedCornerShape(CinemaDimens.CardRadius),
+                        base = Glass.Sheet
+                    )
+                    .padding(24.dp)
+            ) {
+                Text(
+                    "Remove from favorites?",
+                    color = Cinema.TextPrimary,
+                    style = CinemaType.SectionTitle
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "“${item.title}” will be removed from your library and favorites. " +
+                        "It can be imported again at any time.",
+                    color = Cinema.TextSecondary,
+                    style = CinemaType.Body
+                )
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TvButton(
+                        "REMOVE",
+                        style = TvButtonStyle.DANGER,
+                        onClick = {
+                            pendingRemove = null
+                            removeCard(item) { vm.removeFromLibrary(item) }
+                        }
+                    )
+                    TvButton(
+                        "KEEP",
+                        style = TvButtonStyle.SECONDARY,
+                        onClick = { pendingRemove = null },
+                        focusRequester = keepFocus
+                    )
                 }
             }
         }

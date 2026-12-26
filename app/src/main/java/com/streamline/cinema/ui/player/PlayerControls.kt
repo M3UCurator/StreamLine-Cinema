@@ -2,8 +2,10 @@ package com.streamline.cinema.ui.player
 
 import android.view.KeyEvent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -124,7 +126,7 @@ internal class OsdOverflowItem(
 )
 
 /**
- * Minimal three-zone player OSD: top bar (back, title, quality, lock, overflow),
+ * Minimal three-zone player OSD: top bar (back, title, quality, CC, lock, overflow),
  * centre transport (VOD skip/prev/next or Live channel surf) and bottom bar
  * (VOD scrub or Live badge and program). It is composed only while visible, so
  * hiding it unmounts every node, including the overflow menu.
@@ -142,6 +144,7 @@ internal fun PlayerOsd(
     nextHighlight: Boolean,
     skipLabel: String?,
     qualityClickable: Boolean,
+    subtitlesOn: Boolean,
     liveNowTitle: (Long) -> String?,
     liveChannelName: String,
     liveChannelNumber: Int?,
@@ -156,6 +159,8 @@ internal fun PlayerOsd(
     onDismiss: () -> Unit,
     onBack: () -> Unit,
     onQuality: () -> Unit,
+    onToggleSubtitles: () -> Unit,
+    onSubtitlesOptions: () -> Unit,
     onLock: () -> Unit,
     onOpenOverflow: () -> Unit,
     onCloseOverflow: () -> Unit,
@@ -191,11 +196,14 @@ internal fun PlayerOsd(
             title = title,
             qualityBadge = state.qualityBadge,
             qualityClickable = qualityClickable,
+            subtitlesOn = subtitlesOn,
             backFocus = backFocus,
             moreFocus = moreFocus,
             onZoneFocused = onZoneFocused,
             onBack = onBack,
             onQuality = onQuality,
+            onToggleSubtitles = onToggleSubtitles,
+            onSubtitlesOptions = onSubtitlesOptions,
             onLock = onLock,
             onOpenOverflow = onOpenOverflow,
             modifier = Modifier.align(Alignment.TopCenter)
@@ -268,16 +276,20 @@ private fun OsdTopBar(
     title: String,
     qualityBadge: String,
     qualityClickable: Boolean,
+    subtitlesOn: Boolean,
     backFocus: FocusRequester,
     moreFocus: FocusRequester,
     onZoneFocused: (OsdZone) -> Unit,
     onBack: () -> Unit,
     onQuality: () -> Unit,
+    onToggleSubtitles: () -> Unit,
+    onSubtitlesOptions: () -> Unit,
     onLock: () -> Unit,
     onOpenOverflow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val qualityFocus = remember { FocusRequester() }
+    val subtitlesFocus = remember { FocusRequester() }
     val lockFocus = remember { FocusRequester() }
     Row(
         modifier
@@ -290,7 +302,7 @@ private fun OsdTopBar(
             label = "Back",
             focusRequester = backFocus,
             leftTarget = backFocus,
-            rightTarget = if (qualityClickable) qualityFocus else lockFocus,
+            rightTarget = if (qualityClickable) qualityFocus else subtitlesFocus,
             onZoneFocused = onZoneFocused,
             onClick = onBack
         )
@@ -310,7 +322,7 @@ private fun OsdTopBar(
                 text = qualityBadge,
                 focusRequester = qualityFocus,
                 leftTarget = backFocus,
-                rightTarget = lockFocus,
+                rightTarget = subtitlesFocus,
                 onZoneFocused = onZoneFocused,
                 onClick = onQuality
             )
@@ -330,11 +342,29 @@ private fun OsdTopBar(
             }
         }
         Spacer(Modifier.width(8.dp))
+        // OK turns captions on or off at once; hold OK opens the full subtitle
+        // panel (tracks, sync, caption style, local and online files).
+        OsdTopButton(
+            glyph = PlayerGlyph.SUBTITLES,
+            label = if (subtitlesOn) {
+                "Subtitles on · hold OK for subtitle options"
+            } else {
+                "Subtitles off · hold OK for subtitle options"
+            },
+            focusRequester = subtitlesFocus,
+            leftTarget = if (qualityClickable) qualityFocus else backFocus,
+            rightTarget = lockFocus,
+            active = subtitlesOn,
+            onLongClick = onSubtitlesOptions,
+            onZoneFocused = onZoneFocused,
+            onClick = onToggleSubtitles
+        )
+        Spacer(Modifier.width(8.dp))
         OsdTopButton(
             glyph = PlayerGlyph.LOCK,
             label = "Lock controls",
             focusRequester = lockFocus,
-            leftTarget = if (qualityClickable) qualityFocus else backFocus,
+            leftTarget = subtitlesFocus,
             rightTarget = moreFocus,
             onZoneFocused = onZoneFocused,
             onClick = onLock
@@ -352,6 +382,7 @@ private fun OsdTopBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OsdTopButton(
     glyph: PlayerGlyph,
@@ -360,6 +391,8 @@ private fun OsdTopButton(
     leftTarget: FocusRequester,
     rightTarget: FocusRequester,
     onZoneFocused: (OsdZone) -> Unit,
+    active: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -374,7 +407,7 @@ private fun OsdTopButton(
             .glassSurface(
                 shape = CircleShape,
                 focused = focused,
-                base = Color.White.copy(alpha = 0.08f),
+                base = if (active) Glass.AccentWash else Color.White.copy(alpha = 0.08f),
                 scale = FocusScale.ICON,
                 lift = 0.14f
             )
@@ -386,16 +419,28 @@ private fun OsdTopButton(
                 role = Role.Button
                 contentDescription = label
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onLongClickLabel = "Subtitle options",
+                        onClick = onClick,
+                        onLongClick = onLongClick
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick
+                    )
+                }
             ),
         contentAlignment = Alignment.Center
     ) {
         PlayerGlyphIcon(
             glyph = glyph,
-            tint = Cinema.TextPrimary,
+            tint = if (active) Cinema.Gold else Cinema.TextPrimary,
             size = 22.dp
         )
     }

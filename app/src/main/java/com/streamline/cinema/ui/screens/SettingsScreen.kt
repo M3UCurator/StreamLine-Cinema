@@ -697,7 +697,7 @@ fun SettingsScreen(
                             checked = settings.lowLatency,
                             onChange = { vm.saveSettings { s -> s.copy(lowLatency = it) } },
                             description = "Live channels keep the smaller live window (2.5 s start, 5 s re-buffer); " +
-                                "HLS/DASH VOD uses the VOD window (30 s / 60 s, 2.5 s start, 8 s re-buffer) · " +
+                                "HLS/DASH VOD uses the VOD window (15 s / 50 s, 2.5 s start, 5 s re-buffer) · " +
                                 "no LL-HLS/LL-DASH part loading · VLC and MPV use their own live cache"
                         )
                         SettingsToggleRow(

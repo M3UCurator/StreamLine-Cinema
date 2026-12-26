@@ -24,7 +24,7 @@ internal data class BufferWindow(
     val maxBufferMs: Int,
     val bufferForPlaybackMs: Int,
     val bufferForPlaybackAfterRebufferMs: Int,
-    val backBufferMs: Int,
+    val backBufferMs: Int = 0,
     val retainBackBufferFromKeyframe: Boolean = false,
     val prioritizeTimeOverSizeThresholds: Boolean = true
 )
@@ -48,10 +48,10 @@ private const val LIVE_REBUFFER_MS = 5_000
 // VOD-tuned DefaultLoadControl: a deeper forward window and longer re-buffer
 // cushion than live, with a short rewind tail kept from keyframes for smooth
 // short seeks. These values are the BALANCED VOD default.
-internal const val VOD_MIN_BUFFER_MS = 30_000
-internal const val VOD_MAX_BUFFER_MS = 60_000
+internal const val VOD_MIN_BUFFER_MS = 15_000
+internal const val VOD_MAX_BUFFER_MS = 50_000
 internal const val VOD_START_MS = 2_500
-internal const val VOD_REBUFFER_MS = 8_000
+internal const val VOD_REBUFFER_MS = 5_000
 internal const val VOD_BACK_BUFFER_MS = 15_000
 
 // Hard RAM ceilings for the low-RAM load control. Seconds are not a memory
@@ -97,10 +97,10 @@ internal val VOD_TUNED_WINDOW = BufferWindow(
  * that dips, and the shared 2.5 s / 8 s start and re-buffer gates.
  */
 internal val HIGH_CAPACITY_VOD_WINDOW = BufferWindow(
-    minBufferMs = VOD_MIN_BUFFER_MS,
+    minBufferMs = 30_000,
     maxBufferMs = 90_000,
     bufferForPlaybackMs = VOD_START_MS,
-    bufferForPlaybackAfterRebufferMs = VOD_REBUFFER_MS,
+    bufferForPlaybackAfterRebufferMs = 8_000,
     backBufferMs = 30_000,
     retainBackBufferFromKeyframe = true,
     prioritizeTimeOverSizeThresholds = true
@@ -176,14 +176,14 @@ internal fun bufferWindow(
                 live && lowLatency ->
                     // Live keeps the fast-start trade: one missed segment fetch
                     // must not cost five extra seconds on every zap.
-                    BufferWindow(5_000, 30_000, LIVE_START_MS, LIVE_REBUFFER_MS, 60_000)
+                    BufferWindow(5_000, 30_000, LIVE_START_MS, LIVE_REBUFFER_MS)
                 live ->
                     // Relaxed live keeps the smaller live window, not the VOD one.
-                    BufferWindow(6_000, 30_000, START_MS, 6_000, 60_000)
+                    BufferWindow(6_000, 30_000, START_MS, 6_000)
                 else -> VOD_TUNED_WINDOW
             }
             BufferTier.GENEROUS -> if (live) {
-                BufferWindow(8_000, 60_000, LIVE_START_MS, LIVE_REBUFFER_MS, 90_000)
+                BufferWindow(8_000, 60_000, LIVE_START_MS, LIVE_REBUFFER_MS)
             } else {
                 BufferWindow(
                     45_000,

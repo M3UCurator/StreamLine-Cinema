@@ -11,14 +11,14 @@ import org.junit.Test
 
 class BufferTuningTest {
 
-    /** BALANCED VOD uses the VOD-tuned window: 30 s / 60 s, 2.5 s start and 8 s re-buffer. */
+    /** BALANCED VOD uses the VOD-tuned window: 15 s / 50 s, 2.5 s start and 5 s re-buffer. */
     @Test
     fun balancedCarriesTheVodTunedDefaultGates() {
         val adaptive = bufferWindow(BufferTier.BALANCED, adaptive = true, lowLatency = true, lowRam = false)
-        assertEquals(30_000, adaptive.minBufferMs)
-        assertEquals(60_000, adaptive.maxBufferMs)
+        assertEquals(15_000, adaptive.minBufferMs)
+        assertEquals(50_000, adaptive.maxBufferMs)
         assertEquals(2_500, adaptive.bufferForPlaybackMs)
-        assertEquals(8_000, adaptive.bufferForPlaybackAfterRebufferMs)
+        assertEquals(5_000, adaptive.bufferForPlaybackAfterRebufferMs)
         assertEquals(15_000, adaptive.backBufferMs)
         assertTrue(adaptive.retainBackBufferFromKeyframe)
         assertTrue(adaptive.prioritizeTimeOverSizeThresholds)
@@ -45,12 +45,12 @@ class BufferTuningTest {
         assertEquals(30_000, live.maxBufferMs)
         assertEquals(2_500, live.bufferForPlaybackMs)
         assertEquals(5_000, live.bufferForPlaybackAfterRebufferMs)
-        assertEquals(60_000, live.backBufferMs)
+        assertEquals(0, live.backBufferMs)
 
         assertTrue(live.minBufferMs < vod.minBufferMs)
         assertTrue(live.maxBufferMs < vod.maxBufferMs)
         assertEquals(live.bufferForPlaybackMs, vod.bufferForPlaybackMs)
-        assertTrue(live.bufferForPlaybackAfterRebufferMs < vod.bufferForPlaybackAfterRebufferMs)
+        assertTrue(live.bufferForPlaybackAfterRebufferMs <= vod.bufferForPlaybackAfterRebufferMs)
 
         // Fast start off relaxes live, but VOD keeps the VOD-tuned window.
         val relaxedVod = bufferWindow(BufferTier.BALANCED, adaptive = true, lowLatency = false, lowRam = false)
@@ -63,7 +63,7 @@ class BufferTuningTest {
         )
         assertEquals(VOD_TUNED_WINDOW, relaxedVod)
         assertTrue(relaxedVod.minBufferMs > relaxedLive.minBufferMs)
-        assertTrue(relaxedVod.bufferForPlaybackAfterRebufferMs > relaxedLive.bufferForPlaybackAfterRebufferMs)
+        assertTrue(relaxedVod.bufferForPlaybackAfterRebufferMs <= relaxedLive.bufferForPlaybackAfterRebufferMs)
 
         // Progressive files keep the VOD-tuned window even when marked live.
         val fileLive = bufferWindow(
@@ -82,11 +82,11 @@ class BufferTuningTest {
         listOf(BufferTier.LEAN, BufferTier.BALANCED, BufferTier.GENEROUS).forEach { tier ->
             val window = bufferWindow(tier, adaptive = false, lowLatency = true, lowRam = false)
             assertTrue(window.bufferForPlaybackMs >= 2_500)
-            assertTrue(window.bufferForPlaybackAfterRebufferMs >= 6_000)
+            assertTrue(window.bufferForPlaybackAfterRebufferMs >= 5_000)
         }
         val balanced = bufferWindow(BufferTier.BALANCED, adaptive = false, lowLatency = true, lowRam = false)
         assertEquals(2_500, balanced.bufferForPlaybackMs)
-        assertEquals(8_000, balanced.bufferForPlaybackAfterRebufferMs)
+        assertEquals(5_000, balanced.bufferForPlaybackAfterRebufferMs)
     }
 
     @Test

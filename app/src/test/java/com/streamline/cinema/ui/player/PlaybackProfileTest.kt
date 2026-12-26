@@ -335,13 +335,13 @@ class PlaybackProfileTest {
 
     @Test
     fun builtInPlayerReceivesEveryPlannedBufferAndLoadSetting() {
-        // Roomy VOD: the 30–60 s window governs and the byte target is above
+        // Roomy VOD: the 15–50 s window governs and the byte target is above
         // any buffer Media3 can allocate, with keyframe back buffer retained.
         val roomy = loadControlSettings(profile(adaptive = true))
-        assertEquals(30_000, roomy.minBufferMs)
-        assertEquals(60_000, roomy.maxBufferMs)
+        assertEquals(15_000, roomy.minBufferMs)
+        assertEquals(50_000, roomy.maxBufferMs)
         assertEquals(2_500, roomy.bufferForPlaybackMs)
-        assertEquals(8_000, roomy.bufferForPlaybackAfterRebufferMs)
+        assertEquals(5_000, roomy.bufferForPlaybackAfterRebufferMs)
         assertEquals(UNBOUNDED_BUFFER_BYTES, roomy.targetBufferBytes)
         assertEquals(15_000, roomy.backBufferMs)
         assertTrue(roomy.retainBackBufferFromKeyframe)
@@ -364,19 +364,19 @@ class PlaybackProfileTest {
         assertTrue(highCapacity.prioritizeTimeOverSizeThresholds)
 
         // Tight-RAM box (2 GB): explicit 128 MiB target, time priority off,
-        // and the window shortened to the 53.7 s that budget holds at 20 Mbps.
+        // and the 15–50 s window fits the budget at 20 Mbps.
         val tight = loadControlSettings(
             profile(
                 maxMemoryBytes = 512L * 1024 * 1024,
                 totalRamBytes = TIGHT_RAM_BYTES
             )
         )
-        assertEquals(30_000, tight.minBufferMs)
-        assertEquals(53_687, tight.maxBufferMs)
+        assertEquals(15_000, tight.minBufferMs)
+        assertEquals(50_000, tight.maxBufferMs)
         assertEquals(2_500, tight.bufferForPlaybackMs)
-        assertEquals(8_000, tight.bufferForPlaybackAfterRebufferMs)
+        assertEquals(5_000, tight.bufferForPlaybackAfterRebufferMs)
         assertEquals(TIGHT_RAM_BUFFER_BYTES.toInt(), tight.targetBufferBytes)
-        assertEquals(0, tight.backBufferMs)
+        assertEquals(3_687, tight.backBufferMs)
         assertTrue(tight.retainBackBufferFromKeyframe)
         assertFalse(tight.prioritizeTimeOverSizeThresholds)
 
@@ -389,8 +389,8 @@ class PlaybackProfileTest {
                 totalRamBytes = TIGHT_RAM_BYTES
             )
         )
-        assertEquals(30_000, tightSlow.minBufferMs)
-        assertEquals(60_000, tightSlow.maxBufferMs)
+        assertEquals(15_000, tightSlow.minBufferMs)
+        assertEquals(50_000, tightSlow.maxBufferMs)
         assertEquals(15_000, tightSlow.backBufferMs)
         assertTrue(tightSlow.retainBackBufferFromKeyframe)
         assertEquals(TIGHT_RAM_BUFFER_BYTES.toInt(), tightSlow.targetBufferBytes)

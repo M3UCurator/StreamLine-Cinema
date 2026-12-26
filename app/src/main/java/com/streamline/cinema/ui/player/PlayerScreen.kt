@@ -212,7 +212,7 @@ private val AspectCycle = listOf(
     AspectMode.FIT, AspectMode.STRETCH, AspectMode.CROP, AspectMode.R16_9
 )
 
-private enum class OsdPanel { AUDIO, SUBTITLES, TOOLS, QUALITY, TRANSPORT, INFO, STATS }
+private enum class OsdPanel { SUBTITLES, TOOLS, QUALITY, TRANSPORT, INFO, STATS }
 
 private enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK, MORE }
 
@@ -294,6 +294,53 @@ private data class TrackChoice(
     val selected: Boolean,
     val language: String = ""
 )
+
+/**
+ * One audio track found in a single (possibly multi-audio) stream. Discovered
+ * from [Player.currentTracks] so every supported audio rendition is listed,
+ * even when the engine exposes them as tracks of one group.
+ */
+data class AudioTrackOption(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val trackGroup: Tracks.Group,
+    val format: Format,
+    val label: String,
+    val language: String?,
+    val isSelected: Boolean
+)
+
+fun extractAudioTracks(player: Player): List<AudioTrackOption> {
+    val audioGroups = player.currentTracks.groups
+        .mapIndexedNotNull { index, group ->
+            if (group.type == C.TRACK_TYPE_AUDIO) index to group else null
+        }
+
+    return audioGroups.flatMap { (groupIndex, group) ->
+        (0 until group.length).mapNotNull { trackIndex ->
+            if (!group.isTrackSupported(trackIndex)) return@mapNotNull null
+            val format = group.getTrackFormat(trackIndex)
+            val lang = format.language?.lowercase()
+            val baseName = when {
+                lang?.startsWith("en") == true -> "English"
+                lang?.startsWith("es") == true -> "Spanish"
+                !format.label.isNullOrBlank() -> format.label
+                !lang.isNullOrBlank() -> lang.uppercase()
+                else -> "Track ${trackIndex + 1}"
+            }
+            val channels = if (format.channelCount > 2) " (${format.channelCount}ch)" else ""
+            AudioTrackOption(
+                groupIndex = groupIndex,
+                trackIndex = trackIndex,
+                trackGroup = group,
+                format = format,
+                label = "$baseName$channels",
+                language = lang,
+                isSelected = group.isTrackSelected(trackIndex)
+            )
+        }
+    }
+}
 
 /**
  * A viewer's explicit track pick, kept independent of the player instance.
@@ -2030,8 +2077,10 @@ fun PlayerScreen(
                 // Then the viewer's explicit picks, which the rebuilt item
                 // would otherwise silently drop in favour of the defaults.
                 audioPick?.let { pick ->
-                    savedTrackOverride(tracksSnapshot, C.TRACK_TYPE_AUDIO, pick)?.let {
-                        explicit.setOverrideForType(it)
+                    extractAudioTracks(target).firstOrNull { it.label == pick.label }?.let { option ->
+                        explicit.setOverrideForType(
+                            TrackSelectionOverride(option.trackGroup.mediaTrackGroup, option.trackIndex)
+                        )
                         hasExplicit = true
                     }
                 }
@@ -2051,7 +2100,7 @@ fun PlayerScreen(
                 if (!dropSubtitles) {
                     var textPinned = false
                     textPick?.let { pick ->
-                        savedTrackOverride(tracksSnapshot, C.TRACK_TYPE_TEXT, pick)?.let {
+                        savedTextTrackOverride(tracksSnapshot, pick)?.let {
                             explicit.setOverrideForType(it)
                             hasExplicit = true
                             textPinned = true
@@ -2491,15 +2540,15 @@ fun PlayerScreen(
             target.setMediaItem(builder.build())
             // Re-assert the text choice before prepare: native engines read it
             // during startEngine, and Media3 keeps it for the new item.
-            val textOverride = if (dropSubtitles) null else {
-                val pick = textPick
-                val savedTracks = tracks
-                if (pick != null && savedTracks != null) {
-                    savedTrackOverride(savedTracks, C.TRACK_TYPE_TEXT, pick)
-                } else {
-                    null
+                            val textOverride = if (dropSubtitles) null else {
+                    val pick = textPick
+                    val savedTracks = tracks
+                    if (pick != null && savedTracks != null) {
+                        savedTextTrackOverride(savedTracks, pick)
+                    } else {
+                        null
+                    }
                 }
-            }
             val textParams = target.trackSelectionParameters.buildUpon()
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, dropSubtitles)
@@ -3116,8 +3165,8 @@ fun PlayerScreen(
         "Searching playable sources · $searchedCount/${searchSteps.size}"
     } else null
 
-    val audioChoices = remember(tracks) {
-        buildTrackChoices(tracks, C.TRACK_TYPE_AUDIO, ::audioTrackLabel)
+    val audioChoices = remember(tracks, playerOrNull) {
+        playerOrNull?.let { extractAudioTracks(it) } ?: emptyList()
     }
     val textChoices = remember(tracks) {
         buildTrackChoices(tracks, C.TRACK_TYPE_TEXT, ::textTrackLabel)
@@ -3173,11 +3222,13 @@ fun PlayerScreen(
         }
     }
 
-    fun selectAudio(choice: TrackChoice) {
+    fun selectAudio(choice: AudioTrackOption) {
         val target = playerOrNull ?: return
-        audioPick = SavedTrackPick(choice.label, choice.language)
+        audioPick = SavedTrackPick(choice.label, choice.language.orEmpty())
         target.trackSelectionParameters = target.trackSelectionParameters.buildUpon()
-            .setOverrideForType(TrackSelectionOverride(choice.group, choice.index))
+            .setOverrideForType(
+                TrackSelectionOverride(choice.trackGroup.mediaTrackGroup, choice.trackIndex)
+            )
             .build()
         panel = null
         interaction++
@@ -4252,30 +4303,12 @@ fun PlayerScreen(
                     }
                     row(
                         glyph = PlayerGlyph.AUDIO,
-                        label = "Audio track",
-                        value = audioChoices.firstOrNull { it.selected }?.label ?: "Auto"
+                        label = "Audio & sound",
+                        value = audioChoices.firstOrNull { it.isSelected }?.label ?: "Auto"
                     ) {
-                        panel = OsdPanel.AUDIO
-                        interaction++
-                    }
-                    row(
-                        glyph = PlayerGlyph.TUNE,
-                        label = "Audio preset",
-                        value = if (eqCustom) {
-                            "Custom"
-                        } else {
-                            WinampEqPreset.AllPresets.getOrElse(eqPreset) { WinampEqPreset.Cinema }.name
-                        }
-                    ) { cycleEqPreset() }
-                    row(PlayerGlyph.BOOST, "Picture & sound", "${volumePercent}%") {
                         panel = OsdPanel.TOOLS
                         interaction++
                     }
-                    row(
-                        glyph = PlayerGlyph.STEREO,
-                        label = "Stereo downmix",
-                        value = if (settings.forceStereoDownmix) "On" else "Off"
-                    ) { toggleStereoDownmix() }
                     if (isLive) {
                         row(
                             glyph = PlayerGlyph.FORWARD,
@@ -4366,9 +4399,8 @@ fun PlayerScreen(
     if (activePanel != null) {
         OsdPanelDialog(
             title = when (activePanel) {
-                OsdPanel.AUDIO -> "Audio tracks"
                 OsdPanel.SUBTITLES -> "Subtitles & captions"
-                OsdPanel.TOOLS -> "Visuals & audio"
+                OsdPanel.TOOLS -> "Audio & sound"
                 OsdPanel.QUALITY -> "Stream quality"
                 OsdPanel.TRANSPORT -> "Stream route"
                 OsdPanel.INFO -> "Stream info"
@@ -4384,23 +4416,6 @@ fun PlayerScreen(
             }
         ) {
             when (activePanel) {
-                OsdPanel.AUDIO -> {
-                    Chip(
-                        label = "Auto · ABR preferred",
-                        selected = audioChoices.none { it.selected },
-                        onClick = { autoAudio() }
-                    )
-                    audioChoices.forEach { choice ->
-                        Chip(
-                            label = choice.label + if (choice.selected) "  ·  ON" else "",
-                            selected = choice.selected,
-                            onClick = { selectAudio(choice) }
-                        )
-                    }
-                    if (audioChoices.isEmpty()) {
-                        Text("No switchable audio tracks in this stream.", color = Cinema.TextMuted, fontSize = 12.sp)
-                    }
-                }
                 OsdPanel.SUBTITLES -> {
                     val onlineActive = onlineSubtitlesOn && !dropSubtitles && textPick == null
                     val externalActive = externalSubtitleUri != null && !dropSubtitles &&
@@ -4591,6 +4606,27 @@ fun PlayerScreen(
                         "Gestures drive tap-to-show and drag-to-seek. Locking hides every control until you hold the unlock key.",
                         color = Cinema.TextMuted,
                         fontSize = 12.sp
+                    )
+                    SectionRow("Audio track")
+                    Chip(
+                        label = "Auto · ABR preferred",
+                        selected = audioChoices.none { it.isSelected },
+                        onClick = { autoAudio() }
+                    )
+                    audioChoices.forEach { choice ->
+                        Chip(
+                            label = choice.label + if (choice.isSelected) "  ·  ON" else "",
+                            selected = choice.isSelected,
+                            onClick = { selectAudio(choice) }
+                        )
+                    }
+                    if (audioChoices.isEmpty()) {
+                        Text("No switchable audio tracks in this stream.", color = Cinema.TextMuted, fontSize = 12.sp)
+                    }
+                    Chip(
+                        label = "Stereo downmix " + if (settings.forceStereoDownmix) "ON" else "OFF",
+                        selected = settings.forceStereoDownmix,
+                        onClick = { toggleStereoDownmix() }
                     )
                     SectionRow("Picture & sound")
                     StepperRow(
@@ -5924,29 +5960,16 @@ private fun buildExoPlayer(
     return BuiltPlayer(player, liveHeaders)
 }
 
-private fun audioTrackLabel(format: androidx.media3.common.Format, index: Int): String {
-    val language = format.language?.let { tag ->
-        runCatching { Locale.forLanguageTag(tag).displayLanguage }.getOrNull()
-    }
-    return listOfNotNull(
-        language?.takeIf { it.isNotBlank() },
-        format.label,
-        if (format.channelCount > 0) "${format.channelCount} ch" else null
-    ).ifEmpty { listOf("Track ${index + 1}") }.joinToString(" · ")
-}
-
 /**
  * Re-resolves a saved pick against the track list a player instance reports.
  * Matching on the picker's own label keeps menu and reload consistent, and a
  * track that vanished in the new instance simply leaves the default in place.
  */
-private fun savedTrackOverride(
+private fun savedTextTrackOverride(
     tracks: Tracks,
-    trackType: Int,
     pick: SavedTrackPick
 ): TrackSelectionOverride? {
-    val labeler = if (trackType == C.TRACK_TYPE_AUDIO) ::audioTrackLabel else ::textTrackLabel
-    val match = buildTrackChoices(tracks, trackType, labeler)
+    val match = buildTrackChoices(tracks, C.TRACK_TYPE_TEXT, ::textTrackLabel)
         .firstOrNull { it.label == pick.label }
         ?: return null
     return TrackSelectionOverride(match.group, match.index)

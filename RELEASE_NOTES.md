@@ -1,3 +1,15 @@
+# StreamLine Cinema v12.160
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.160 — Aspect ratio cycle button in the player top bar
+
+- **Aspect ratio in the top bar.** The player top bar now has an aspect-ratio button between the quality chip and the CC button. OK cycles Fit, Fill, Zoom and 16:9, and the button label shows the current mode. The redundant Aspect ratio row is removed from the overflow menu.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.160.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.160.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.160-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
 # StreamLine Cinema v12.159
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

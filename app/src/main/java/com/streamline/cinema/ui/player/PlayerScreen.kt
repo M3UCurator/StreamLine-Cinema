@@ -612,7 +612,6 @@ fun PlayerScreen(
     var interaction by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf<OsdPanel?>(null) }
     var channelSidebarOpen by remember { mutableStateOf(false) }
-    val sidebarFocus = remember { FocusRequester() }
     var osdFocusTarget by remember { mutableStateOf(OsdFocus.PLAY) }
     var osdFocusTick by remember { mutableIntStateOf(0) }
     // Focus zone currently holding the remote: top bar, transport or bottom bar.
@@ -4857,7 +4856,6 @@ fun PlayerScreen(
             ChannelSidebar(
                 channels = channels,
                 currentIndex = liveIndex,
-                focusRequester = sidebarFocus,
                 nowTitle = sidebarNowTitle,
                 onSelect = { index ->
                     tuneTo(index)
@@ -4874,14 +4872,6 @@ fun PlayerScreen(
                 }
             )
         }
-
-    LaunchedEffect(channelSidebarOpen) {
-        if (!channelSidebarOpen) return@LaunchedEffect
-        repeat(FOCUS_ATTEMPTS) {
-            delay(FOCUS_RETRY_MS)
-            runCatching { sidebarFocus.requestFocus() }
-        }
-    }
     }
 
     val activePanel = panel

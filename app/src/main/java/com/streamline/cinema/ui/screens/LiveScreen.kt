@@ -190,6 +190,22 @@ fun LiveScreen(
             approved = approvedIds
         )
     }
+    // Full playlist (minus hidden/kids-restricted) handed to the player so the
+    // sidebar can jump across every category, not just the filtered view.
+    val playerChannels = remember(
+        live.channels, profile.isKids, approvedIds, livePrefs.hiddenChannels
+    ) {
+        visibleLiveChannels(
+            channels = live.channels,
+            query = "",
+            searching = false,
+            favoritesOnly = false,
+            favorites = emptySet(),
+            hidden = livePrefs.hiddenChannels.keys,
+            isKids = profile.isKids,
+            approved = approvedIds
+        )
+    }
     val deadKeys = remember(channels, health) {
         channels.filter { health[it.key]?.dead == true }.map { it.key }.toSet()
     }
@@ -470,8 +486,8 @@ fun LiveScreen(
                             onPlay(
                                 option,
                                 channel.name,
-                                channels,
-                                channels.indexOf(channel)
+                                playerChannels,
+                                playerChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0)
                             )
                         }
                     }
@@ -844,8 +860,8 @@ fun LiveScreen(
                                                                 onPlay(
                                                                     option,
                                                                     channel.name,
-                                                                    channels,
-                                                                    channels.indexOf(channel)
+                                                                    playerChannels,
+                                                                    playerChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0)
                                                                 )
                                                             }
                                                         }

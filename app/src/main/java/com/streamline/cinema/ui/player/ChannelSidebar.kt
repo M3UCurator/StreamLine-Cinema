@@ -26,8 +26,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -53,7 +53,6 @@ import kotlinx.coroutines.launch
 fun ChannelSidebar(
     channels: List<LiveChannel>,
     currentIndex: Int,
-    focusRequester: FocusRequester = remember { FocusRequester() },
     nowTitle: (LiveChannel) -> String? = { null },
     onSelect: (Int) -> Unit,
     onClose: () -> Unit
@@ -77,13 +76,14 @@ fun ChannelSidebar(
     }
 
     val safeIndex = currentIndex.coerceIn(0, channels.lastIndex)
-    val currentGroup = channels[safeIndex].category?.takeIf { it.isNotBlank() } ?: "All"
+    val currentGroup = channels[safeIndex].category?.trim()?.takeIf { it.isNotBlank() } ?: "All"
 
-    // Provider-ordered groups, each mapped to its first channel index in one pass.
+    // Provider-ordered groups, each mapped to its first channel index. Trim so
+    // the same category with stray spaces is not split into two pills.
     val groupFirstIndex = remember(channels) {
         val map = linkedMapOf<String, Int>()
         channels.forEachIndexed { index, channel ->
-            val group = channel.category?.takeIf { it.isNotBlank() } ?: "All"
+            val group = channel.category?.trim()?.takeIf { it.isNotBlank() } ?: "All"
             if (group !in map) map[group] = index
         }
         if (map.isEmpty()) map["All"] = 0
@@ -95,11 +95,11 @@ fun ChannelSidebar(
 
     val filteredChannels = remember(channels, selectedGroup) {
         if (selectedGroup == "All") channels
-        else channels.filter { (it.category?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup }
+        else channels.filter { (it.category?.trim()?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup }
     }
     val originalIndices = remember(channels, selectedGroup) {
         if (selectedGroup == "All") channels.indices.toList()
-        else channels.indices.filter { (channels[it].category?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup }
+        else channels.indices.filter { (channels[it].category?.trim()?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup }
     }
 
     val listState = rememberLazyListState()
@@ -108,12 +108,14 @@ fun ChannelSidebar(
 
     // One requester per original channel keeps focus stable across filters.
     val focusRequesters = remember(channels.size) { List(channels.size) { FocusRequester() } }
+    // One requester per category chip for D-pad up/down handoff.
+    val groupFocusRequesters = remember(groups.size) { List(groups.size) { FocusRequester() } }
 
     val initialFilteredIndex = remember(selectedGroup, originalIndices, safeIndex) {
         originalIndices.indexOf(safeIndex).coerceAtLeast(0)
     }
 
-    // Scroll the category strip so the active chip stays in view.
+    // Keep the active category chip visible in the strip.
     LaunchedEffect(selectedGroup) {
         val idx = groups.indexOf(selectedGroup)
         if (idx >= 0) runCatching { groupListState.scrollToItem(idx) }
@@ -171,12 +173,23 @@ fun ChannelSidebar(
                             }
                         },
                         compact = true,
-                        modifier = Modifier.focusProperties {
-                            down = focusRequesters.getOrElse(
-                                groupFirstIndex[group]?.takeIf { it >= 0 } ?: safeIndex
-                            ) { focusRequester }
-                            up = FocusRequester.Cancel
-                        }
+                        modifier = Modifier
+                            .focusRequester(
+                                groupFocusRequesters.getOrElse(groups.indexOf(group)) { FocusRequester() }
+                            )
+                            .onFocusChanged { state ->
+                                if (state.isFocused) {
+                                    selectedGroup = group
+                                    val idx = groups.indexOf(group)
+                                    if (idx >= 0) scope.launch { runCatching { groupListState.scrollToItem(idx) } }
+                                }
+                            }
+                            .focusProperties {
+                                down = focusRequesters.getOrElse(
+                                    groupFirstIndex[group]?.takeIf { it >= 0 } ?: safeIndex
+                                ) { FocusRequester.Cancel }
+                                up = FocusRequester.Cancel
+                            }
                     )
                 }
             }
@@ -211,12 +224,21 @@ fun ChannelSidebar(
                                 )
                                 .focusRequester(focusRequesters[originalIndex])
                                 .focusProperties {
-                                    up = upOriginal?.let { focusRequesters[it] } ?: FocusRequester.Cancel
+                                    // Up from the first row returns to the active
+                                    // category chip; down at the last row stays put.
+                                    up = upOriginal?.let { focusRequesters[it] }
+                                        ?: groupFocusRequesters.getOrNull(groups.indexOf(selectedGroup))
+                                        ?: FocusRequester.Cancel
                                     down = downOriginal?.let { focusRequesters[it] } ?: FocusRequester.Cancel
                                     left = FocusRequester.Cancel
                                     right = FocusRequester.Cancel
                                 }
-                                .onFocusChanged { focused = it.isFocused }
+                                .onFocusChanged { state ->
+                                    focused = state.isFocused
+                                    if (state.isFocused) {
+                                        scope.launch { runCatching { listState.scrollToItem(filteredPos) } }
+                                    }
+                                }
                                 .clickable { onSelect(originalIndex) }
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically

@@ -1,3 +1,11 @@
+# StreamLine Cinema v12.171
+
+## New in 12.171 — Sidebar categories and D-pad navigation
+
+- **All playlist categories in the sidebar.** The player receives the full channel list (minus hidden and kids-restricted channels) so the sidebar can jump across every category, not just the filtered view.
+- **D-pad navigation between categories and channels.** Down from a category chip opens its first channel; Up from the first channel returns to the category strip; Left and Right move between categories.
+- **Large-list scrolling.** Focused channel rows and the active category chip scroll into view, even far down a group.
+
 # StreamLine Cinema v12.170
 
 ## New in 12.170 — Channel sidebar performance and focus

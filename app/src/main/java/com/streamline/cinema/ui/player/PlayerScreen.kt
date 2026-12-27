@@ -750,18 +750,12 @@ fun PlayerScreen(
                 .map { it.key to it.value }
         }
     }
-    // Live HLS/DASH renditions arrive as video tracks; cap ABR at a chosen height.
-    val liveQualityChoices = remember(tracks, isLive, settings.qualityLimit) {
-        if (isLive) {
-            videoQualityChoices(tracks).filterNot { settings.qualityLimit.excludes(it.second) }
-        } else {
-            emptyList()
-        }
+    // Live HLS/DASH and adaptive VOD publish their renditions as video tracks.
+    // The top-bar Quality pill cycles these presets and caps the running player.
+    val qualityPresetChoices = remember(tracks, settings.qualityLimit) {
+        getAvailableQualityPresets(tracks, settings.qualityLimit)
     }
-    var qualityCap by remember(current?.url) { mutableIntStateOf(0) }
-    val qualityCapLabel = liveQualityChoices.firstOrNull { it.second == qualityCap }?.first
-    val qualityLabel = if (liveQualityChoices.isNotEmpty()) qualityCapLabel ?: "AUTO" else currentQuality
-    val qualityVisible = qualityChoices.size >= 2 || liveQualityChoices.isNotEmpty()
+    var qualityPreset by remember(current?.url) { mutableStateOf(StreamQualityPreset.AUTO) }
     var onlineSubtitlesOn by remember(current?.url, itemKey) { mutableStateOf(false) }
     // ON · auto is a standing request: a live tune (or a zap on the retained
     // engine) can publish its text groups after the viewer pressed it, and a
@@ -2742,36 +2736,22 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(playerOrNull, profile.abr) {
-        val target = playerOrNull ?: return@LaunchedEffect
-        target.trackSelectionParameters = target.trackSelectionParameters.buildUpon()
-            .setForceHighestSupportedBitrate(!profile.abr)
-            .build()
-    }
-
-    // Video ceiling for every source, live and VOD alike: the quality setting's
-    // tier and everything below it, with ABR free to step further down. The
-    // exclusion setting is a hard ceiling: it hides everything above its tier.
-    // A decoder that drops frames pulls this source down to 720p for the rest
-    // of playback. Rebuilt on the running player, never by a teardown.
+    // Video ceiling for every source, live and VOD alike: the quick quality
+    // preset caps the running player, then the quality setting's tier, the
+    // bandwidth cap and the dropped-frame fallback clamp it further. A fixed
+    // preset leaves ABR free to step below the cap; AUTO restores the full
+    // ladder, and only the ABR setting selects fixed-highest. Rebuilt on the
+    // running player, never by a teardown.
     LaunchedEffect(
         playerOrNull,
-        qualityCap,
+        qualityPreset,
         profile.maxResolution,
         profile.bandwidthCap,
+        profile.abr,
         droppedFrameCapHeight
     ) {
-        val target = playerOrNull ?: return@LaunchedEffect
-        val cap = profile.maxResolution
-        val maxHeight = listOfNotNull(
-            cap.maxHeight.takeIf { it > 0 },
-            qualityCap.takeIf { it > 0 },
-            droppedFrameCapHeight.takeIf { it > 0 }
-        ).minOrNull() ?: Int.MAX_VALUE
-        val builder = target.trackSelectionParameters.buildUpon()
-            .applyBandwidthCap(profile.bandwidthCap)
-        builder.setMaxVideoSize(cap.maxWidth, maxHeight)
-        target.trackSelectionParameters = builder.build()
+        val target = playerOrNull as? ExoPlayer ?: return@LaunchedEffect
+        applyVideoCeiling(target, effectiveVideoCeiling(qualityPreset, profile, droppedFrameCapHeight))
     }
 
     LaunchedEffect(playerOrNull, current?.url) {
@@ -3157,6 +3137,20 @@ fun PlayerScreen(
             else -> item.title
         }
     }
+    val qualityLabel = when {
+        qualityPreset != StreamQualityPreset.AUTO -> qualityPreset.badge
+        isLive -> "AUTO"
+        else -> currentQuality
+    }
+    val qualitySourceSwitchable = qualityChoices.size >= 2
+    val qualityPresetSupported = playerOrNull is ExoPlayer && profileAdaptive &&
+        qualityPresetChoices.size > 1
+    val qualityVisible = qualitySourceSwitchable || qualityPresetSupported
+    // VLC and MPV cannot change renditions while running: their Quality pill
+    // only stays when it cycles source quality, and is hidden otherwise.
+    val qualityShown = playerOrNull !is NativeEnginePlayer || qualitySourceSwitchable
+    val showQualityPresets = playerOrNull is ExoPlayer && profileAdaptive &&
+        qualityPresetChoices.size > 1 && (isLive || qualityChoices.isEmpty())
     val qualityBadge = compactQualityBadge(qualityLabel, videoPixelSize)
     LaunchedEffect(qualityBadge) { osd.qualityBadge = qualityBadge }
 
@@ -4155,6 +4149,7 @@ fun PlayerScreen(
                 nextEnabled = if (isLive) liveIndex < channels.lastIndex else nextSlot != null,
                 nextHighlight = nextHighlight,
                 skipLabel = if (isLive) null else skipLabel,
+                qualityShown = qualityShown,
                 qualityClickable = qualityVisible,
                 subtitlesOn = !dropSubtitles,
                 aspectRatioLabel = aspectMode.label,
@@ -4172,8 +4167,45 @@ fun PlayerScreen(
                 onDismiss = ::hideOsd,
                 onBack = { leavePlayer() },
                 onQuality = {
-                    panel = OsdPanel.QUALITY
-                    interaction++
+                    val exo = playerOrNull as? ExoPlayer
+                    when {
+                        // VOD with several sources cycles source quality.
+                        !isLive && qualityChoices.size >= 2 -> {
+                            val currentIndex = qualityChoices.indexOfFirst {
+                                it.first == currentQuality
+                            }
+                            val nextIndex = if (currentIndex < 0) {
+                                0
+                            } else {
+                                (currentIndex + 1) % qualityChoices.size
+                            }
+                            val targetIndex = qualityChoices[nextIndex].second
+                            if (targetIndex != optionIndex) {
+                                chooseOption(targetIndex, resume = true)
+                            } else {
+                                interaction++
+                            }
+                        }
+                        // Live and adaptive streams cycle the track-selection preset.
+                        exo != null && profileAdaptive && qualityPresetChoices.size > 1 -> {
+                            qualityPreset = cycleStreamQuality(
+                                exo,
+                                qualityPreset,
+                                qualityPresetChoices,
+                                profile,
+                                droppedFrameCapHeight
+                            )
+                            interaction++
+                        }
+                        else -> {
+                            // VLC and MPV have no preset toggle; never open an
+                            // empty quality panel for them.
+                            if (playerOrNull !is NativeEnginePlayer) {
+                                panel = OsdPanel.QUALITY
+                            }
+                            interaction++
+                        }
+                    }
                 },
                 onToggleSubtitles = {
                     if (dropSubtitles) enableCaptions() else selectText(null)
@@ -4730,37 +4762,45 @@ fun PlayerScreen(
                     }
                 }
                 OsdPanel.QUALITY -> {
-                    if (liveQualityChoices.isNotEmpty()) {
-                        SectionRow("Live quality limit")
+                    if (showQualityPresets) {
+                        SectionRow(if (isLive) "Live quality limit" else "Stream quality")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Chip(
-                                label = "AUTO" + if (qualityCap == 0) "  ·  ON" else "",
-                                selected = qualityCap == 0,
-                                onClick = {
-                                    qualityCap = 0
-                                    interaction++
-                                }
-                            )
-                            liveQualityChoices.forEach { (label, height) ->
+                            qualityPresetChoices.forEach { preset ->
                                 Chip(
-                                    label = label + if (qualityCap == height) "  ·  ON" else "",
-                                    selected = qualityCap == height,
+                                    label = preset.badge +
+                                        if (qualityPreset == preset) "  ·  ON" else "",
+                                    selected = qualityPreset == preset,
                                     onClick = {
-                                        qualityCap = height
+                                        qualityPreset = preset
+                                        (playerOrNull as? ExoPlayer)?.let { exo ->
+                                            applyVideoCeiling(
+                                                exo,
+                                                effectiveVideoCeiling(
+                                                    preset,
+                                                    profile,
+                                                    droppedFrameCapHeight
+                                                )
+                                            )
+                                        }
                                         interaction++
                                     }
                                 )
                             }
                         }
                         Text(
-                            "Caps the live stream at this rendition. ABR can still step below " +
-                                "it when bandwidth drops; Auto lets it use the full ladder.",
+                            if (isLive) {
+                                "Caps the live stream at this rendition. ABR can still step below " +
+                                    "it when bandwidth drops; Auto lets it use the full ladder."
+                            } else {
+                                "Caps the stream at this rendition. Auto lets the player use the " +
+                                    "full ladder."
+                            },
                             color = Cinema.TextMuted,
                             fontSize = 12.sp
                         )
                     }
                     if (qualityChoices.isNotEmpty()) {
-                        SectionRow(if (liveQualityChoices.isNotEmpty()) "Source quality" else "Stream quality")
+                        SectionRow(if (showQualityPresets) "Source quality" else "Stream quality")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             qualityChoices.forEach { (label, index) ->
                                 Chip(
@@ -5082,30 +5122,6 @@ private fun compactQualityBadge(label: String?, size: IntSize): String {
         size.height > 0 -> "SD"
         else -> "AUTO"
     }
-}
-
-/** Distinct supported video heights in a live adaptive stream, best first. */
-private fun videoQualityChoices(tracks: Tracks?): List<Pair<String, Int>> {
-    val heights = sortedSetOf<Int>()
-    tracks?.groups.orEmpty()
-        .filter { it.type == C.TRACK_TYPE_VIDEO }
-        .forEach { group ->
-            for (index in 0 until group.length) {
-                if (!group.isTrackSupported(index)) continue
-                val height = group.getTrackFormat(index).height
-                if (height > 0) heights += height
-            }
-        }
-    if (heights.size < 2) return emptyList()
-    return heights.sortedDescending()
-        .map { height -> qualityHeightLabel(height) to height }
-        .distinctBy { it.first }
-}
-
-private fun qualityHeightLabel(height: Int): String = when {
-    height >= 4320 -> "8K"
-    height >= 2160 -> "4K"
-    else -> "${height}p"
 }
 
 @Composable

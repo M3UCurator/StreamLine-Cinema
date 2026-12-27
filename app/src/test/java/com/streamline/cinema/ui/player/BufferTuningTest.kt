@@ -30,7 +30,7 @@ class BufferTuningTest {
         assertEquals(VOD_TUNED_WINDOW, progressive)
     }
 
-    /** Fast start must mean fast for live only; HLS/DASH VOD gets the file gates. */
+    /** Fast start gives live HLS the 3–10 s fast-zap profile; VOD keeps its own gates. */
     @Test
     fun adaptiveFastStartSplitsLiveFromVod() {
         val vod = bufferWindow(BufferTier.BALANCED, adaptive = true, lowLatency = true, lowRam = false)
@@ -41,16 +41,19 @@ class BufferTuningTest {
             lowRam = false,
             live = true
         )
-        assertEquals(5_000, live.minBufferMs)
-        assertEquals(30_000, live.maxBufferMs)
-        assertEquals(2_500, live.bufferForPlaybackMs)
-        assertEquals(5_000, live.bufferForPlaybackAfterRebufferMs)
+        assertEquals(LIVE_IPTV_WINDOW, live)
+        assertEquals(3_000, live.minBufferMs)
+        assertEquals(10_000, live.maxBufferMs)
+        assertEquals(1_200, live.bufferForPlaybackMs)
+        assertEquals(3_000, live.bufferForPlaybackAfterRebufferMs)
         assertEquals(0, live.backBufferMs)
+        assertTrue(!live.retainBackBufferFromKeyframe)
+        assertTrue(live.prioritizeTimeOverSizeThresholds)
 
         assertTrue(live.minBufferMs < vod.minBufferMs)
         assertTrue(live.maxBufferMs < vod.maxBufferMs)
-        assertEquals(live.bufferForPlaybackMs, vod.bufferForPlaybackMs)
-        assertTrue(live.bufferForPlaybackAfterRebufferMs <= vod.bufferForPlaybackAfterRebufferMs)
+        assertTrue(live.bufferForPlaybackMs < vod.bufferForPlaybackMs)
+        assertTrue(live.bufferForPlaybackAfterRebufferMs < vod.bufferForPlaybackAfterRebufferMs)
 
         // Fast start off relaxes live, but VOD keeps the VOD-tuned window.
         val relaxedVod = bufferWindow(BufferTier.BALANCED, adaptive = true, lowLatency = false, lowRam = false)
@@ -62,10 +65,15 @@ class BufferTuningTest {
             live = true
         )
         assertEquals(VOD_TUNED_WINDOW, relaxedVod)
+        assertEquals(6_000, relaxedLive.minBufferMs)
+        assertEquals(30_000, relaxedLive.maxBufferMs)
+        assertEquals(3_500, relaxedLive.bufferForPlaybackMs)
+        assertEquals(6_000, relaxedLive.bufferForPlaybackAfterRebufferMs)
+        assertEquals(0, relaxedLive.backBufferMs)
         assertTrue(relaxedVod.minBufferMs > relaxedLive.minBufferMs)
         assertTrue(relaxedVod.bufferForPlaybackAfterRebufferMs <= relaxedLive.bufferForPlaybackAfterRebufferMs)
 
-        // Progressive files keep the VOD-tuned window even when marked live.
+        // TS .ts live is not adaptive; it gets the live profile, not the VOD window.
         val fileLive = bufferWindow(
             BufferTier.BALANCED,
             adaptive = false,
@@ -73,7 +81,52 @@ class BufferTuningTest {
             lowRam = false,
             live = true
         )
-        assertEquals(VOD_TUNED_WINDOW, fileLive)
+        assertEquals(LIVE_IPTV_WINDOW, fileLive)
+    }
+
+    /** Every live branch drops the rewind tail, including LEAN, low-RAM and TS .ts. */
+    @Test
+    fun liveDropsTheBackBufferOnEveryBranch() {
+        BufferTier.entries.forEach { tier ->
+            listOf(true, false).forEach { adaptive ->
+                listOf(true, false).forEach { lowLatency ->
+                    listOf(true, false).forEach { lowRam ->
+                        val window = bufferWindow(tier, adaptive, lowLatency, lowRam, live = true)
+                        assertEquals(0, window.backBufferMs)
+                        assertTrue(!window.retainBackBufferFromKeyframe)
+                    }
+                }
+            }
+        }
+
+        // LEAN live keeps its short window and gates, with no rewind tail.
+        val leanLive = bufferWindow(
+            BufferTier.LEAN, adaptive = true, lowLatency = true, lowRam = false, live = true
+        )
+        assertEquals(2_000, leanLive.minBufferMs)
+        assertEquals(15_000, leanLive.maxBufferMs)
+        assertEquals(1_000, leanLive.bufferForPlaybackMs)
+        assertEquals(2_000, leanLive.bufferForPlaybackAfterRebufferMs)
+        assertEquals(0, leanLive.backBufferMs)
+
+        // Low-RAM live uses the live profile with the byte budget binding.
+        val lowRamLive = bufferWindow(
+            BufferTier.BALANCED, adaptive = true, lowLatency = true, lowRam = true, live = true
+        )
+        assertEquals(3_000, lowRamLive.minBufferMs)
+        assertEquals(10_000, lowRamLive.maxBufferMs)
+        assertEquals(1_200, lowRamLive.bufferForPlaybackMs)
+        assertEquals(3_000, lowRamLive.bufferForPlaybackAfterRebufferMs)
+        assertEquals(0, lowRamLive.backBufferMs)
+        assertTrue(!lowRamLive.prioritizeTimeOverSizeThresholds)
+
+        // TS .ts live gets the live profile on any tier, even with fast start off.
+        BufferTier.entries.forEach { tier ->
+            val tsLive = bufferWindow(
+                tier, adaptive = false, lowLatency = false, lowRam = false, live = true
+            )
+            assertEquals(LIVE_IPTV_WINDOW, tsLive)
+        }
     }
 
     /** Progressive files, including the high-capacity pin, get the full headroom. */
@@ -473,6 +526,9 @@ class BufferTuningTest {
                 bufferWindow(tier, adaptive = true, lowLatency = false, lowRam = false),
                 bufferWindow(tier, adaptive = true, lowLatency = true, lowRam = false),
                 bufferWindow(tier, adaptive = true, lowLatency = true, lowRam = false, live = true),
+                bufferWindow(tier, adaptive = false, lowLatency = true, lowRam = false, live = true),
+                bufferWindow(tier, adaptive = true, lowLatency = true, lowRam = true, live = true),
+                bufferWindow(tier, adaptive = false, lowLatency = true, lowRam = true, live = true),
                 bufferWindow(tier, adaptive = false, lowLatency = true, lowRam = false),
                 bufferWindow(tier, adaptive = true, lowLatency = true, lowRam = true),
                 bufferWindow(

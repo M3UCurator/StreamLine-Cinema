@@ -1,8 +1,166 @@
 package com.streamline.cinema.ui.player
 
+import androidx.compose.runtime.Immutable
+import androidx.media3.common.C
+import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.ExoPlayer
 import com.streamline.cinema.data.PlaybackOption
 import com.streamline.cinema.data.QualityLimit
 import com.streamline.cinema.data.SourceSizeLimit
+
+/**
+ * Quick-toggle stream quality presets for the top-bar Quality pill. A preset
+ * caps the player's video track size and bitrate; AUTO removes the preset cap.
+ */
+@Immutable
+enum class StreamQualityPreset(
+    val badge: String,
+    val maxWidth: Int,
+    val maxHeight: Int,
+    val maxBitrate: Int = Int.MAX_VALUE
+) {
+    AUTO("AUTO", Int.MAX_VALUE, Int.MAX_VALUE),
+    FHD("FHD", 1920, 1080),
+    HD("HD", 1280, 720),
+    SD("SD", 854, 480);
+
+    fun next(): StreamQualityPreset {
+        val values = entries
+        return values[(ordinal + 1) % values.size]
+    }
+}
+
+/** Distinct supported video heights in a stream, lowest first. */
+internal fun videoTrackHeights(tracks: Tracks?): List<Int> {
+    val heights = sortedSetOf<Int>()
+    tracks?.groups.orEmpty()
+        .filter { it.type == C.TRACK_TYPE_VIDEO }
+        .forEach { group ->
+            for (index in 0 until group.length) {
+                if (!group.isTrackSupported(index)) continue
+                val height = group.getTrackFormat(index).height
+                if (height > 0) heights += height
+            }
+        }
+    return heights.toList()
+}
+
+/** Presets the stream can show, in cycle order, without exceeding [qualityLimit]. */
+internal fun availableQualityPresets(
+    heights: Collection<Int>,
+    qualityLimit: QualityLimit = QualityLimit.OFF
+): List<StreamQualityPreset> {
+    if (heights.isEmpty()) return listOf(StreamQualityPreset.AUTO)
+    return buildList {
+        add(StreamQualityPreset.AUTO)
+        if (heights.any { it >= 1080 }) add(StreamQualityPreset.FHD)
+        if (heights.any { it in 720..1079 }) add(StreamQualityPreset.HD)
+        if (heights.any { it in 1..719 }) add(StreamQualityPreset.SD)
+    }.filter { preset ->
+        preset == StreamQualityPreset.AUTO || !qualityLimit.excludes(preset.maxHeight)
+    }
+}
+
+/** Presets the running player can actually cycle through right now. */
+internal fun getAvailableQualityPresets(player: ExoPlayer): List<StreamQualityPreset> =
+    availableQualityPresets(videoTrackHeights(player.currentTracks))
+
+/** Presets offered for a track snapshot under the configured quality ceiling. */
+internal fun getAvailableQualityPresets(
+    tracks: Tracks?,
+    qualityLimit: QualityLimit = QualityLimit.OFF
+): List<StreamQualityPreset> =
+    availableQualityPresets(videoTrackHeights(tracks), qualityLimit)
+
+/** The next preset in the available cycle; a stale current preset starts at the top. */
+internal fun nextQualityPreset(
+    available: List<StreamQualityPreset>,
+    current: StreamQualityPreset
+): StreamQualityPreset {
+    if (available.isEmpty()) return StreamQualityPreset.AUTO
+    val currentIndex = available.indexOf(current)
+    val nextIndex = if (currentIndex < 0) 0 else (currentIndex + 1) % available.size
+    return available[nextIndex]
+}
+
+/**
+ * Applies a preset cap to the running ExoPlayer. AUTO restores the uncapped
+ * ceiling; a fixed preset caps the video track and leaves ABR in control under
+ * that cap, so a slow line can still step below the chosen quality.
+ */
+internal fun applyStreamQuality(player: ExoPlayer, preset: StreamQualityPreset) {
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+        .setMaxVideoSize(preset.maxWidth, preset.maxHeight)
+        .setMaxVideoBitrate(preset.maxBitrate)
+        .build()
+}
+
+/**
+ * Cycles to the next preset. With a [profile], the combined ceiling (preset
+ * plus quality limit, bandwidth cap and dropped-frame cap) is applied at once,
+ * so cycling back to AUTO never briefly lifts the app's own limits.
+ */
+internal fun cycleStreamQuality(
+    player: ExoPlayer,
+    current: StreamQualityPreset,
+    available: List<StreamQualityPreset> = getAvailableQualityPresets(player),
+    profile: PlaybackProfile? = null,
+    droppedFrameCapHeight: Int = 0
+): StreamQualityPreset {
+    val next = nextQualityPreset(available, current)
+    if (profile != null) {
+        applyVideoCeiling(player, effectiveVideoCeiling(next, profile, droppedFrameCapHeight))
+    } else {
+        applyStreamQuality(player, next)
+    }
+    return next
+}
+
+/** The effective video ceiling from the quick preset and the app's own caps. */
+internal data class VideoCeiling(
+    val maxWidth: Int,
+    val maxHeight: Int,
+    val maxBitrate: Int,
+    val forceHighest: Boolean
+)
+
+internal fun effectiveVideoCeiling(
+    preset: StreamQualityPreset,
+    profile: PlaybackProfile,
+    droppedFrameCapHeight: Int = 0
+): VideoCeiling {
+    val cap = profile.maxResolution
+    val maxWidth = minOf(cap.maxWidth, preset.maxWidth)
+    val maxHeight = listOf(
+        cap.maxHeight.takeIf { it > 0 } ?: Int.MAX_VALUE,
+        preset.maxHeight,
+        droppedFrameCapHeight.takeIf { it > 0 } ?: Int.MAX_VALUE
+    ).minOrNull() ?: Int.MAX_VALUE
+    val maxBitrate = listOf(
+        profile.bandwidthCap.bitsPerSecond.takeIf { it > 0 } ?: Int.MAX_VALUE,
+        preset.maxBitrate
+    ).minOrNull() ?: Int.MAX_VALUE
+    return VideoCeiling(
+        maxWidth = maxWidth,
+        maxHeight = maxHeight,
+        maxBitrate = maxBitrate,
+        // Only the ABR setting may pin the highest rendition; a fixed quality
+        // preset caps the ladder and leaves ABR free to step below it.
+        forceHighest = !profile.abr
+    )
+}
+
+/** Writes a computed ceiling to the running player in one update. */
+internal fun applyVideoCeiling(player: ExoPlayer, ceiling: VideoCeiling) {
+    val updated = player.trackSelectionParameters.buildUpon()
+        .setMaxVideoSize(ceiling.maxWidth, ceiling.maxHeight)
+        .setMaxVideoBitrate(ceiling.maxBitrate)
+        .setForceHighestSupportedBitrate(ceiling.forceHighest)
+        .build()
+    if (updated != player.trackSelectionParameters) {
+        player.trackSelectionParameters = updated
+    }
+}
 
 private val QUALITY_PATTERN = Regex(
     "(?i)\\b(8k|4k|4320p|2160p|1440p|1080p|720p|576p|540p|480p|360p|240p)\\b"

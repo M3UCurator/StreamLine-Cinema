@@ -16,8 +16,8 @@ import com.streamline.cinema.data.QualityLimit
 import java.util.Locale
 
 /**
- * The five DefaultLoadControl numbers a playback start needs. Low-RAM devices
- * use a fixed window (min == max) and a byte budget instead of a long one.
+ * The DefaultLoadControl values a playback start needs. Low-RAM devices use a
+ * fixed window (min == max) and a byte budget instead of a long one.
  */
 internal data class BufferWindow(
     val minBufferMs: Int,
@@ -29,7 +29,7 @@ internal data class BufferWindow(
     val prioritizeTimeOverSizeThresholds: Boolean = true
 )
 
-// Playback gates. The start gate waits for 3.5 s of media before the first
+// VOD playback gates. The start gate waits for 3.5 s of media before the first
 // frame, which is what separates a steady open from a stuttering one at 1080p.
 // The re-buffer gate waits for 8 s once playback has stalled, so a link that
 // dips keeps a continuous picture instead of oscillating in and out of
@@ -39,11 +39,24 @@ internal data class BufferWindow(
 private const val START_MS = 3_500
 private const val REBUFFER_MS = 8_000
 
-// Live adaptive streams keep lower gates than VOD, but not a razor-thin one:
-// 2.5 s of pre-roll and a 5 s re-buffer gate absorb one short network jitter
-// without adding a VOD-sized delay to every channel switch or recovery.
-private const val LIVE_START_MS = 2_500
-private const val LIVE_REBUFFER_MS = 5_000
+// Live IPTV (HLS .m3u8 and TS .ts) profile for fast channel switching: a
+// 3–10 s forward window, a 1.2 s start gate and a 3 s re-buffer gate, with no
+// rewind tail. Both live gates are lower than the VOD gates (2.5 s / 5 s), so a
+// zap or a recovery does not wait for a VOD-sized cushion.
+internal const val LIVE_MIN_BUFFER_MS = 3_000
+internal const val LIVE_MAX_BUFFER_MS = 10_000
+private const val LIVE_START_MS = 1_200
+private const val LIVE_REBUFFER_MS = 3_000
+
+internal val LIVE_IPTV_WINDOW = BufferWindow(
+    minBufferMs = LIVE_MIN_BUFFER_MS,
+    maxBufferMs = LIVE_MAX_BUFFER_MS,
+    bufferForPlaybackMs = LIVE_START_MS,
+    bufferForPlaybackAfterRebufferMs = LIVE_REBUFFER_MS,
+    backBufferMs = 0,
+    retainBackBufferFromKeyframe = false,
+    prioritizeTimeOverSizeThresholds = true
+)
 
 // VOD-tuned DefaultLoadControl: a deeper forward window and longer re-buffer
 // cushion than live, with a short rewind tail kept from keyframes for smooth
@@ -94,7 +107,7 @@ internal val VOD_TUNED_WINDOW = BufferWindow(
 /**
  * The window the "High-capacity buffering" switch requests on MP4/MKV: a 30 s
  * fill before playback may start, 90 s of forward buffer to ride out a line
- * that dips, and the shared 2.5 s / 8 s start and re-buffer gates.
+ * that dips, a 2.5 s start gate and an 8 s re-buffer gate.
  */
 internal val HIGH_CAPACITY_VOD_WINDOW = BufferWindow(
     minBufferMs = 30_000,
@@ -107,13 +120,21 @@ internal val HIGH_CAPACITY_VOD_WINDOW = BufferWindow(
 )
 
 /**
- * The tier moves the forward window and the rewind retention; the start and
- * re-buffer gates come from [START_MS] and [REBUFFER_MS], except on the live
- * fast-start window, where recovery latency matters more than headroom.
+ * [live] selects the Live IPTV (HLS .m3u8 and TS .ts) profile first, whatever
+ * the VOD tier and the high-capacity switch say:
+ *  - normal RAM uses [LIVE_IPTV_WINDOW] (3–10 s, 1.2 s start, 3 s re-buffer)
+ *    for live HLS and live TS, with two exceptions:
+ *      - adaptive LEAN live keeps its shorter 2–15 s window with 1 s / 2 s
+ *        gates for weak lines;
+ *      - adaptive live with fast start off keeps the relaxed 6–30 s window
+ *        with the 3.5 s / 6 s gates.
+ *  - low-RAM live uses [LIVE_IPTV_WINDOW] with time priority off, so the byte
+ *    budget binds and [planBuffer] shortens the window to what fits.
+ *  - every live window keeps a 0 s back buffer: live streams do not use rewind.
  *
- * [live] keeps the shorter live window: with fast start live uses the
- * low-latency pair, while BALANCED VOD uses [VOD_TUNED_WINDOW] so a film gets
- * the deeper forward and re-buffer cushion and a zap does not pay that delay.
+ * For VOD, the tier moves the forward window and the back buffer; the start
+ * and re-buffer gates come from [START_MS], [REBUFFER_MS] or
+ * [VOD_TUNED_WINDOW].
  *
  * [highCapacityVod] requests the progressive MP4/MKV window
  * [HIGH_CAPACITY_VOD_WINDOW] whatever the tier says, including on the low-RAM
@@ -130,6 +151,20 @@ internal fun bufferWindow(
     highCapacityVod: Boolean = false,
     live: Boolean = false
 ): BufferWindow {
+    // Live IPTV (HLS .m3u8 and TS .ts): keep a short fast-zap window and drop
+    // the rewind tail in every branch, including LEAN, low-RAM and TS links.
+    if (live) {
+        return when {
+            lowRam -> LIVE_IPTV_WINDOW.copy(prioritizeTimeOverSizeThresholds = false)
+            adaptive && tier == BufferTier.LEAN ->
+                BufferWindow(2_000, 15_000, 1_000, 2_000, 0)
+            adaptive && !lowLatency ->
+                // Relaxed live keeps the smaller live window, not the VOD one,
+                // and still no rewind tail.
+                BufferWindow(6_000, 30_000, START_MS, 6_000)
+            else -> LIVE_IPTV_WINDOW
+        }
+    }
     if (!adaptive && highCapacityVod) return HIGH_CAPACITY_VOD_WINDOW
     if (lowRam) {
         val fixed = when {
@@ -172,28 +207,15 @@ internal fun bufferWindow(
     if (adaptive) {
         return when (tier) {
             BufferTier.LEAN -> BufferWindow(2_000, 15_000, 1_000, 2_000, 10_000)
-            BufferTier.BALANCED -> when {
-                live && lowLatency ->
-                    // Live keeps the fast-start trade: one missed segment fetch
-                    // must not cost five extra seconds on every zap.
-                    BufferWindow(5_000, 30_000, LIVE_START_MS, LIVE_REBUFFER_MS)
-                live ->
-                    // Relaxed live keeps the smaller live window, not the VOD one.
-                    BufferWindow(6_000, 30_000, START_MS, 6_000)
-                else -> VOD_TUNED_WINDOW
-            }
-            BufferTier.GENEROUS -> if (live) {
-                BufferWindow(8_000, 60_000, LIVE_START_MS, LIVE_REBUFFER_MS)
-            } else {
-                BufferWindow(
-                    45_000,
-                    90_000,
-                    VOD_START_MS,
-                    VOD_REBUFFER_MS,
-                    30_000,
-                    retainBackBufferFromKeyframe = true
-                )
-            }
+            BufferTier.BALANCED -> VOD_TUNED_WINDOW
+            BufferTier.GENEROUS -> BufferWindow(
+                45_000,
+                90_000,
+                VOD_START_MS,
+                VOD_REBUFFER_MS,
+                30_000,
+                retainBackBufferFromKeyframe = true
+            )
         }
     }
     return when (tier) {

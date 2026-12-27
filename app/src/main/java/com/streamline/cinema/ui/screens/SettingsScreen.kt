@@ -696,7 +696,9 @@ fun SettingsScreen(
                             label = "Fast-start buffering",
                             checked = settings.lowLatency,
                             onChange = { vm.saveSettings { s -> s.copy(lowLatency = it) } },
-                            description = "Live channels keep the smaller live window (2.5 s start, 5 s re-buffer); " +
+                            description = "Live IPTV (HLS/TS): 3–10 s window, 1.2 s start, 3 s re-buffer " +
+                                "(LEAN live: 2–15 s, 1 s start, 2 s re-buffer); " +
+                                "HLS with fast start off relaxes to 6–30 s, 3.5 s start, 6 s re-buffer · " +
                                 "HLS/DASH VOD uses the VOD window (15 s / 50 s, 2.5 s start, 5 s re-buffer) · " +
                                 "no LL-HLS/LL-DASH part loading · VLC and MPV use their own live cache"
                         )

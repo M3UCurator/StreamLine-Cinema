@@ -143,6 +143,7 @@ internal fun PlayerOsd(
     nextEnabled: Boolean,
     nextHighlight: Boolean,
     skipLabel: String?,
+    qualityShown: Boolean,
     qualityClickable: Boolean,
     subtitlesOn: Boolean,
     aspectRatioLabel: String,
@@ -197,6 +198,7 @@ internal fun PlayerOsd(
         OsdTopBar(
             title = title,
             qualityBadge = state.qualityBadge,
+            qualityShown = qualityShown,
             qualityClickable = qualityClickable,
             subtitlesOn = subtitlesOn,
             aspectRatioLabel = aspectRatioLabel,
@@ -279,6 +281,7 @@ internal fun PlayerOsd(
 private fun OsdTopBar(
     title: String,
     qualityBadge: String,
+    qualityShown: Boolean,
     qualityClickable: Boolean,
     subtitlesOn: Boolean,
     aspectRatioLabel: String,
@@ -309,7 +312,7 @@ private fun OsdTopBar(
             label = "Back",
             focusRequester = backFocus,
             leftTarget = backFocus,
-            rightTarget = if (qualityClickable) qualityFocus else aspectFocus,
+            rightTarget = if (qualityShown && qualityClickable) qualityFocus else aspectFocus,
             onZoneFocused = onZoneFocused,
             onClick = onBack
         )
@@ -324,36 +327,38 @@ private fun OsdTopBar(
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(16.dp))
-        if (qualityClickable) {
-            OsdQualityChip(
-                text = qualityBadge,
-                focusRequester = qualityFocus,
-                leftTarget = backFocus,
-                rightTarget = aspectFocus,
-                onZoneFocused = onZoneFocused,
-                onClick = onQuality
-            )
-        } else {
-            Box(
-                Modifier
-                    .background(Color.White.copy(alpha = 0.08f), OsdPillShape)
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
-            ) {
-                Text(
+        if (qualityShown) {
+            if (qualityClickable) {
+                OsdQualityChip(
                     text = qualityBadge,
-                    color = Cinema.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    focusRequester = qualityFocus,
+                    leftTarget = backFocus,
+                    rightTarget = aspectFocus,
+                    onZoneFocused = onZoneFocused,
+                    onClick = onQuality
                 )
+            } else {
+                Box(
+                    Modifier
+                        .background(Color.White.copy(alpha = 0.08f), OsdPillShape)
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = qualityBadge,
+                        color = Cinema.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
             }
+            Spacer(Modifier.width(8.dp))
         }
-        Spacer(Modifier.width(8.dp))
         OsdTopButton(
             glyph = PlayerGlyph.ASPECT,
             label = "Aspect ratio · $aspectRatioLabel",
             focusRequester = aspectFocus,
-            leftTarget = if (qualityClickable) qualityFocus else backFocus,
+            leftTarget = if (qualityShown && qualityClickable) qualityFocus else backFocus,
             rightTarget = subtitlesFocus,
             onZoneFocused = onZoneFocused,
             onClick = onCycleAspectRatio

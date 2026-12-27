@@ -1,5 +1,8 @@
 package com.streamline.cinema.ui.player
 
+import com.streamline.cinema.data.AppSettings
+import com.streamline.cinema.data.BandwidthCap
+import com.streamline.cinema.data.DecoderType
 import com.streamline.cinema.data.PlaybackOption
 import com.streamline.cinema.data.QualityLimit
 import com.streamline.cinema.data.SourceSizeLimit
@@ -125,5 +128,130 @@ class QualityFilterTest {
         assertEquals(false, SourceSizeLimit.GB8.excludes(8_000_000_000L))
         assertEquals(true, SourceSizeLimit.GB8.excludes(8_000_000_001L))
         assertEquals(false, SourceSizeLimit.OFF.excludes(62_000_000_000L))
+    }
+
+    @Test
+    fun qualityPresetsCycleInOrderAndExposeTheirCaps() {
+        assertEquals(StreamQualityPreset.FHD, StreamQualityPreset.AUTO.next())
+        assertEquals(StreamQualityPreset.HD, StreamQualityPreset.FHD.next())
+        assertEquals(StreamQualityPreset.SD, StreamQualityPreset.HD.next())
+        assertEquals(StreamQualityPreset.AUTO, StreamQualityPreset.SD.next())
+
+        assertEquals(Int.MAX_VALUE, StreamQualityPreset.AUTO.maxWidth)
+        assertEquals(Int.MAX_VALUE, StreamQualityPreset.AUTO.maxHeight)
+        assertEquals(Int.MAX_VALUE, StreamQualityPreset.AUTO.maxBitrate)
+        assertEquals(1920, StreamQualityPreset.FHD.maxWidth)
+        assertEquals(1080, StreamQualityPreset.FHD.maxHeight)
+        assertEquals(1280, StreamQualityPreset.HD.maxWidth)
+        assertEquals(720, StreamQualityPreset.HD.maxHeight)
+        assertEquals(854, StreamQualityPreset.SD.maxWidth)
+        assertEquals(480, StreamQualityPreset.SD.maxHeight)
+    }
+
+    @Test
+    fun availablePresetsFollowTheStreamLadder() {
+        assertEquals(listOf(StreamQualityPreset.AUTO), availableQualityPresets(emptyList()))
+        assertEquals(
+            listOf(StreamQualityPreset.AUTO, StreamQualityPreset.FHD),
+            availableQualityPresets(listOf(1080))
+        )
+        assertEquals(
+            listOf(
+                StreamQualityPreset.AUTO,
+                StreamQualityPreset.FHD,
+                StreamQualityPreset.HD,
+                StreamQualityPreset.SD
+            ),
+            availableQualityPresets(listOf(1080, 720, 480))
+        )
+        assertEquals(
+            listOf(StreamQualityPreset.AUTO, StreamQualityPreset.FHD, StreamQualityPreset.SD),
+            availableQualityPresets(listOf(1440, 480))
+        )
+        assertEquals(
+            listOf(StreamQualityPreset.AUTO, StreamQualityPreset.SD),
+            availableQualityPresets(listOf(576))
+        )
+    }
+
+    @Test
+    fun qualityCeilingRemovesPresetsAboveTheConfiguredLimit() {
+        val heights = listOf(1080, 720, 480)
+        assertEquals(
+            listOf(
+                StreamQualityPreset.AUTO,
+                StreamQualityPreset.FHD,
+                StreamQualityPreset.HD,
+                StreamQualityPreset.SD
+            ),
+            availableQualityPresets(heights, QualityLimit.OFF)
+        )
+        assertEquals(
+            listOf(StreamQualityPreset.AUTO, StreamQualityPreset.HD, StreamQualityPreset.SD),
+            availableQualityPresets(heights, QualityLimit.Q720)
+        )
+        assertEquals(
+            listOf(StreamQualityPreset.AUTO, StreamQualityPreset.SD),
+            availableQualityPresets(heights, QualityLimit.Q480)
+        )
+    }
+
+    @Test
+    fun nextQualityPresetSkipsMissingPresetsAndWraps() {
+        val available = listOf(
+            StreamQualityPreset.AUTO,
+            StreamQualityPreset.HD,
+            StreamQualityPreset.SD
+        )
+        assertEquals(StreamQualityPreset.HD, nextQualityPreset(available, StreamQualityPreset.AUTO))
+        assertEquals(StreamQualityPreset.SD, nextQualityPreset(available, StreamQualityPreset.HD))
+        assertEquals(StreamQualityPreset.AUTO, nextQualityPreset(available, StreamQualityPreset.SD))
+        // A preset missing from this stream's ladder falls back to the first entry.
+        assertEquals(StreamQualityPreset.AUTO, nextQualityPreset(available, StreamQualityPreset.FHD))
+        assertEquals(StreamQualityPreset.AUTO, nextQualityPreset(emptyList(), StreamQualityPreset.HD))
+    }
+
+    @Test
+    fun effectiveCeilingCombinesPresetSettingsAndDroppedFrameCap() {
+        val profile = playbackProfile(
+            settings = AppSettings(
+                qualityLimit = QualityLimit.Q1080,
+                bandwidthCap = BandwidthCap.MBPS5,
+                abrEnabled = true
+            ),
+            decoder = DecoderType.AUTO,
+            adaptive = true,
+            lowRam = false,
+            maxMemoryBytes = 4L * 1024 * 1024 * 1024,
+            totalRamBytes = 8L * 1024 * 1024 * 1024
+        )
+        // AUTO keeps the settings ceiling and lets ABR choose below it.
+        assertEquals(
+            VideoCeiling(2560, 1080, 5_000_000, forceHighest = false),
+            effectiveVideoCeiling(StreamQualityPreset.AUTO, profile)
+        )
+        // A fixed preset tightens the cap but leaves ABR in control below it.
+        assertEquals(
+            VideoCeiling(1280, 720, 5_000_000, forceHighest = false),
+            effectiveVideoCeiling(StreamQualityPreset.HD, profile)
+        )
+        assertEquals(
+            VideoCeiling(854, 480, 5_000_000, forceHighest = false),
+            effectiveVideoCeiling(StreamQualityPreset.SD, profile)
+        )
+        // A dropped-frame cap still applies under FHD, without disabling ABR.
+        assertEquals(
+            VideoCeiling(1920, 720, 5_000_000, forceHighest = false),
+            effectiveVideoCeiling(StreamQualityPreset.FHD, profile, droppedFrameCapHeight = 720)
+        )
+        // Only the ABR setting pins the highest supported rendition.
+        assertEquals(
+            true,
+            effectiveVideoCeiling(StreamQualityPreset.AUTO, profile.copy(abr = false)).forceHighest
+        )
+        assertEquals(
+            true,
+            effectiveVideoCeiling(StreamQualityPreset.HD, profile.copy(abr = false)).forceHighest
+        )
     }
 }

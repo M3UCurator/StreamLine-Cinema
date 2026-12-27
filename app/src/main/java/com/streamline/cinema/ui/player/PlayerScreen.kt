@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -185,11 +186,15 @@ import com.streamline.cinema.ui.PosterImage
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.glassSurface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
 import java.util.Locale
@@ -750,11 +755,6 @@ fun PlayerScreen(
                 .map { it.key to it.value }
         }
     }
-    // Live HLS/DASH and adaptive VOD publish their renditions as video tracks.
-    // The top-bar Quality pill cycles these presets and caps the running player.
-    val qualityPresetChoices = remember(tracks, settings.qualityLimit) {
-        getAvailableQualityPresets(tracks, settings.qualityLimit)
-    }
     var qualityPreset by remember(current?.url) { mutableStateOf(StreamQualityPreset.AUTO) }
     var onlineSubtitlesOn by remember(current?.url, itemKey) { mutableStateOf(false) }
     // ON · auto is a standing request: a live tune (or a zap on the retained
@@ -1056,21 +1056,37 @@ fun PlayerScreen(
     // Live zapping is the same trade at channel granularity: the URL is not a
     // build key there, so one engine lasts the session and each zap swaps the
     // MediaItem. Only a changed engine profile (settings, native headers,
-    // adaptive class) or a DRM stream rebuilds it.
+    // adaptive class), the native quality preset, or a DRM stream rebuilds it.
     val playerInstanceKey = if (isLive) null else playbackUrl
+    // VLC and MPV take their rendition ceiling at construction, so a preset
+    // change rebuilds them once with the new cap. ExoPlayer applies the
+    // ceiling to the running instance and never rebuilds for a preset.
+    // DRM streams run on the built-in player even when VLC/MPV is selected, so
+    // they must not rebuild for a preset change; the running ceiling handles it.
+    val nativeEngineSelected = playbackDrm == null && (
+        profile.engine == PlaybackEngine.VLC ||
+            profile.engine == PlaybackEngine.MPV
+    )
+    val nativeQualityPreset = if (nativeEngineSelected) {
+        qualityPreset
+    } else {
+        StreamQualityPreset.AUTO
+    }
     val builtPlayer: BuiltPlayer? = remember(
         nativeRequired,
         playerInstanceKey,
         isLive,
         profile.rebuildKey,
         playbackDrm,
-        nativeFallback
+        nativeFallback,
+        nativeQualityPreset
     ) {
         if (nativeRequired) {
             buildPlayer(
                 context = context,
                 profile = profile,
                 isLive = isLive,
+                qualityPreset = nativeQualityPreset,
                 drm = playbackDrm,
                 subtitlesDisabled = dropSubtitles,
                 subtitleLanguage = preferredSubtitleLanguages.firstOrNull(),
@@ -1352,6 +1368,22 @@ fun PlayerScreen(
     }
 
     var nativeError by remember { mutableStateOf<PlaybackFailure?>(null) }
+    // True between an explicit network reset (or settings hand-off) and the
+    // fresh prepare, so aborting the old proxy streams cannot race the panel
+    // with a stale error or failover.
+    var networkRecoveryBusy by remember { mutableStateOf(false) }
+    // Settings hand-off state is declared here so the player lifecycle
+    // observer below can skip its normal auto-resume while Settings is open.
+    var awaitingNetworkReturn by remember { mutableStateOf(false) }
+    var leftForNetworkSettings by remember { mutableStateOf(false) }
+    var returnCheckpoint by remember { mutableStateOf<PlaybackCheckpoint?>(null) }
+    // The fresh reload issued by a recovery/restore; the durable checkpoint is
+    // cleared only after that reload has played and the old playback stopped.
+    var recoveryReloadToken by remember { mutableIntStateOf(-1) }
+    var preparedReloadToken by remember { mutableIntStateOf(-1) }
+    var recoverySawNotPlaying by remember { mutableStateOf(false) }
+    var pendingCheckpointAudio by remember { mutableStateOf<String?>(null) }
+    var pendingCheckpointSubtitle by remember { mutableStateOf<String?>(null) }
     // Scoped to the source: a fresh stream must not inherit the previous one's
     // spent retry budget, which otherwise opens the panel after the first error.
     var reconnectAttempt by remember(playbackUrl) { mutableIntStateOf(0) }
@@ -1875,8 +1907,10 @@ fun PlayerScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 // Once the viewer has left, teardown noise must not paint the
-                // error panel over the exit transition.
-                if (exitRequested) return
+                // error panel over the exit transition. A network reset is
+                // aborting the old connection on purpose, so its errors are
+                // stale until the fresh prepare starts.
+                if (exitRequested || networkRecoveryBusy) return
                 // Snapshot the playhead before the failure tears the player down;
                 // the failover source resumes from it.
                 notePlayhead(maxOf(lastKnownPositionMs, target.currentPosition))
@@ -2264,6 +2298,11 @@ fun PlayerScreen(
                     // The external player is gone (or never arrived): the relay
                     // that kept this process alive for it has done its job.
                     RelayService.stop(context)
+                    // Returning from network settings is handled by the recovery
+                    // observer: do not auto-start the old stream on the dead path.
+                    if (awaitingNetworkReturn || networkRecoveryBusy) {
+                        return@LifecycleEventObserver
+                    }
                     // Back in the app with the hand-off still in flight: the
                     // external player is gone, so this is the switch-back. The
                     // local player paused on the saved frame and never learned
@@ -2350,7 +2389,9 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(playerOrNull, playbackUrl, reloadToken) {
-        // Any fresh prepare supersedes a pending live stall retry.
+        // A fresh prepare ends the reset guard and supersedes a pending live
+        // stall retry.
+        networkRecoveryBusy = false
         liveStallRetryMs = null
         val target = playerOrNull ?: return@LaunchedEffect
         val media = current ?: return@LaunchedEffect
@@ -2567,6 +2608,7 @@ fun PlayerScreen(
             // start or a carried playhead skips the sub-5 s floor.
             if (pending != null || override != null || seek > 5_000) target.seekTo(seek)
             target.playWhenReady = true
+            preparedReloadToken = reloadToken
         }.onFailure {
             nativeError = PlaybackFailure(
                 kind = FailureKind.UNKNOWN,
@@ -2611,9 +2653,16 @@ fun PlayerScreen(
         // before the first frame, so they get a wider tune window than Media3.
         // Live native tunes keep the 30 s live budget so they retry on time.
         val tuneDeadlineMs = tuneWatchdogMs(isLive, target is NativeEnginePlayer)
-        val watchdog = TuneWatchdog(SystemClock.elapsedRealtime(), tuneDeadlineMs)
+        var watchdog = TuneWatchdog(SystemClock.elapsedRealtime(), tuneDeadlineMs)
         val watched = target.asWatchdogPlayer()
         while (isActive) {
+            if (networkRecoveryBusy) {
+                // A reset or Settings hand-off owns the player; stop the old
+                // tune clock and give the fresh prepare a new window.
+                while (isActive && networkRecoveryBusy) delay(200)
+                watchdog = TuneWatchdog(SystemClock.elapsedRealtime(), tuneDeadlineMs)
+                continue
+            }
             val decision = watchdog.tick(
                 watched,
                 SystemClock.elapsedRealtime(),
@@ -2669,9 +2718,15 @@ fun PlayerScreen(
         val target = playerOrNull ?: return@LaunchedEffect
         // A live refill gets a shorter grace than a film: a stuck channel
         // retries in about 30 s instead of waiting a full minute.
-        val watchdog = StallWatchdog(bufferingGraceMs = bufferingProgressGraceMs(isLive))
+        var watchdog = StallWatchdog(bufferingGraceMs = bufferingProgressGraceMs(isLive))
         val watched = target.asWatchdogPlayer()
         while (isActive) {
+            if (networkRecoveryBusy) {
+                // Do not judge the aborted stream while recovery is in flight.
+                while (isActive && networkRecoveryBusy) delay(200)
+                watchdog = StallWatchdog(bufferingGraceMs = bufferingProgressGraceMs(isLive))
+                continue
+            }
             if (target.playerError != null || nativeError != null) return@LaunchedEffect
             // A proxied stream that needed the browser-mask retry proves the
             // origin is UA-gated, even though direct playback never failed here
@@ -2732,7 +2787,7 @@ fun PlayerScreen(
 
     LaunchedEffect(playerOrNull, playbackUrl) {
         proxyTrips.collect { id ->
-            if (id == proxyStreamId) recoverFromProxyFailure()
+            if (id == proxyStreamId && !networkRecoveryBusy) recoverFromProxyFailure()
         }
     }
 
@@ -2852,6 +2907,11 @@ fun PlayerScreen(
     LaunchedEffect(retryPlanMs, playbackUrl) {
         val waitMs = retryPlanMs ?: return@LaunchedEffect
         delay(waitMs)
+        if (networkRecoveryBusy) {
+            retryPlanMs = null
+            reconnectNotice = null
+            return@LaunchedEffect
+        }
         retryPlanMs = null
         reconnectNotice = null
         nativeError = null
@@ -2865,6 +2925,11 @@ fun PlayerScreen(
     LaunchedEffect(liveStallRetryMs, playbackUrl, playerOrNull) {
         val waitMs = liveStallRetryMs ?: return@LaunchedEffect
         delay(waitMs)
+        if (networkRecoveryBusy) {
+            liveStallRetryMs = null
+            reconnectNotice = null
+            return@LaunchedEffect
+        }
         liveStallRetryMs = null
         reconnectNotice = null
         nativeError = null
@@ -2911,7 +2976,7 @@ fun PlayerScreen(
         }
         val failedAt = optionIndex
         delay(400)
-        if (optionIndex != failedAt) return@LaunchedEffect
+        if (optionIndex != failedAt || networkRecoveryBusy) return@LaunchedEffect
         if (options.size <= 1) {
             failoverNote = null
             return@LaunchedEffect
@@ -3137,20 +3202,37 @@ fun PlayerScreen(
             else -> item.title
         }
     }
+    // Live HLS/DASH and adaptive VOD publish their renditions as video tracks.
+    // VLC and MPV expose only the active track, so for adaptive streams they
+    // offer the standard ladder under the configured quality limit instead; a
+    // change rebuilds the engine with the new cap. The top-bar Quality pill
+    // cycles these presets on every engine.
+    val nativePlayerActive = playerOrNull is NativeEnginePlayer
+    val qualityPresetChoices = remember(
+        tracks,
+        settings.qualityLimit,
+        profileAdaptive,
+        nativePlayerActive
+    ) {
+        if (nativePlayerActive && profileAdaptive) {
+            nativeQualityPresets(settings.qualityLimit)
+        } else {
+            getAvailableQualityPresets(tracks, settings.qualityLimit)
+        }
+    }
     val qualityLabel = when {
         qualityPreset != StreamQualityPreset.AUTO -> qualityPreset.badge
         isLive -> "AUTO"
         else -> currentQuality
     }
     val qualitySourceSwitchable = qualityChoices.size >= 2
-    val qualityPresetSupported = playerOrNull is ExoPlayer && profileAdaptive &&
-        qualityPresetChoices.size > 1
+    val qualityPresetSupported = profileAdaptive && qualityPresetChoices.size > 1
     val qualityVisible = qualitySourceSwitchable || qualityPresetSupported
-    // VLC and MPV cannot change renditions while running: their Quality pill
-    // only stays when it cycles source quality, and is hidden otherwise.
-    val qualityShown = playerOrNull !is NativeEnginePlayer || qualitySourceSwitchable
-    val showQualityPresets = playerOrNull is ExoPlayer && profileAdaptive &&
-        qualityPresetChoices.size > 1 && (isLive || qualityChoices.isEmpty())
+    // The built-in player always shows its quality badge. VLC and MPV show the
+    // pill only when it has something to change: a source switch or a preset.
+    val qualityShown = !nativePlayerActive || qualitySourceSwitchable || qualityPresetSupported
+    val showQualityPresets = qualityPresetSupported &&
+        (isLive || qualityChoices.isEmpty())
     val qualityBadge = compactQualityBadge(qualityLabel, videoPixelSize)
     LaunchedEffect(qualityBadge) { osd.qualityBadge = qualityBadge }
 
@@ -3164,6 +3246,261 @@ fun PlayerScreen(
     }
     val textChoices = remember(tracks) {
         buildTrackChoices(tracks, C.TRACK_TYPE_TEXT, ::textTrackLabel)
+    }
+
+    // Two-tier network recovery owns the checkpoint store and the reset
+    // coordinator. The hooks below join it to the loopback proxy, HTTP pools
+    // and the normal prepare path so headers, subtitles and proxies are rebuilt
+    // exactly as for a manual reload, with the checkpoint position applied.
+    val networkScope = rememberCoroutineScope()
+    val checkpointStore = remember { PlaybackCheckpointStore(context) }
+    val checkpointMediaId = when {
+        plan != null -> plan.progressKey
+        isLive -> channels.getOrNull(liveIndex)?.key ?: playbackUrl.orEmpty()
+        item != null -> item.playbackKey(activeSeason, activeEpisode)
+        else -> playbackUrl.orEmpty()
+    }
+    val checkpointStreamUrl = current?.url ?: playbackUrl.orEmpty()
+    val recoveryHooks = remember {
+        object : StreamRecoveryHooks {
+            override suspend fun abortActiveProxyStream() {
+                networkRecoveryBusy = true
+                NativeStreamProxy.abortAllStreams()
+            }
+
+            override suspend fun evictHttpPools() {
+                withContext(Dispatchers.IO) { Http.evictPools() }
+            }
+
+            override fun clearSessionBackoff(host: String) {
+                SessionUrlMemory.clearLimitedForHost(host)
+            }
+
+            override suspend fun reprepareMedia(
+                player: Player,
+                checkpoint: PlaybackCheckpoint,
+                restorePosition: Boolean
+            ) {
+                withContext(Dispatchers.Main) {
+                    nativeError = null
+                    failoverNote = null
+                    reconnectNotice = null
+                    retryPlanMs = null
+                    liveStallRetryMs = null
+                    reconnectAttempt = 0
+                    pendingSeekMs = if (restorePosition && !checkpoint.isLive) {
+                        checkpoint.positionMs.takeIf { it > 0L }
+                    } else {
+                        null
+                    }
+                    pendingCheckpointAudio = checkpoint.audioLanguage
+                    pendingCheckpointSubtitle = checkpoint.subtitleTrackId
+                    recoverySawNotPlaying = false
+                    runCatching { player.stop() }
+                    reloadToken++
+                    recoveryReloadToken = reloadToken
+                }
+            }
+        }
+    }
+    val networkCoordinator = remember {
+        CineStreamNetworkCoordinator(
+            context = context,
+            checkpointStore = checkpointStore,
+            recoveryHooks = recoveryHooks
+        )
+    }
+    val networkState by networkCoordinator.uiState.collectAsState()
+    val networkPlayerNow = rememberUpdatedState(playerOrNull)
+    var networkJob by remember { mutableStateOf<Job?>(null) }
+
+    fun captureNetworkCheckpoint(player: Player): PlaybackCheckpoint {
+        val selectedAudio = audioChoices.firstOrNull { it.isSelected }
+        val selectedText = textChoices.firstOrNull { it.selected }
+        val audioLanguage = audioPick?.language?.takeIf { it.isNotBlank() }
+            ?: selectedAudio?.language?.takeIf { it.isNotBlank() }
+        val subtitleTrackId = if (dropSubtitles) {
+            null
+        } else {
+            textPick?.label ?: selectedText?.label
+        }
+        return networkCoordinator.captureCheckpoint(
+            player = player,
+            mediaId = checkpointMediaId,
+            streamUrl = checkpointStreamUrl,
+            isLive = isLive,
+            audioLanguage = audioLanguage,
+            subtitleTrackId = subtitleTrackId,
+            fallbackPositionMs = if (isLive) 0L else lastKnownPositionMs
+        )
+    }
+
+    val startNetworkReset: () -> Unit = {
+        val target = playerOrNull
+        if (target != null) {
+            val checkpoint = captureNetworkCheckpoint(target)
+            networkRecoveryBusy = true
+            awaitingNetworkReturn = false
+            leftForNetworkSettings = false
+            returnCheckpoint = null
+            networkJob?.cancel()
+            networkJob = networkScope.launch {
+                networkCoordinator.resetNetworkInApp(target, checkpoint)
+            }
+        }
+    }
+
+    val openNetworkSettings: () -> Unit = {
+        val target = playerOrNull
+        if (target != null) {
+            val checkpoint = captureNetworkCheckpoint(target)
+            networkRecoveryBusy = true
+            awaitingNetworkReturn = true
+            leftForNetworkSettings = false
+            returnCheckpoint = checkpoint
+            networkJob?.cancel()
+            networkJob = networkScope.launch {
+                val opened = networkCoordinator.openWiFiSettingsWithCheckpoint(checkpoint)
+                if (!opened) {
+                    awaitingNetworkReturn = false
+                    leftForNetworkSettings = false
+                    returnCheckpoint = null
+                    networkRecoveryBusy = false
+                }
+            }
+        }
+    }
+
+    val dismissNetworkBanner: () -> Unit = {
+        if (networkState.status == NetworkResetStatus.OFFLINE_FALLBACK_READY) {
+            networkRecoveryBusy = false
+        }
+        networkCoordinator.clearStatusBanner()
+    }
+
+    // A persisted checkpoint is scoped to its media and stream, so an old
+    // interrupted film never hijacks a different title or live channel.
+    LaunchedEffect(playerOrNull, checkpointMediaId, checkpointStreamUrl) {
+        val target = playerOrNull ?: return@LaunchedEffect
+        val restored = networkCoordinator.restoreCheckpointIfNeeded(
+            player = target,
+            mediaId = checkpointMediaId,
+            streamUrl = checkpointStreamUrl
+        ) ?: return@LaunchedEffect
+        // The coordinator re-prepares an empty player. A loaded player still
+        // holds the old item during a source or episode switch, so force the
+        // same fresh prepare path here to apply the restored seek and picks.
+        if (target.mediaItemCount > 0) {
+            recoveryHooks.reprepareMedia(
+                player = target,
+                checkpoint = restored,
+                restorePosition = !restored.isLive
+            )
+        }
+    }
+
+    // Clear the durable checkpoint only after the post-recovery prepare has
+    // actually played. RECONNECTED arrives before the old playback stops, so
+    // wait for a not-playing frame and the fresh reload before clearing it.
+    LaunchedEffect(
+        isPlaying,
+        networkState.status,
+        recoveryReloadToken,
+        preparedReloadToken,
+        reloadToken
+    ) {
+        if (recoveryReloadToken <= 0) return@LaunchedEffect
+        if (!isPlaying) {
+            recoverySawNotPlaying = true
+            return@LaunchedEffect
+        }
+        if (!recoverySawNotPlaying || preparedReloadToken != reloadToken) {
+            return@LaunchedEffect
+        }
+        if (networkState.status == NetworkResetStatus.RESETTING) return@LaunchedEffect
+        networkCoordinator.clearStoredCheckpoint()
+        recoveryReloadToken = -1
+        recoverySawNotPlaying = false
+    }
+
+    // Audio and caption picks from a checkpoint are re-bound after the fresh
+    // player publishes tracks; the pick states then survive later rebuilds.
+    LaunchedEffect(playerOrNull, tracks, pendingCheckpointAudio, pendingCheckpointSubtitle) {
+        val target = playerOrNull ?: return@LaunchedEffect
+        val pendingAudio = pendingCheckpointAudio
+        val pendingSub = pendingCheckpointSubtitle
+        if ((pendingAudio == null && pendingSub == null) || tracks?.groups.isNullOrEmpty()) {
+            return@LaunchedEffect
+        }
+        var changed = false
+        val params = target.trackSelectionParameters.buildUpon()
+        if (pendingAudio != null) {
+            if (audioPick == null) {
+                val option = extractAudioTracks(target).firstOrNull {
+                    it.language.equals(pendingAudio, ignoreCase = true)
+                }
+                if (option != null) {
+                    audioPick = SavedTrackPick(option.label, option.language.orEmpty())
+                    params.setOverrideForType(
+                        TrackSelectionOverride(option.trackGroup.mediaTrackGroup, option.trackIndex)
+                    )
+                    changed = true
+                }
+            }
+            pendingCheckpointAudio = null
+        }
+        if (pendingSub != null) {
+            if (textPick == null && !dropSubtitles && tracks != null) {
+                val choice = buildTrackChoices(tracks, C.TRACK_TYPE_TEXT, ::textTrackLabel)
+                    .firstOrNull { it.label == pendingSub }
+                if (choice != null) {
+                    textPick = SavedTrackPick(choice.label, choice.language)
+                    params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    params.setOverrideForType(TrackSelectionOverride(choice.group, choice.index))
+                    changed = true
+                }
+            }
+            pendingCheckpointSubtitle = null
+        }
+        if (changed) {
+            val updated = params.build()
+            if (updated != target.trackSelectionParameters) {
+                target.trackSelectionParameters = updated
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, networkCoordinator) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    if (awaitingNetworkReturn) leftForNetworkSettings = true
+                }
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    if (!awaitingNetworkReturn || !leftForNetworkSettings) {
+                        return@LifecycleEventObserver
+                    }
+                    awaitingNetworkReturn = false
+                    leftForNetworkSettings = false
+                    val checkpoint = returnCheckpoint
+                    returnCheckpoint = null
+                    val target = networkPlayerNow.value
+                    if (checkpoint != null && target != null) {
+                        networkJob?.cancel()
+                        networkJob = networkScope.launch {
+                            networkCoordinator.reconnectAfterSettings(target, checkpoint)
+                        }
+                    } else {
+                        // A recreated activity (or a player about to appear) is
+                        // owned by the durable checkpoint restore effect.
+                        networkRecoveryBusy = false
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     var infoRows by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
@@ -4058,6 +4395,18 @@ fun PlayerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    if (failure.kind == FailureKind.NETWORK ||
+                        failure.kind == FailureKind.PROVIDER
+                    ) {
+                        Spacer(Modifier.height(12.dp))
+                        NetworkRecoverySection(
+                            state = networkState,
+                            onResetNetwork = startNetworkReset,
+                            onOpenWiFiSettings = openNetworkSettings,
+                            onDismissBanner = dismissNetworkBanner,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TvButton(
@@ -4065,6 +4414,10 @@ fun PlayerScreen(
                             icon = AppIcon.REFRESH,
                             style = TvButtonStyle.PRIMARY,
                             onClick = {
+                                networkJob?.cancel()
+                                networkJob = null
+                                networkRecoveryBusy = false
+                                networkCoordinator.clearStatusBanner()
                                 failedIndices = emptySet()
                                 failoverNote = null
                                 nativeError = null
@@ -4085,6 +4438,10 @@ fun PlayerScreen(
                                 icon = AppIcon.NEXT,
                                 style = TvButtonStyle.SECONDARY,
                                 onClick = {
+                                    networkJob?.cancel()
+                                    networkJob = null
+                                    networkRecoveryBusy = false
+                                    networkCoordinator.clearStatusBanner()
                                     failedIndices = emptySet()
                                     failoverNote = null
                                     nativeError = null
@@ -4100,11 +4457,34 @@ fun PlayerScreen(
                                 label = "OPEN WITH",
                                 icon = AppIcon.EXTERNAL,
                                 style = TvButtonStyle.SECONDARY,
-                                onClick = { openOpenWith() }
+                                onClick = {
+                                    networkJob?.cancel()
+                                    networkJob = null
+                                    networkRecoveryBusy = false
+                                    networkCoordinator.clearStatusBanner()
+                                    openOpenWith()
+                                }
                             )
                         }
                     }
                 }
+            }
+        }
+
+        if (failure == null && networkState.status != NetworkResetStatus.IDLE) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                NetworkRecoverySection(
+                    state = networkState,
+                    onResetNetwork = startNetworkReset,
+                    onOpenWiFiSettings = openNetworkSettings,
+                    onDismissBanner = dismissNetworkBanner,
+                    modifier = Modifier.widthIn(max = 640.dp)
+                )
             }
         }
 
@@ -4186,20 +4566,25 @@ fun PlayerScreen(
                                 interaction++
                             }
                         }
-                        // Live and adaptive streams cycle the track-selection preset.
-                        exo != null && profileAdaptive && qualityPresetChoices.size > 1 -> {
-                            qualityPreset = cycleStreamQuality(
-                                exo,
-                                qualityPreset,
-                                qualityPresetChoices,
-                                profile,
-                                droppedFrameCapHeight
-                            )
+                        // Live and adaptive streams cycle the quality preset.
+                        // ExoPlayer applies the ceiling at once; VLC and MPV
+                        // rebuild with the new cap and resume the stream.
+                        profileAdaptive && qualityPresetChoices.size > 1 -> {
+                            qualityPreset = if (exo != null) {
+                                cycleStreamQuality(
+                                    exo,
+                                    qualityPreset,
+                                    qualityPresetChoices,
+                                    profile,
+                                    droppedFrameCapHeight
+                                )
+                            } else {
+                                nextQualityPreset(qualityPresetChoices, qualityPreset)
+                            }
                             interaction++
                         }
                         else -> {
-                            // VLC and MPV have no preset toggle; never open an
-                            // empty quality panel for them.
+                            // Never open an empty quality panel.
                             if (playerOrNull !is NativeEnginePlayer) {
                                 panel = OsdPanel.QUALITY
                             }
@@ -4788,12 +5173,22 @@ fun PlayerScreen(
                             }
                         }
                         Text(
-                            if (isLive) {
-                                "Caps the live stream at this rendition. ABR can still step below " +
-                                    "it when bandwidth drops; Auto lets it use the full ladder."
-                            } else {
-                                "Caps the stream at this rendition. Auto lets the player use the " +
-                                    "full ladder."
+                            when {
+                                isLive && nativePlayerActive ->
+                                    "Caps the live stream at this rendition. VLC and MPV reload " +
+                                        "the stream at the new limit; Auto lets the engine use " +
+                                        "the full ladder."
+                                isLive ->
+                                    "Caps the live stream at this rendition. ABR can still step " +
+                                        "below it when bandwidth drops; Auto lets it use the full " +
+                                        "ladder."
+                                nativePlayerActive ->
+                                    "Caps the stream at this rendition. VLC and MPV reload the " +
+                                        "stream at the new limit; Auto lets the engine use the " +
+                                        "full ladder."
+                                else ->
+                                    "Caps the stream at this rendition. Auto lets the player use " +
+                                        "the full ladder."
                             },
                             color = Cinema.TextMuted,
                             fontSize = 12.sp
@@ -5510,6 +5905,7 @@ private fun buildPlayer(
     context: Context,
     profile: PlaybackProfile,
     isLive: Boolean,
+    qualityPreset: StreamQualityPreset,
     drm: DrmConfig? = null,
     subtitlesDisabled: Boolean = false,
     subtitleLanguage: String? = null,
@@ -5517,11 +5913,12 @@ private fun buildPlayer(
     eqState: EqState,
     gainState: GainState
 ): BuiltPlayer {
-    // Native engines take their caches and request headers as constructor
-    // arguments, which is why both sit in the profile's rebuild key for VLC
-    // and MPV but not for Media3.
+    // Native engines take their caches, request headers and quality ceiling as
+    // constructor arguments, which is why the profile fields and the preset sit
+    // in the rebuild key for VLC and MPV but not for Media3.
     val native = when (profile.engine) {
         PlaybackEngine.VLC -> nativeEngine("VLC", drm) {
+            val resolution = nativeVlcResolution(profile, qualityPreset)
             VlcEnginePlayer(
                 context,
                 profile.userAgent,
@@ -5532,8 +5929,8 @@ private fun buildPlayer(
                 profile.byteBudget,
                 profile.bandwidthCap.bitsPerSecond.toLong(),
                 profile.amlogicFix,
-                profile.maxResolution.maxWidth,
-                profile.maxResolution.maxHeight
+                resolution.maxWidth,
+                resolution.maxHeight
             )
         }
         PlaybackEngine.MPV -> nativeEngine("MPV", drm) {
@@ -5546,7 +5943,7 @@ private fun buildPlayer(
                     profile.native.mpvCacheSeconds,
                     profile.byteBudget,
                     profile.window.backBufferMs,
-                    profile.mpvHlsBitrate,
+                    nativeMpvHlsBitrate(profile, qualityPreset),
                     profile.amlogicFix
                 )
             } else {

@@ -72,6 +72,56 @@ internal fun getAvailableQualityPresets(
 ): List<StreamQualityPreset> =
     availableQualityPresets(videoTrackHeights(tracks), qualityLimit)
 
+/**
+ * Presets a native engine can try on an adaptive stream. VLC and MPV expose
+ * only the active video track, so the full ladder is offered up to the
+ * configured quality limit instead of inferring it from the track snapshot.
+ */
+internal fun nativeQualityPresets(
+    qualityLimit: QualityLimit = QualityLimit.OFF
+): List<StreamQualityPreset> = StreamQualityPreset.entries.filter { preset ->
+    preset == StreamQualityPreset.AUTO || !qualityLimit.excludes(preset.maxHeight)
+}
+
+/**
+ * Video size ceiling for VLC: the preset combined with the settings resolution
+ * cap. VLC reads it as constructor options, so a preset change rebuilds VLC.
+ */
+internal fun nativeVlcResolution(
+    profile: PlaybackProfile,
+    preset: StreamQualityPreset
+): ResolutionCap {
+    val width = minOf(profile.maxResolution.maxWidth, preset.maxWidth)
+    val height = minOf(
+        profile.maxResolution.maxHeight.takeIf { it > 0 } ?: Int.MAX_VALUE,
+        preset.maxHeight
+    )
+    return ResolutionCap(width, height)
+}
+
+/**
+ * MPV's `--hls-bitrate` ceiling with a preset added. MPV picks one HLS
+ * rendition instead of running ABR, so a preset maps to the same bitrate steps
+ * as the quality limit; the lowest ceiling wins and null leaves MPV at max.
+ */
+internal fun nativeMpvHlsBitrate(
+    profile: PlaybackProfile,
+    preset: StreamQualityPreset
+): String? {
+    val presetCap = when (preset) {
+        StreamQualityPreset.AUTO -> null
+        StreamQualityPreset.FHD -> 10_000_000L
+        StreamQualityPreset.HD -> 5_000_000L
+        StreamQualityPreset.SD -> 2_000_000L
+    }
+    val explicitCap = preset.maxBitrate.takeIf { it != Int.MAX_VALUE }?.toLong()
+    return listOfNotNull(
+        profile.mpvHlsBitrate?.toLongOrNull(),
+        presetCap,
+        explicitCap
+    ).minOrNull()?.toString()
+}
+
 /** The next preset in the available cycle; a stale current preset starts at the top. */
 internal fun nextQualityPreset(
     available: List<StreamQualityPreset>,

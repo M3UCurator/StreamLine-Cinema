@@ -115,6 +115,15 @@ object Http {
             .callTimeout(0, TimeUnit.MILLISECONDS)
             .build()
     }
+
+    /**
+     * Drops every idle socket after a network reset so the next request opens
+     * fresh connections instead of reusing a dead radio path.
+     */
+    fun evictPools() {
+        connectionPool.evictAll()
+        proxyUpstreamPool.evictAll()
+    }
 }
 
 suspend fun OkHttpClient.await(request: Request): Response = suspendCancellableCoroutine { continuation ->

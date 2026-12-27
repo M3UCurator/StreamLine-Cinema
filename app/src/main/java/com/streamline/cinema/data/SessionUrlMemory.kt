@@ -1,5 +1,6 @@
 package com.streamline.cinema.data
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -87,6 +88,20 @@ object SessionUrlMemory {
         synchronized(lock) {
             dead.clear()
             limited.clear()
+        }
+    }
+
+    /**
+     * Clears only 429 parking for one host. Used after an explicit network
+     * reset so the next tune may try the provider again without forgetting
+     * links that answered 404/410 this session.
+     */
+    fun clearLimitedForHost(host: String) {
+        val target = host.trim().lowercase(Locale.US).takeIf { it.isNotEmpty() } ?: return
+        synchronized(lock) {
+            limited.keys.removeAll { url ->
+                url.toHttpUrlOrNull()?.host?.lowercase(Locale.US) == target
+            }
         }
     }
 

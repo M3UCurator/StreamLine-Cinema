@@ -104,6 +104,19 @@ class SessionUrlMemoryTest {
     }
 
     @Test
+    fun clearLimitedForHostLeavesOtherHostsAndGoneLinksAlone() {
+        SessionUrlMemory.markLimited("https://a.example/token.m3u8", retryAfterMs = 30_000L, nowMs = now)
+        SessionUrlMemory.markLimited("https://b.example/token.m3u8", retryAfterMs = 30_000L, nowMs = now)
+        SessionUrlMemory.markUnavailable("https://a.example/gone.m3u8")
+
+        SessionUrlMemory.clearLimitedForHost("A.EXAMPLE")
+
+        assertEquals(0L, SessionUrlMemory.limitedFor("https://a.example/token.m3u8", nowMs = now))
+        assertTrue(SessionUrlMemory.limitedFor("https://b.example/token.m3u8", nowMs = now) > 0L)
+        assertTrue(SessionUrlMemory.isUnavailable("https://a.example/gone.m3u8"))
+    }
+
+    @Test
     fun clearForgetsEverything() {
         SessionUrlMemory.markUnavailable("https://cdn/gone.m3u8")
         SessionUrlMemory.markLimited("https://cdn/token.m3u8", retryAfterMs = 30_000L, nowMs = now)

@@ -160,6 +160,7 @@ object NativeStreamProxy {
     }
 
     private val leaseIds = AtomicLong()
+    private val abortEpoch = AtomicLong()
     private val lock = Any()
     private val token = randomToken()
     private var server: ServerSocket? = null
@@ -414,6 +415,25 @@ object NativeStreamProxy {
         playlistGate.clearStream(streamId)
     }
 
+    /**
+     * Aborts every registered stream and closes its loopback links. A network
+     * reset calls this before re-preparing so no old upstream call or client
+     * read survives on the dead radio path. Stream ids may be registered again
+     * for a fresh lease immediately afterwards.
+     */
+    fun abortAllStreams() {
+        val removed = synchronized(lock) {
+            abortEpoch.incrementAndGet()
+            val active = streams.values.toList()
+            streams.clear()
+            upstreamFailures.clear()
+            active
+        }
+        removed.forEach { runCatching { it.cancel() } }
+        playlistGate.clear()
+        clientLinks.forEach { link -> runCatching { link.socket.close() } }
+    }
+
     private fun ensureStarted(): Int? = synchronized(lock) {
         if (port > 0) return port
         return runCatching {
@@ -435,15 +455,20 @@ object NativeStreamProxy {
             } catch (_: IOException) {
                 return
             }
+            val link = ClientLink(client)
+            clientLinks.add(link)
             try {
+                val epoch = abortEpoch.get()
                 workers.execute {
                     // Media3 closes segment sockets mid-response on every seek or
                     // channel switch; an escaped SocketException on a pool thread
                     // reaches Android's default handler and kills the process.
-                    runCatching { client.use { serve(it) } }
+                    runCatching { client.use { serve(it, link, epoch) } }
                         .onFailure { Log.w(TAG, "Request failed: ${it.javaClass.simpleName}") }
+                    clientLinks.remove(link)
                 }
             } catch (_: RejectedExecutionException) {
+                clientLinks.remove(link)
                 runCatching { client.close() }
             }
         }
@@ -470,10 +495,8 @@ object NativeStreamProxy {
         }
     }
 
-    private fun serve(socket: Socket) {
+    private fun serve(socket: Socket, link: ClientLink, epoch: Long) {
         socket.soTimeout = KEEP_ALIVE_SECONDS * 1000
-        val link = ClientLink(socket)
-        clientLinks.add(link)
         try {
             val input = BufferedInputStream(socket.getInputStream())
             // One reader per socket: a fresh BufferedReader would read ahead into
@@ -482,6 +505,7 @@ object NativeStreamProxy {
             val output = BufferedOutputStream(ProgressOutput(link, socket.getOutputStream()))
             var first = true
             while (true) {
+                if (epoch != abortEpoch.get()) return
                 val request = runCatching { readRequest(reader) }.getOrNull()
                 if (request == null) {
                     // An idle kept-alive socket closes here once its timeout
@@ -494,6 +518,9 @@ object NativeStreamProxy {
                     }
                     return
                 }
+                // A connection accepted before an abort must not serve a new
+                // registration that reused the same stream id.
+                if (epoch != abortEpoch.get()) return
                 first = false
                 link.lastWriteMs = System.currentTimeMillis()
                 link.wroteForRequest = false

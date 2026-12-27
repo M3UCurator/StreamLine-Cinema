@@ -678,6 +678,87 @@ class NativeStreamProxyTest {
     }
 
     @Test
+    fun abortAllStreamsEndsInFlightRequestsAndAllowsFreshRegistration() {
+        val server = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 10_000
+        val firstSeen = java.util.concurrent.CountDownLatch(1)
+        val playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg.ts\n"
+        Thread {
+            runCatching {
+                // First connection: hold the upstream request until the abort
+                // cancels the lease call and closes this socket.
+                server.accept().use { client ->
+                    client.soTimeout = 10_000
+                    client.getInputStream().bufferedReader(Charsets.ISO_8859_1).apply {
+                        readLine()
+                        while (readLine()?.isNotEmpty() == true) Unit
+                    }
+                    firstSeen.countDown()
+                    runCatching { client.getInputStream().read() }
+                }
+            }
+            runCatching {
+                // Second connection: the fresh registration after the abort.
+                server.accept().use { client ->
+                    client.soTimeout = 10_000
+                    client.getInputStream().bufferedReader(Charsets.ISO_8859_1).apply {
+                        readLine()
+                        while (readLine()?.isNotEmpty() == true) Unit
+                    }
+                    val body = playlist.toByteArray()
+                    client.getOutputStream().apply {
+                        write(
+                            ("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\n" +
+                                "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n")
+                                .toByteArray(Charsets.US_ASCII)
+                        )
+                        write(body)
+                        flush()
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+        try {
+            val base = "http://localhost:${server.localPort}/live/index.m3u8"
+            val first = NativeStreamProxy.proxyHls(base, "UA-abort")
+                ?: error("proxy did not start")
+            val firstResult = java.util.concurrent.CompletableFuture<Int>()
+            Thread {
+                val code = runCatching {
+                    val connection = java.net.URL(first.url).openConnection()
+                    connection.connectTimeout = 5_000
+                    connection.readTimeout = 10_000
+                    connection.getInputStream().use { it.readBytes() }
+                    200
+                }.getOrDefault(-1)
+                firstResult.complete(code)
+            }.apply {
+                isDaemon = true
+                start()
+            }
+            assertTrue(firstSeen.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            NativeStreamProxy.abortAllStreams()
+            // The old loopback request must end instead of waiting on the dead
+            // upstream, and the path must be usable again immediately.
+            firstResult.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            val second = NativeStreamProxy.proxyHls(base, "UA-abort")
+                ?: error("proxy did not restart after abort")
+            val connection = java.net.URL(second.url).openConnection()
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            val body = connection.getInputStream().use {
+                it.readBytes().toString(Charsets.UTF_8)
+            }
+            assertTrue(body.startsWith("#EXTM3U"))
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
     fun replacingASessionCancelsTheOldLeaseAndServesTheNewOne() {
         val server = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
         server.soTimeout = 10_000

@@ -212,6 +212,105 @@ class QualityFilterTest {
     }
 
     @Test
+    fun nativeEnginePresetsOfferTheFullLadderUnderTheConfiguredLimit() {
+        assertEquals(
+            listOf(
+                StreamQualityPreset.AUTO,
+                StreamQualityPreset.FHD,
+                StreamQualityPreset.HD,
+                StreamQualityPreset.SD
+            ),
+            nativeQualityPresets(QualityLimit.OFF)
+        )
+        assertEquals(
+            listOf(
+                StreamQualityPreset.AUTO,
+                StreamQualityPreset.FHD,
+                StreamQualityPreset.HD,
+                StreamQualityPreset.SD
+            ),
+            nativeQualityPresets(QualityLimit.Q1080)
+        )
+        assertEquals(
+            listOf(StreamQualityPreset.AUTO, StreamQualityPreset.HD, StreamQualityPreset.SD),
+            nativeQualityPresets(QualityLimit.Q720)
+        )
+        assertEquals(
+            listOf(StreamQualityPreset.AUTO, StreamQualityPreset.SD),
+            nativeQualityPresets(QualityLimit.Q480)
+        )
+    }
+
+    @Test
+    fun nativeEngineCapsCombinePresetWithProfileLimits() {
+        val open = playbackProfile(
+            settings = AppSettings(abrEnabled = true),
+            decoder = DecoderType.AUTO,
+            adaptive = true,
+            lowRam = false,
+            maxMemoryBytes = 4L * 1024 * 1024 * 1024,
+            totalRamBytes = 8L * 1024 * 1024 * 1024
+        )
+        assertEquals(
+            ResolutionCap(7680, 4320),
+            nativeVlcResolution(open, StreamQualityPreset.AUTO)
+        )
+        assertEquals(
+            ResolutionCap(1920, 1080),
+            nativeVlcResolution(open, StreamQualityPreset.FHD)
+        )
+        assertEquals(
+            ResolutionCap(1280, 720),
+            nativeVlcResolution(open, StreamQualityPreset.HD)
+        )
+        assertEquals(
+            ResolutionCap(854, 480),
+            nativeVlcResolution(open, StreamQualityPreset.SD)
+        )
+        assertNull(nativeMpvHlsBitrate(open, StreamQualityPreset.AUTO))
+        assertEquals("10000000", nativeMpvHlsBitrate(open, StreamQualityPreset.FHD))
+        assertEquals("5000000", nativeMpvHlsBitrate(open, StreamQualityPreset.HD))
+        assertEquals("2000000", nativeMpvHlsBitrate(open, StreamQualityPreset.SD))
+        assertEquals(
+            "10000000",
+            nativeMpvHlsBitrate(open.copy(amlogicFix = true), StreamQualityPreset.FHD)
+        )
+        assertEquals(
+            "2000000",
+            nativeMpvHlsBitrate(open.copy(amlogicFix = true), StreamQualityPreset.SD)
+        )
+
+        val capped = playbackProfile(
+            settings = AppSettings(
+                qualityLimit = QualityLimit.Q720,
+                bandwidthCap = BandwidthCap.MBPS10,
+                abrEnabled = true
+            ),
+            decoder = DecoderType.AUTO,
+            adaptive = true,
+            lowRam = false,
+            maxMemoryBytes = 4L * 1024 * 1024 * 1024,
+            totalRamBytes = 8L * 1024 * 1024 * 1024
+        )
+        assertEquals(
+            ResolutionCap(1920, 720),
+            nativeVlcResolution(capped, StreamQualityPreset.AUTO)
+        )
+        assertEquals(
+            ResolutionCap(1920, 720),
+            nativeVlcResolution(capped, StreamQualityPreset.FHD)
+        )
+        assertEquals(
+            ResolutionCap(854, 480),
+            nativeVlcResolution(capped, StreamQualityPreset.SD)
+        )
+        assertEquals("5000000", nativeMpvHlsBitrate(capped, StreamQualityPreset.AUTO))
+        assertEquals("5000000", nativeMpvHlsBitrate(capped, StreamQualityPreset.FHD))
+        assertEquals("5000000", nativeMpvHlsBitrate(capped, StreamQualityPreset.HD))
+        assertEquals("2000000", nativeMpvHlsBitrate(capped, StreamQualityPreset.SD))
+    }
+
+    @Test
     fun effectiveCeilingCombinesPresetSettingsAndDroppedFrameCap() {
         val profile = playbackProfile(
             settings = AppSettings(

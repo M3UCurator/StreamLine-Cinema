@@ -1,3 +1,18 @@
+# StreamLine Cinema v12.164
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.164 — Network recovery flow and VLC/MPV quality presets
+
+- **Network reset and reconnect.** Network failures now show a recovery card. Reset Network saves the playback checkpoint, aborts active proxy streams, evicts HTTP pools, applies a short per-host guard after 429 throttling, checks validated Wi-Fi/Ethernet connectivity, and re-prepares at the saved position. Live checkpoints ignore the playhead and return to the live edge.
+- **Wi-Fi Settings fallback.** Open Wi-Fi Settings saves the checkpoint to disk before leaving the app. Returning with a validated network starts the in-app reconnect from that checkpoint. If the TV is still offline, the card keeps the checkpoint and focuses the settings button again. The fallback tries Wi-Fi Settings, then Wireless Settings, then main Settings.
+- **Checkpoint restore.** A checkpoint is scoped to its media and stream, restores VOD position and audio/subtitle picks after an app or player rebuild, and clears only after recovered playback is playing.
+- **Quality presets on VLC and MPV.** The top-bar Quality pill now cycles AUTO, FHD, HD and SD on adaptive streams for VLC and MPV too, within the configured quality limit. VLC applies the preset as a resolution ceiling and rebuilds the engine; MPV applies it as an HLS bitrate ceiling. The built-in player keeps its existing track-based quality behavior.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.164.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.164.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.164-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
 # StreamLine Cinema v12.163
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

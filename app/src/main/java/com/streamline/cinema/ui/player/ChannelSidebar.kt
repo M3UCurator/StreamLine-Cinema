@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 fun ChannelSidebar(
     channels: List<LiveChannel>,
     currentIndex: Int,
+    focusRequester: FocusRequester = remember { FocusRequester() },
     onSelect: (Int) -> Unit,
     onClose: () -> Unit
 ) {
@@ -61,7 +62,7 @@ fun ChannelSidebar(
 
     val initialIndex = currentIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
-    val currentFocus = remember { FocusRequester() }
+    val currentFocus = focusRequester
     val scope = rememberCoroutineScope()
 
     // Groups come from the channel category. "All" covers channels with no category.
@@ -152,7 +153,6 @@ fun ChannelSidebar(
                                 else Color.Transparent
                             )
                             .then(if (isCurrent) Modifier.focusRequester(currentFocus) else Modifier)
-                            .focusable()
                             .clickable { onSelect(index) }
                             .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically

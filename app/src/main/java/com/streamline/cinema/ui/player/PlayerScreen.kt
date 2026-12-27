@@ -612,6 +612,7 @@ fun PlayerScreen(
     var interaction by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf<OsdPanel?>(null) }
     var channelSidebarOpen by remember { mutableStateOf(false) }
+    val sidebarFocus = remember { FocusRequester() }
     var osdFocusTarget by remember { mutableStateOf(OsdFocus.PLAY) }
     var osdFocusTick by remember { mutableIntStateOf(0) }
     // Focus zone currently holding the remote: top bar, transport or bottom bar.
@@ -3011,7 +3012,8 @@ fun PlayerScreen(
         osd.locked,
         osd.isOverflowOpen,
         current != null,
-        osdFocusTick
+        osdFocusTick,
+        channelSidebarOpen
     ) {
         // Locked is checked before OSD visibility: the unlock pill is composed even
         // when the OSD is hidden, so the root must never take focus while locked or
@@ -4841,6 +4843,7 @@ fun PlayerScreen(
             ChannelSidebar(
                 channels = channels,
                 currentIndex = liveIndex,
+                focusRequester = sidebarFocus,
                 onSelect = { index ->
                     tuneTo(index)
                 },
@@ -4850,6 +4853,14 @@ fun PlayerScreen(
                 }
             )
         }
+
+    LaunchedEffect(channelSidebarOpen) {
+        if (!channelSidebarOpen) return@LaunchedEffect
+        repeat(FOCUS_ATTEMPTS) {
+            delay(FOCUS_RETRY_MS)
+            runCatching { sidebarFocus.requestFocus() }
+        }
+    }
     }
 
     val activePanel = panel

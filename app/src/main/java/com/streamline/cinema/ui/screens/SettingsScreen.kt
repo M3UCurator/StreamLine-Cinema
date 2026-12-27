@@ -1650,11 +1650,11 @@ fun SettingsScreen(
                         ) {
                         Text(
                             if (hasPin) {
-                                "Change or remove the 4-digit PIN that unlocks 18+ titles and " +
-                                    "guards Kids Mode. Removing it restores the default PIN 1234."
+                                "Change or remove the 4-digit PIN that guards Kids Mode, adult " +
+                                    "profiles and 18+ titles. Removing it restores the default PIN 1234."
                             } else {
-                                "Set a 4-digit PIN to guard Kids Mode and unlock 18+ titles. " +
-                                    "Until then the default PIN 1234 applies."
+                                "Set a 4-digit PIN to guard Kids Mode, adult profiles and 18+ " +
+                                    "titles. Until then the default PIN 1234 applies."
                             },
                             color = Cinema.TextSecondary,
                             fontSize = 12.sp

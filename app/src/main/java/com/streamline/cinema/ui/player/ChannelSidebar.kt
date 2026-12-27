@@ -3,7 +3,6 @@ package com.streamline.cinema.ui.player
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +30,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -45,27 +49,38 @@ import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * Vertical channel rail shown over a live stream. Playback keeps running; selecting a
- * row tunes that channel. Group pills at the top jump to the first channel in a
- * group so a large line-up stays navigable.
- */
 @Composable
 fun ChannelSidebar(
     channels: List<LiveChannel>,
     currentIndex: Int,
     focusRequester: FocusRequester = remember { FocusRequester() },
+    nowTitle: (LiveChannel) -> String? = { null },
     onSelect: (Int) -> Unit,
     onClose: () -> Unit
 ) {
     BackHandler(onBack = onClose)
 
-    val initialIndex = currentIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
+    if (channels.isEmpty()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.35f))
+                .clickable(onClick = onClose)
+        ) {
+            Text(
+                text = "No channels",
+                color = Cinema.TextPrimary,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+        return
+    }
+
+    val initialIndex = currentIndex.coerceIn(0, channels.lastIndex)
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val currentFocus = focusRequester
     val scope = rememberCoroutineScope()
 
-    // Groups come from the channel category. "All" covers channels with no category.
     val groups = remember(channels) {
         channels.map { it.category?.takeIf { c -> c.isNotBlank() } ?: "All" }
             .distinct()
@@ -79,18 +94,12 @@ fun ChannelSidebar(
 
     val currentGroup = channels.getOrNull(currentIndex)?.category?.takeIf { it.isNotBlank() } ?: "All"
 
-    // Take focus and scroll the current channel into view as soon as the rail
-    // opens, and again whenever the tuned channel changes. Retry the focus
-    // request a few times so the D-pad lands on the row even if the first
-    // request loses the race with composition.
     LaunchedEffect(currentIndex) {
-        val index = currentIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
-        delay(80)
+        val index = currentIndex.coerceIn(0, channels.lastIndex)
+        delay(100)
         runCatching { listState.scrollToItem(index) }
-        repeat(4) {
-            delay(60)
-            runCatching { currentFocus.requestFocus() }
-        }
+        delay(50)
+        runCatching { currentFocus.requestFocus() }
     }
 
     Box(
@@ -103,7 +112,7 @@ fun ChannelSidebar(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .width(340.dp)
+                .width(360.dp)
                 .glassSurface(
                     shape = RoundedCornerShape(12.dp),
                     base = Glass.Sheet
@@ -119,7 +128,16 @@ fun ChannelSidebar(
             Spacer(Modifier.height(8.dp))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
+                            runCatching { currentFocus.requestFocus() }
+                            true
+                        } else {
+                            false
+                        }
+                    }
             ) {
                 items(groups) { group ->
                     Chip(
@@ -142,11 +160,12 @@ fun ChannelSidebar(
             ) {
                 itemsIndexed(channels, key = { _, channel -> channel.key }) { index, channel ->
                     val isCurrent = index == currentIndex
+                    val program = nowTitle(channel)
                     Row(
                         Modifier
                             .testTag("channel-row-$index")
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .height(if (program.isNullOrBlank()) 44.dp else 60.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(
                                 if (isCurrent) Cinema.Gold.copy(alpha = 0.18f)
@@ -164,15 +183,25 @@ fun ChannelSidebar(
                             fontSize = 11.sp,
                             modifier = Modifier.width(36.dp)
                         )
-                        Text(
-                            text = channel.name,
-                            color = if (isCurrent) Cinema.Gold else Cinema.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = channel.name,
+                                color = if (isCurrent) Cinema.Gold else Cinema.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!program.isNullOrBlank()) {
+                                Text(
+                                    text = program,
+                                    color = Cinema.TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }

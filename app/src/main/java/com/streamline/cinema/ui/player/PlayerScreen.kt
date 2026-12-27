@@ -2848,6 +2848,9 @@ fun PlayerScreen(
             { nowMs -> liveGuide.nowNext(channel.epgId, channel.name, nowMs)?.now?.title }
         }
     }
+    val sidebarNowTitle: (LiveChannel) -> String? = remember(liveGuide) {
+        { channel -> liveGuide.nowNext(channel.epgId, channel.name, System.currentTimeMillis())?.now?.title }
+    }
 
     // Keep the saved playhead close to the running position so Continue
     // Watching is current without waiting for a pause or an app restart. The
@@ -3111,6 +3114,7 @@ fun PlayerScreen(
         }
     }
 
+    val channelTuneScope = rememberCoroutineScope()
     fun tuneTo(index: Int) {
         if (!isLive || index !in channels.indices || index == liveIndex) return
         skipNotice = null
@@ -3125,6 +3129,12 @@ fun PlayerScreen(
         channels.getOrNull(index)?.let { channel ->
             trickplayText = "CH ${index + 1}/${channels.size}  ·  ${channel.name}"
             trickplayTick++
+            // Warm the selected channel's stream so the swap lands faster.
+            repository?.let { repo ->
+                channelTuneScope.launch {
+                    runCatching { repo.prefetchLive(channel) }
+                }
+            }
         }
     }
 
@@ -4844,6 +4854,7 @@ fun PlayerScreen(
                 channels = channels,
                 currentIndex = liveIndex,
                 focusRequester = sidebarFocus,
+                nowTitle = sidebarNowTitle,
                 onSelect = { index ->
                     tuneTo(index)
                 },

@@ -219,7 +219,7 @@ private val AspectCycle = listOf(
 
 private enum class OsdPanel { SUBTITLES, TOOLS, QUALITY, TRANSPORT, INFO, STATS }
 
-private enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK, MORE }
+private enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK, MORE, CHANNELS }
 
 private val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 private val ENGINE_CHOICES = listOf(
@@ -3041,6 +3041,7 @@ fun PlayerScreen(
             osdFocusTarget == OsdFocus.SKIP && !isLive -> skipFocus to OsdZone.SKIP
             osdFocusTarget == OsdFocus.BACK -> backFocus to OsdZone.TOP
             osdFocusTarget == OsdFocus.MORE -> moreFocus to OsdZone.TOP
+            osdFocusTarget == OsdFocus.CHANNELS -> channelsFocus to OsdZone.BOTTOM
             else -> playFocus to OsdZone.CENTER
         }
         // Compose nodes arrive on demand; on a slow TV box the first requests
@@ -4863,17 +4864,13 @@ fun PlayerScreen(
                 },
                 onClose = {
                     channelSidebarOpen = false
+                    osdFocusTarget = OsdFocus.CHANNELS
                     if (!osd.visible) {
                         osd.visible = true
                         osdZone = OsdZone.BOTTOM
                         interaction++
-                    } else {
-                        osdFocusTick++
                     }
-                    channelTuneScope.launch {
-                        withFrameNanos { }
-                        runCatching { channelsFocus.requestFocus() }
-                    }
+                    osdFocusTick++
                 }
             )
         }

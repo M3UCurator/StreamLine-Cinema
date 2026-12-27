@@ -1,7 +1,5 @@
 # StreamLine Cinema v12.168
 
-Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
-
 ## New in 12.168 — Sidebar focus fix
 
 - **Sidebar focus wiring.** Gated the OSD while the channel sidebar is open, and restored focus to the Channels pill on dismiss so the sidebar cannot deadlock focus.

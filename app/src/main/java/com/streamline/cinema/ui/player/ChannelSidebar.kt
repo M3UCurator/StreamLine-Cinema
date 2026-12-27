@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -50,12 +52,14 @@ import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.LinkedHashMap
 
 @Composable
 fun ChannelSidebar(
     openToken: Int = 0,
     channels: List<LiveChannel>,
     currentIndex: Int,
+    favorites: Set<String> = emptySet(),
     nowTitle: (LiveChannel) -> String? = { null },
     onSelect: (Int) -> Unit,
     onClose: () -> Unit
@@ -80,55 +84,86 @@ fun ChannelSidebar(
 
     val safeIndex = currentIndex.coerceIn(0, channels.lastIndex)
 
-    // Provider-ordered groups, each mapped to its first channel index. Trim so
-    // the same category with stray spaces is not split into two pills.
-    val groupFirstIndex = remember(channels) {
-        val map = linkedMapOf<String, Int>()
+    val favoriteCount = remember(channels, favorites) { channels.count { it.key in favorites } }
+
+    // Provider-ordered categories, excluding the synthetic "All" bucket and blanks.
+    val categories = remember(channels) {
+        val seen = linkedSetOf<String>()
+        channels.forEach { channel ->
+            val group = channel.category?.trim()?.takeIf { it.isNotBlank() && it != "All" }
+            if (group != null) seen.add(group)
+        }
+        seen.toList()
+    }
+
+    val groups = remember(categories, favoriteCount) {
+        buildList {
+            add("All")
+            add("Favorites ($favoriteCount)")
+            addAll(categories)
+        }
+    }
+
+    // Map each group to its first channel index in the full playlist.
+    val groupFirstIndex = remember(channels, favorites, favoriteCount) {
+        val map = LinkedHashMap<String, Int>()
+        map["All"] = 0
+        val firstFav = channels.indexOfFirst { it.key in favorites }
+        if (firstFav >= 0) map["Favorites ($favoriteCount)"] = firstFav
         channels.forEachIndexed { index, channel ->
-            val group = channel.category?.trim()?.takeIf { it.isNotBlank() } ?: "All"
+            val group = channel.category?.trim()?.takeIf { it.isNotBlank() && it != "All" }
+                ?: return@forEachIndexed
             if (group !in map) map[group] = index
         }
-        if (map.isEmpty()) map["All"] = 0
         map
     }
-    val groups = groupFirstIndex.keys.toList()
 
-    // Reset to All when the sidebar opens or the playlist changes, so a stale
-    // group name from the previous playlist cannot hide channels.
-    var selectedGroup by remember(channels, openToken) { mutableStateOf("All") }
-
-    val filteredChannels = remember(channels, selectedGroup) {
-        if (selectedGroup == "All") channels
-        else channels.filter { (it.category?.trim()?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup }
+    // Decision: the sidebar opens on the current channel's category, not "All".
+    // This keeps the current channel visible in a short list and scrolls its
+    // category chip into view (see activeGroupChipScrollsIntoView). "All" is
+    // still the first chip and is one D-pad press away.
+    val initialGroup = remember(channels, safeIndex) {
+        channels.getOrNull(safeIndex)?.category?.trim()?.takeIf { it.isNotBlank() } ?: "All"
     }
-    val originalIndices = remember(channels, selectedGroup) {
-        if (selectedGroup == "All") channels.indices.toList()
-        else channels.indices.filter { (channels[it].category?.trim()?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup }
+    var selectedGroup by remember(channels, openToken) { mutableStateOf(initialGroup) }
+
+    val filteredChannels = remember(channels, selectedGroup, favorites) {
+        when {
+            selectedGroup == "All" -> channels
+            selectedGroup.startsWith("Favorites") -> channels.filter { it.key in favorites }
+            else -> channels.filter {
+                (it.category?.trim()?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup
+            }
+        }
+    }
+    val originalIndices = remember(channels, selectedGroup, favorites) {
+        when {
+            selectedGroup == "All" -> channels.indices.toList()
+            selectedGroup.startsWith("Favorites") -> channels.indices.filter { channels[it].key in favorites }
+            else -> channels.indices.filter {
+                (channels[it].category?.trim()?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup
+            }
+        }
     }
 
-    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
     val groupListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    // One requester per original channel keeps focus stable across filters.
     val focusRequesters = remember(channels.size) { List(channels.size) { FocusRequester() } }
-    // One requester per category chip for D-pad up/down handoff.
     val groupFocusRequesters = remember(groups.size) { List(groups.size) { FocusRequester() } }
 
     val initialFilteredIndex = remember(selectedGroup, originalIndices, safeIndex) {
         originalIndices.indexOf(safeIndex).coerceAtLeast(0)
     }
 
-    // Keep the active category chip visible in the strip.
     LaunchedEffect(selectedGroup) {
         val idx = groups.indexOf(selectedGroup)
         if (idx >= 0) runCatching { groupListState.scrollToItem(idx) }
     }
 
-    // Scroll to the current channel and focus it once per sidebar open.
-    // Keyed on openToken so D-pad traversal never re-triggers it.
     LaunchedEffect(openToken) {
-        runCatching { listState.scrollToItem(initialFilteredIndex) }
+        runCatching { gridState.scrollToItem(initialFilteredIndex) }
         awaitFrame()
         runCatching { focusRequesters[safeIndex].requestFocus() }
     }
@@ -170,7 +205,7 @@ fun ChannelSidebar(
                             selectedGroup = group
                             scope.launch {
                                 delay(40)
-                                listState.scrollToItem(0)
+                                gridState.scrollToItem(0)
                                 delay(40)
                                 val firstIdx = groupFirstIndex[group] ?: -1
                                 if (firstIdx >= 0) runCatching { focusRequesters[firstIdx].requestFocus() }
@@ -203,8 +238,9 @@ fun ChannelSidebar(
                     Text("No channels in this group", color = Cinema.TextMuted)
                 }
             } else {
-                LazyColumn(
-                    state = listState,
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(1),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.fillMaxSize().focusGroup()
                 ) {
@@ -228,8 +264,6 @@ fun ChannelSidebar(
                                 )
                                 .focusRequester(focusRequesters[originalIndex])
                                 .focusProperties {
-                                    // Up from the first row returns to the active
-                                    // category chip; down at the last row stays put.
                                     up = upOriginal?.let { focusRequesters[it] }
                                         ?: groupFocusRequesters.getOrNull(groups.indexOf(selectedGroup))
                                         ?: FocusRequester.Cancel

@@ -124,7 +124,7 @@ private data class LiveSidebarEntry(
 @Composable
 fun LiveScreen(
     vm: CinemaViewModel,
-    onPlay: (PlaybackOption, String, List<LiveChannel>, Int) -> Unit,
+    onPlay: (PlaybackOption, String, List<LiveChannel>, Int, Set<String>) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val live by vm.live.collectAsState()
@@ -487,7 +487,8 @@ fun LiveScreen(
                                 option,
                                 channel.name,
                                 playerChannels,
-                                playerChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0)
+                                playerChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0),
+                                livePrefs.favorites
                             )
                         }
                     }
@@ -861,7 +862,8 @@ fun LiveScreen(
                                                                     option,
                                                                     channel.name,
                                                                     playerChannels,
-                                                                    playerChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0)
+                                                                    playerChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0),
+                                                                    livePrefs.favorites
                                                                 )
                                                             }
                                                         }

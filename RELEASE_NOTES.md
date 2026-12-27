@@ -1,3 +1,15 @@
+# StreamLine Cinema v12.174
+
+## New in 12.174 — Sidebar review and cleanup
+
+- **Reviewed and simplified.** Removed redundant focus aliases and dead branches; verified group filtering, scrolling and focus paths.
+
+# StreamLine Cinema v12.173
+
+## New in 12.173 — Sidebar opens on the current channel's category
+
+- **Current category on open.** The channel sidebar opens on the current channel's category instead of "All", so the current channel stays in a short list and its category chip scrolls into view. "All" remains the first chip.
+
 # StreamLine Cinema v12.172
 
 ## New in 12.172 — Sidebar D-pad and scroll fixes

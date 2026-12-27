@@ -1,5 +1,6 @@
 package com.streamline.cinema.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -106,6 +107,7 @@ import com.streamline.cinema.ui.FieldLabel
 import com.streamline.cinema.ui.FocusScale
 import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.InfoPill
+import com.streamline.cinema.ui.LocalFocusMemory
 import com.streamline.cinema.ui.LocalScreenState
 import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.PinDisplay
@@ -280,6 +282,7 @@ fun SettingsScreen(
         }
     }
     val railResumeOffset = remember { screenState.value("settings.rail.offset")?.toIntOrNull() }
+    val focusMemory = LocalFocusMemory.current
     val railFocus = remember { SettingsSection.entries.associateWith { FocusRequester() } }
     var railFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -290,7 +293,8 @@ fun SettingsScreen(
         runCatching { railScroll.scrollTo(keep) }
         delay(170)
         repeat(8) { attempt ->
-            // Stop once the rail has focus so a quick D-pad press is not pulled back.
+            // Leave focus alone once the rail already has it. Auto-focus on entry is
+            // kept even when the tab bar owns focus so the rail stays reachable.
             if (railFocused) return@LaunchedEffect
             if (!view.hasFocus()) runCatching { view.requestFocusFromTouch() }
             runCatching { railFocus.getValue(section).requestFocus() }
@@ -334,12 +338,17 @@ fun SettingsScreen(
         // closes, so the focus request is retried until it sticks.
         val target = iptvFocusReturnId?.let { iptvEditFocus[it] }
         delay(170)
-        repeat(10) { attempt ->
+        // Wait for the dialog window to release focus, then claim it once. A
+        // repeated request would drag focus back while the viewer is navigating.
+        repeat(10) {
             if (!view.hasFocus()) runCatching { view.requestFocusFromTouch() }
-            target?.let { runCatching { it.requestFocus() } }
-            runCatching { railScroll.scrollTo(railReturnOffset) }
-            runCatching { sectionScroll.scrollTo(paneReturnOffset) }
-            if (attempt < 9) delay(80)
+            if (view.hasFocus()) {
+                if (!focusMemory.appFocused) target?.let { runCatching { it.requestFocus() } }
+                runCatching { railScroll.scrollTo(railReturnOffset) }
+                runCatching { sectionScroll.scrollTo(paneReturnOffset) }
+                return@LaunchedEffect
+            }
+            delay(80)
         }
     }
     val settingsImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -3158,6 +3167,12 @@ private fun <T> SettingsSelectRow(
     LaunchedEffect(restoreTick) {
         if (restoreTick == 0) return@LaunchedEffect
         delay(80)
+        runCatching { triggerFocus.requestFocus() }
+    }
+    // Back closes the open option list first and hands focus back to the row.
+    BackHandler(enabled = expanded) {
+        expanded = false
+        restoreTick++
         runCatching { triggerFocus.requestFocus() }
     }
 

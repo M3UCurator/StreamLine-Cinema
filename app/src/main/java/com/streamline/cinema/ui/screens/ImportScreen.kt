@@ -58,6 +58,7 @@ import com.streamline.cinema.ui.FieldLabel
 import com.streamline.cinema.ui.FocusScale
 import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.InfoPill
+import com.streamline.cinema.ui.LocalFocusMemory
 import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
@@ -86,6 +87,7 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
     // The remove dialog's buttons live in a separate window; when it closes the
     // viewer lands back on the DELETE button they pressed, not on the top bar.
     val view = LocalView.current
+    val focusMemory = LocalFocusMemory.current
     val formFocus = remember { FocusRequester() }
     val deleteFocus = remember { mutableMapOf<String, FocusRequester>() }
     var pageFocused by remember { mutableStateOf(false) }
@@ -115,7 +117,7 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
     }
     LaunchedEffect(Unit) {
         delay(300)
-        if (!pageFocused && !pageClaimed) focusPage()
+        if (!focusMemory.appFocused && !pageFocused && !pageClaimed) focusPage()
     }
 
     Row(

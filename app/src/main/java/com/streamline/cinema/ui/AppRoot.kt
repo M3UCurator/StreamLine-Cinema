@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -77,6 +78,7 @@ fun AppRoot(vm: CinemaViewModel) {
     var pendingLockedTab by remember { mutableStateOf<AppTab?>(null) }
     var kidsCurationOpen by remember { mutableStateOf(false) }
     var settingsFocusTick by remember { mutableIntStateOf(0) }
+    var profileGateFocusTick by remember { mutableIntStateOf(0) }
     var pendingPlay by remember { mutableStateOf<PlayRequest?>(null) }
     var dismissedUpdateTag by rememberSaveable { mutableStateOf<String?>(null) }
     val focusMemory = remember { FocusMemory() }
@@ -120,8 +122,11 @@ fun AppRoot(vm: CinemaViewModel) {
     }
 
     fun selectProfile(target: CinemaProfile) {
-        val leavingKids = profile.isKids && target.id != profile.id
-        if (leavingKids) {
+        val switching = target.id != profile.id
+        // Adult profiles are PIN-protected. Leaving Kids Mode keeps the same PIN
+        // check, including a switch to another Kids profile.
+        val needsPin = switching && (profile.isKids || !target.isKids)
+        if (needsPin) {
             pendingProfile = target
             return
         }
@@ -207,7 +212,12 @@ fun AppRoot(vm: CinemaViewModel) {
         LocalScreenState provides screenState,
         LocalUiSounds provides uiSounds
     ) {
-        Box(Modifier.fillMaxSize().background(Cinema.Ink)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Cinema.Ink)
+                .onFocusChanged { focusMemory.appFocused = it.hasFocus }
+        ) {
             // The gate is opaque and modal, so the shell behind it is not
             // composed at all. That keeps its background screens from
             // restoring focus while the gate is up (the D-pad would navigate
@@ -334,6 +344,7 @@ fun AppRoot(vm: CinemaViewModel) {
                 ProfileGateScreen(
                     vm = vm,
                     canDismiss = profileChosen,
+                    focusSignal = profileGateFocusTick,
                     onClose = { closeProfileGate() },
                     onPicked = { picked ->
                         if (picked.id == profile.id) {
@@ -358,12 +369,22 @@ fun AppRoot(vm: CinemaViewModel) {
     }
 
     pendingProfile?.let { target ->
+        val fromKids = profile.isKids
         ProfilePinDialog(
-            title = "Leave Kids profile",
+            title = if (fromKids) "Leave Kids profile" else "Adult profile is locked",
+            message = if (fromKids) {
+                "Enter the parental PIN to leave the Kids profile."
+            } else {
+                "Enter the parental PIN to open ${target.name}."
+            },
             onDismiss = {
                 pendingProfile = null
-                barRestoreTarget = "profile"
-                barRestoreTick++
+                if (profileGateOpen) {
+                    profileGateFocusTick++
+                } else {
+                    barRestoreTarget = "profile"
+                    barRestoreTick++
+                }
             },
             onSubmit = { pin ->
                 val ok = vm.kidsMode.verifyPin(pin)

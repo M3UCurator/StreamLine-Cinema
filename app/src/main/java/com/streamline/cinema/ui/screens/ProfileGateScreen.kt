@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -84,16 +85,22 @@ fun ProfileGateScreen(
     vm: CinemaViewModel,
     canDismiss: Boolean,
     onClose: () -> Unit,
-    onPicked: (CinemaProfile) -> Unit
+    onPicked: (CinemaProfile) -> Unit,
+    focusSignal: Int = 0
 ) {
     val profiles by vm.profiles.collectAsState()
     val active by vm.activeProfile.collectAsState()
     var managing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<CinemaProfile?>(null) }
+    val view = LocalView.current
     var gateFocused by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
+    val addFocus = remember { FocusRequester() }
     val manageFocus = remember { FocusRequester() }
     val cancelFocus = remember { FocusRequester() }
+    val tileReturnFocus = remember { mutableMapOf<String, FocusRequester>() }
+    var editorWasOpen by remember { mutableStateOf(false) }
+    var editorReturnId by remember { mutableStateOf<String?>(null) }
     // Editing or deleting the active Kids profile would bypass Kids Mode
     // without the PIN, so profile management stays closed while it is active.
     LaunchedEffect(active.isKids) {
@@ -111,6 +118,42 @@ fun ProfileGateScreen(
         // Fall back when no profile tile can take focus.
         runCatching { manageFocus.requestFocus() }
         if (canDismiss) runCatching { cancelFocus.requestFocus() }
+    }
+    // A cancelled PIN dialog returns focus to the active profile tile.
+    LaunchedEffect(focusSignal) {
+        if (focusSignal == 0) return@LaunchedEffect
+        delay(170)
+        if (!view.hasFocus()) runCatching { view.requestFocusFromTouch() }
+        val target = if (active.id == profiles.firstOrNull()?.id) {
+            firstFocus
+        } else {
+            tileReturnFocus[active.id] ?: manageFocus
+        }
+        runCatching { target.requestFocus() }
+    }
+    // The editor is a dialog window: when Back, Cancel, Save or Delete closes it,
+    // the gate must claim focus again or the D-pad goes dead.
+    LaunchedEffect(editing) {
+        if (editing != null) {
+            editorWasOpen = true
+            return@LaunchedEffect
+        }
+        if (!editorWasOpen) return@LaunchedEffect
+        editorWasOpen = false
+        delay(170)
+        if (!view.hasFocus()) runCatching { view.requestFocusFromTouch() }
+        val returnId = editorReturnId?.takeIf { id -> profiles.any { it.id == id } }
+        val target: FocusRequester? = when {
+            returnId != null -> if (returnId == profiles.firstOrNull()?.id) {
+                firstFocus
+            } else {
+                tileReturnFocus[returnId] ?: addFocus
+            }
+            profiles.isNotEmpty() -> addFocus
+            else -> firstFocus
+        }
+        target?.let { runCatching { it.requestFocus() } }
+        editorReturnId = null
     }
 
     BoxWithConstraints(
@@ -177,17 +220,27 @@ fun ProfileGateScreen(
                         active = profile.id == active.id,
                         managing = managing,
                         width = tileWidth,
-                        focusRequester = if (profile.id == profiles.firstOrNull()?.id && profiles.isNotEmpty()) firstFocus else null,
+                        focusRequester = if (profile.id == profiles.firstOrNull()?.id && profiles.isNotEmpty()) {
+                            firstFocus
+                        } else {
+                            tileReturnFocus.getOrPut(profile.id) { FocusRequester() }
+                        },
                         onClick = {
-                            if (managing) editing = profile else onPicked(profile)
+                            if (managing) {
+                                editorReturnId = profile.id
+                                editing = profile
+                            } else {
+                                onPicked(profile)
+                            }
                         }
                     )
                 }
                 item(key = "add") {
                     AddProfileTile(
                         width = tileWidth,
-                        focusRequester = if (profiles.isEmpty()) firstFocus else null,
+                        focusRequester = if (profiles.isEmpty()) firstFocus else addFocus,
                         onClick = {
+                            editorReturnId = null
                             editing = CinemaProfile(
                                 id = "",
                                 name = "",
@@ -538,16 +591,17 @@ private fun ProfileEditorDialog(
     }
 }
 
-/** Parental PIN gate used when a Kids profile hands the remote to an adult. */
+/** Parental PIN gate for leaving Kids Mode or opening a protected adult profile. */
 @Composable
 fun ProfilePinDialog(
     title: String,
+    message: String = "Enter the parental PIN to leave the Kids profile.",
     onDismiss: () -> Unit,
     onSubmit: (String) -> Boolean
 ) {
     PinDialog(
         title = title,
-        message = "Enter the parental PIN to leave the Kids profile.",
+        message = message,
         onDismiss = onDismiss,
         onSubmit = onSubmit
     )

@@ -26,6 +26,9 @@ class FocusMemory {
     var lastSurface: String? by mutableStateOf(null)
         private set
 
+    /** True while any node under the app root owns focus. */
+    var appFocused: Boolean by mutableStateOf(false)
+
     fun record(surface: String, key: String) {
         if (key.isBlank()) return
         slots[surface] = key

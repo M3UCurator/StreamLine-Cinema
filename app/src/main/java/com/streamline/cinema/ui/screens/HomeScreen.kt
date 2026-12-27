@@ -269,11 +269,12 @@ fun HomeScreen(
             // Cards claim the restore after their own 90 ms delay. If the remembered
             // card is gone or off-screen, nothing takes focus, so fall back to PLAY.
             delay(260)
-            if (!homeFocused) focusPlay()
+            if (!homeFocused && !focusMemory.appFocused) focusPlay()
             return@LaunchedEffect
         }
         delay(150)
-        focusPlay()
+        // If the tab bar or another control already owns focus, keep it there.
+        if (!homeFocused && !focusMemory.appFocused) focusPlay()
     }
 
     val posterStyle = LocalPosterStyle.current

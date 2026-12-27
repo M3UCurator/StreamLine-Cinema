@@ -168,13 +168,20 @@ fun LibraryScreen(
         }
         fallbackTick++
     }
-    LaunchedEffect(entrySurface, fallbackTick) {
+    LaunchedEffect(entrySurface) {
         // Cards claim a restore ~90 ms after the request; the first rail card takes
         // focus at ~120 ms when nothing is remembered. After that, fall back so the
         // remote is never left without a target.
+        delay(340)
+        if (!focusMemory.appFocused && !pageFocused && !pageClaimed) focusPage()
+    }
+    LaunchedEffect(fallbackTick) {
+        if (fallbackTick == 0) return@LaunchedEffect
+        // A removed focused card leaves the page with no focus; let the neighbour
+        // restore claim it, then fall back if nothing did.
         pageClaimed = false
-        delay(if (fallbackTick == 0) 340 else 260)
-        if (!pageFocused && !pageClaimed) focusPage()
+        delay(260)
+        if (!focusMemory.appFocused && !pageFocused && !pageClaimed) focusPage()
     }
 
     Column(

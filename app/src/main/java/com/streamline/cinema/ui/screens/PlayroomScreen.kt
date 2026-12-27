@@ -147,7 +147,7 @@ fun PlayroomScreen(
     }
     LaunchedEffect(Unit) {
         delay(340)
-        if (!pageFocused && !pageClaimed) focusPage()
+        if (!focusMemory.appFocused && !pageFocused && !pageClaimed) focusPage()
     }
 
     Box(
@@ -564,6 +564,7 @@ private fun PlayroomModal(
     val posterStyle = LocalPosterStyle.current
     val closeFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
+    var modalFocused by remember { mutableStateOf(false) }
     // Every piece of preview state is keyed on the seed: the modal is reused for
     // another title, and a leftover season/episode list would launch the wrong
     // episode of the new one.
@@ -596,7 +597,7 @@ private fun PlayroomModal(
     val playableEpisode = episodes.firstOrNull { it.number > 0 }
     val playReady = !loading && (!detail.isSeries || (!episodesLoading && playableEpisode != null))
     LaunchedEffect(playReady) {
-        if (playReady) runCatching { playFocus.requestFocus() }
+        if (playReady && !modalFocused) runCatching { playFocus.requestFocus() }
     }
     val playLabel = when {
         !detail.isSeries -> "PLAY NOW"
@@ -625,8 +626,10 @@ private fun PlayroomModal(
         }
         loading = false
         delay(180)
-        runCatching { playFocus.requestFocus() }
-            .onFailure { runCatching { closeFocus.requestFocus() } }
+        if (!modalFocused) {
+            runCatching { playFocus.requestFocus() }
+                .onFailure { runCatching { closeFocus.requestFocus() } }
+        }
     }
 
     LaunchedEffect(detail.key, seasonNumber) {
@@ -658,6 +661,7 @@ private fun PlayroomModal(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Cinema.Ink)
+                .onFocusChanged { modalFocused = it.hasFocus }
         ) {
             Column(
                 Modifier

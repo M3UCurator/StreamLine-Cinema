@@ -169,6 +169,7 @@ fun DetailScreen(
     val importingItem = quickImport.busy && quickImport.key == item.key
     val importStatus = quickImport.message?.takeIf { quickImport.key == item.key }
     val playFocus = remember { FocusRequester() }
+    var detailFocused by remember { mutableStateOf(false) }
     // Keyed to the opened title: a different title must not inherit the previous
     // list position or focus requesters.
     val episodeFocusRequesters = remember(seed.key) { mutableMapOf<Pair<Int, Int>, FocusRequester>() }
@@ -203,6 +204,9 @@ fun DetailScreen(
     LaunchedEffect(focusReseed) {
         if (focusReseed == 0) return@LaunchedEffect
         delay(120)
+        // Keep focus where the viewer already moved it; only reseed when returning
+        // from playback leaves the page with no focused control.
+        if (detailFocused) return@LaunchedEffect
         val episodeKey = lastDetailFocus.removePrefix("episode-")
         val parts = episodeKey.split("-")
         val seasonNumber = parts.getOrNull(0)?.toIntOrNull()
@@ -314,7 +318,7 @@ fun DetailScreen(
         // that held focus leaves composition while the retry runs, so without this
         // a successful retry lands on a page with nothing focused.
         delay(150)
-        runCatching { playFocus.requestFocus() }
+        if (!detailFocused) runCatching { playFocus.requestFocus() }
     }
 
     LaunchedEffect(seed.key, settings.hasTmdbAccess) {
@@ -404,7 +408,12 @@ fun DetailScreen(
     // screen height minus that padding. Whole rows only.
     val episodePaneMaxHeight = (LocalConfiguration.current.screenHeightDp - 24).dp
 
-    Box(Modifier.fillMaxSize().background(Cinema.Ink)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Cinema.Ink)
+            .onFocusChanged { detailFocused = it.hasFocus }
+    ) {
         HeldBackdrop(
             url = item.backdropUrl ?: item.posterUrl,
             contentDescription = item.title,

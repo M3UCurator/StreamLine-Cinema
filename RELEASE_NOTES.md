@@ -1,3 +1,9 @@
+# StreamLine Cinema v12.169
+
+## New in 12.169 — Detail back button focus
+
+- **Detail back button releases focus.** Reordered the pinned detail top bar ahead of the scrolling content and routed D-pad Down from BACK to the Play button.
+
 # StreamLine Cinema v12.168
 
 ## New in 12.168 — Sidebar focus fix

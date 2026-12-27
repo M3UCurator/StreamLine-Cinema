@@ -40,8 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -441,6 +443,59 @@ fun DetailScreen(
                     )
                 )
         )
+
+        // Pinned above the scrolling page so BACK and the page context stay on
+        // screen. Drawn first in composition so D-pad focus order starts here
+        // and Down leaves the BACK button for the content below.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(1f)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Cinema.Ink.copy(alpha = 0.92f),
+                        0.65f to Cinema.Ink.copy(alpha = 0.72f),
+                        1f to Color.Transparent
+                    )
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 40.dp, vertical = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TvButton(
+                    "BACK",
+                    onBack,
+                    style = TvButtonStyle.GHOST,
+                    glyph = "←",
+                    compact = true,
+                    modifier = Modifier.focusProperties { down = playFocus }
+                )
+                Spacer(Modifier.width(20.dp))
+                Text(
+                    text = if (item.isSeries) "SERIES THEATER" else "MOVIE THEATER",
+                    color = Cinema.TextMuted,
+                    fontSize = 10.sp,
+                    letterSpacing = 1.8.sp
+                )
+                Spacer(Modifier.weight(1f))
+                importStatus?.let {
+                    Text(
+                        it,
+                        color = when {
+                            quickImport.busy -> Cinema.TextSecondary
+                            quickImport.success -> Cinema.Gold
+                            else -> Cinema.Offline
+                        },
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
 
         LazyColumn(
             state = rememberScreenListState("detail.${seed.key}"),
@@ -882,49 +937,6 @@ fun DetailScreen(
             }
         }
 
-        // Pinned above the scrolling page so BACK and the page context stay on
-        // screen. The gradient keeps them readable over scrolled artwork.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Cinema.Ink.copy(alpha = 0.92f),
-                        0.65f to Cinema.Ink.copy(alpha = 0.72f),
-                        1f to Color.Transparent
-                    )
-                )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 40.dp, vertical = 20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TvButton("BACK", onBack, style = TvButtonStyle.GHOST, glyph = "←", compact = true)
-                Spacer(Modifier.width(20.dp))
-                Text(
-                    text = if (item.isSeries) "SERIES THEATER" else "MOVIE THEATER",
-                    color = Cinema.TextMuted,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.8.sp
-                )
-                Spacer(Modifier.weight(1f))
-                importStatus?.let {
-                    Text(
-                        it,
-                        color = when {
-                            quickImport.busy -> Cinema.TextSecondary
-                            quickImport.success -> Cinema.Gold
-                            else -> Cinema.Offline
-                        },
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
     }
 
     if (confirmRemove) {

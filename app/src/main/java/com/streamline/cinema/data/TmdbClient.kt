@@ -11,6 +11,9 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 class TmdbException(message: String) : IOException(message)
 
@@ -79,7 +82,7 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         // extra pages are best effort and never fail the query as a whole.
         val lastPage = minOf(SEARCH_PAGES, first.optInt("total_pages", 1).coerceAtLeast(1))
         if (lastPage <= 1 || firstPage.size < TMDB_PAGE_SIZE) {
-            return availableOnly(firstPage.distinctBy { it.key })
+            return availableOnly(firstPage.distinctBy { it.key }.sortedByDescending { it.releaseDate.orEmpty() })
         }
         val extra = coroutineScope {
             (2..lastPage).map { page ->
@@ -88,17 +91,50 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         }
         return availableOnly((firstPage + extra.filterNotNull().flatMap {
             parseResults(it.optJSONArray("results"), filter, "TMDB Search")
-        }).distinctBy { it.key })
+        }).distinctBy { it.key }.sortedByDescending { it.releaseDate.orEmpty() })
     }
 
     suspend fun trending(): List<CatalogItem> {
         val json = requestJson("trending/all/week", emptyMap())
-        return availableOnly(parseResults(json.optJSONArray("results"), null, "TMDB Trending"))
+        return availableOnly(
+            parseResults(json.optJSONArray("results"), null, "TMDB Trending")
+                .sortedByDescending { it.releaseDate.orEmpty() }
+        )
+    }
+
+    /**
+     * Current-year-first discovery for the Home and Library rails. TMDB's popular
+     * endpoint leads with all-time popularity, so use a date-descending discover
+     * query capped at the end of the current month instead.
+     */
+    suspend fun discoverLatest(type: MediaType): List<CatalogItem> {
+        val path = if (type == MediaType.MOVIE) "discover/movie" else "discover/tv"
+        val sort = if (type == MediaType.MOVIE) "primary_release_date.desc" else "first_air_date.desc"
+        val dateParam = if (type == MediaType.MOVIE) "primary_release_date.lte" else "first_air_date.lte"
+        val endOfMonth = Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+        }
+        val releasedBy = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(endOfMonth.time)
+        val json = requestJson(
+            path,
+            mapOf(
+                "sort_by" to sort,
+                dateParam to releasedBy,
+                "page" to "1"
+            )
+        )
+        return availableOnly(
+            parseResults(json.optJSONArray("results"), type, "TMDB Latest")
+                .sortedByDescending { it.releaseDate.orEmpty() }
+        )
     }
 
     suspend fun discover(path: String, type: MediaType, page: Int = 1): List<CatalogItem> {
         val json = requestJson(path, mapOf("page" to page.toString()))
-        return availableOnly(parseResults(json.optJSONArray("results"), type, "TMDB"))
+        return availableOnly(
+            parseResults(json.optJSONArray("results"), type, "TMDB")
+                .sortedByDescending { it.releaseDate.orEmpty() }
+        )
     }
 
     /**
@@ -113,6 +149,7 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         return availableOnly(
             parseResults(json.optJSONArray("results"), type, "TMDB Recommendations")
                 .distinctBy { it.key }
+                .sortedByDescending { it.releaseDate.orEmpty() }
         )
     }
 

@@ -260,9 +260,9 @@ class CinemaRepository(
             settingsStore.settings.value.effectiveRankingLanguage()
         )
 
-    suspend fun topMovies(): List<CatalogItem> = tmdb.discover("movie/popular", MediaType.MOVIE)
+    suspend fun topMovies(): List<CatalogItem> = tmdb.discoverLatest(MediaType.MOVIE)
 
-    suspend fun topShows(): List<CatalogItem> = tmdb.discover("tv/popular", MediaType.TV)
+    suspend fun topShows(): List<CatalogItem> = tmdb.discoverLatest(MediaType.TV)
 
     suspend fun topRatedShows(): List<CatalogItem> = tmdb.discover("tv/top_rated", MediaType.TV)
 

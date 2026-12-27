@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.170
+
+## New in 12.170 — Channel sidebar performance and focus
+
+- **Sidebar handles large channel lists.** Groups are built in one pass, filtering avoids repeated scans, and the category strip scrolls the active chip into view.
+- **Sidebar focus is cleaner.** Removed redundant key handling and dead focus aliases.
+
 # StreamLine Cinema v12.169
 
 ## New in 12.169 — Detail back button focus

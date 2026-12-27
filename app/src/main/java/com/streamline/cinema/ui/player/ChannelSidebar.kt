@@ -35,11 +35,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,32 +76,55 @@ fun ChannelSidebar(
         return
     }
 
-    val initialIndex = currentIndex.coerceIn(0, channels.lastIndex)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
-    val currentFocus = focusRequester
+    val safeIndex = currentIndex.coerceIn(0, channels.lastIndex)
+    val currentGroup = channels[safeIndex].category?.takeIf { it.isNotBlank() } ?: "All"
+
+    // Provider-ordered groups, each mapped to its first channel index in one pass.
+    val groupFirstIndex = remember(channels) {
+        val map = linkedMapOf<String, Int>()
+        channels.forEachIndexed { index, channel ->
+            val group = channel.category?.takeIf { it.isNotBlank() } ?: "All"
+            if (group !in map) map[group] = index
+        }
+        if (map.isEmpty()) map["All"] = 0
+        map
+    }
+    val groups = groupFirstIndex.keys.toList()
+
+    var selectedGroup by remember { mutableStateOf(currentGroup) }
+
+    val filteredChannels = remember(channels, selectedGroup) {
+        if (selectedGroup == "All") channels
+        else channels.filter { (it.category?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup }
+    }
+    val originalIndices = remember(channels, selectedGroup) {
+        if (selectedGroup == "All") channels.indices.toList()
+        else channels.indices.filter { (channels[it].category?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup }
+    }
+
+    val listState = rememberLazyListState()
+    val groupListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    // One requester per original channel keeps focus stable across filters.
     val focusRequesters = remember(channels.size) { List(channels.size) { FocusRequester() } }
 
-    val groups = remember(channels) {
-        channels.map { it.category?.takeIf { c -> c.isNotBlank() } ?: "All" }
-            .distinct()
-            .ifEmpty { listOf("All") }
-    }
-    val groupStarts = remember(channels, groups) {
-        groups.associateWith { group ->
-            channels.indexOfFirst { (it.category?.takeIf { c -> c.isNotBlank() } ?: "All") == group }
-        }
+    val initialFilteredIndex = remember(selectedGroup, originalIndices, safeIndex) {
+        originalIndices.indexOf(safeIndex).coerceAtLeast(0)
     }
 
-    val currentGroup = channels.getOrNull(currentIndex)?.category?.takeIf { it.isNotBlank() } ?: "All"
+    // Scroll the category strip so the active chip stays in view.
+    LaunchedEffect(selectedGroup) {
+        val idx = groups.indexOf(selectedGroup)
+        if (idx >= 0) runCatching { groupListState.scrollToItem(idx) }
+    }
 
     // Move focus onto the current channel when the rail opens.
-    LaunchedEffect(channels.size, initialIndex) {
+    LaunchedEffect(channels.size, safeIndex) {
         delay(60)
-        runCatching { listState.scrollToItem(initialIndex) }
+        runCatching { listState.scrollToItem(initialFilteredIndex) }
         delay(60)
-        runCatching { focusRequesters.getOrNull(initialIndex)?.requestFocus() ?: currentFocus.requestFocus() }
+        runCatching { focusRequesters[safeIndex].requestFocus() }
     }
 
     Box(
@@ -134,94 +152,100 @@ fun ChannelSidebar(
             )
             Spacer(Modifier.height(8.dp))
             LazyRow(
+                state = groupListState,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                            runCatching { focusRequesters.getOrNull(initialIndex)?.requestFocus() ?: currentFocus.requestFocus() }
-                            true
-                        } else {
-                            false
-                        }
-                    }
+                modifier = Modifier.fillMaxWidth()
             ) {
                 items(groups) { group ->
                     Chip(
                         label = group,
-                        selected = group == currentGroup,
+                        selected = group == selectedGroup,
                         onClick = {
-                            groupStarts[group]?.takeIf { it >= 0 }?.let { index ->
-                                scope.launch { listState.scrollToItem(index) }
+                            selectedGroup = group
+                            scope.launch {
+                                delay(40)
+                                listState.scrollToItem(0)
+                                delay(40)
+                                val firstIdx = groupFirstIndex[group] ?: -1
+                                if (firstIdx >= 0) runCatching { focusRequesters[firstIdx].requestFocus() }
                             }
                         },
                         compact = true,
                         modifier = Modifier.focusProperties {
-                            down = focusRequesters.getOrElse(initialIndex) { currentFocus }
+                            down = focusRequesters.getOrElse(
+                                groupFirstIndex[group]?.takeIf { it >= 0 } ?: safeIndex
+                            ) { focusRequester }
                             up = FocusRequester.Cancel
                         }
                     )
                 }
             }
             Spacer(Modifier.height(8.dp))
-            LazyColumn(
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                itemsIndexed(channels, key = { _, channel -> channel.key }) { index, channel ->
-                    val isCurrent = index == currentIndex
-                    val program = nowTitle(channel)
-                    var focused by remember { mutableStateOf(false) }
-                    val upTarget = focusRequesters.getOrNull(index - 1)
-                    val downTarget = focusRequesters.getOrNull(index + 1)
-                    Row(
-                        Modifier
-                            .testTag("channel-row-$index")
-                            .fillMaxWidth()
-                            .height(if (program.isNullOrBlank()) 44.dp else 60.dp)
-                            .glassSurface(
-                                shape = RoundedCornerShape(8.dp),
-                                focused = focused,
-                                base = if (isCurrent) Glass.Control else Glass.Sheet,
-                                scale = FocusScale.ROW
-                            )
-                            .focusRequester(focusRequesters[index])
-                            .focusProperties {
-                                up = upTarget ?: FocusRequester.Cancel
-                                down = downTarget ?: FocusRequester.Cancel
-                                left = FocusRequester.Cancel
-                                right = FocusRequester.Cancel
-                            }
-                            .onFocusChanged { focused = it.isFocused }
-                            .clickable { onSelect(index) }
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = channel.channelNumber?.toString()
-                                ?: (index + 1).toString(),
-                            color = Cinema.TextMuted,
-                            fontSize = 11.sp,
-                            modifier = Modifier.width(36.dp)
-                        )
-                        Column(Modifier.weight(1f)) {
+            if (filteredChannels.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No channels in this group", color = Cinema.TextMuted)
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    itemsIndexed(filteredChannels, key = { _, channel -> channel.key }) { filteredPos, channel ->
+                        val originalIndex = originalIndices[filteredPos]
+                        val isCurrent = originalIndex == safeIndex
+                        val program = nowTitle(channel)
+                        var focused by remember { mutableStateOf(false) }
+                        val upOriginal = originalIndices.getOrNull(filteredPos - 1)
+                        val downOriginal = originalIndices.getOrNull(filteredPos + 1)
+                        Row(
+                            Modifier
+                                .testTag("channel-row-$originalIndex")
+                                .fillMaxWidth()
+                                .height(if (program.isNullOrBlank()) 44.dp else 60.dp)
+                                .glassSurface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    focused = focused,
+                                    base = if (isCurrent) Glass.Control else Glass.Sheet,
+                                    scale = FocusScale.ROW
+                                )
+                                .focusRequester(focusRequesters[originalIndex])
+                                .focusProperties {
+                                    up = upOriginal?.let { focusRequesters[it] } ?: FocusRequester.Cancel
+                                    down = downOriginal?.let { focusRequesters[it] } ?: FocusRequester.Cancel
+                                    left = FocusRequester.Cancel
+                                    right = FocusRequester.Cancel
+                                }
+                                .onFocusChanged { focused = it.isFocused }
+                                .clickable { onSelect(originalIndex) }
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = channel.name,
-                                color = if (isCurrent) Cinema.Gold else Cinema.TextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = channel.channelNumber?.toString()
+                                    ?: (originalIndex + 1).toString(),
+                                color = Cinema.TextMuted,
+                                fontSize = 11.sp,
+                                modifier = Modifier.width(36.dp)
                             )
-                            if (!program.isNullOrBlank()) {
+                            Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = program,
-                                    color = Cinema.TextMuted,
-                                    fontSize = 11.sp,
+                                    text = channel.name,
+                                    color = if (isCurrent) Cinema.Gold else Cinema.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (!program.isNullOrBlank()) {
+                                    Text(
+                                        text = program,
+                                        color = Cinema.TextMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }

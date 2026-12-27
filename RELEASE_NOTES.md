@@ -1,3 +1,12 @@
+# StreamLine Cinema v12.172
+
+## New in 12.172 — Sidebar D-pad and scroll fixes
+
+- **Sidebar open focus is stable.** Initial scroll and focus now run once per open, not on every active-channel change.
+- **Focus groups are explicit.** The category row and channel list use focus groups so D-pad Up leaves the list cleanly into the category row.
+- **Lighter rows.** Channel rows no longer scale during focus, so fast zapping and scrolling back to the first channel do not stall.
+- **Playlist reload resets the group.** The sidebar group resets to All on reload so a stale group cannot hide channels.
+
 # StreamLine Cinema v12.171
 
 ## New in 12.171 — Sidebar categories and D-pad navigation

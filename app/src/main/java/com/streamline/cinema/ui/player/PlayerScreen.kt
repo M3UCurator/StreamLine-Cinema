@@ -612,6 +612,7 @@ fun PlayerScreen(
     var interaction by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf<OsdPanel?>(null) }
     var channelSidebarOpen by remember { mutableStateOf(false) }
+    var channelSidebarOpenToken by remember { mutableStateOf(0) }
     var osdFocusTarget by remember { mutableStateOf(OsdFocus.PLAY) }
     var osdFocusTick by remember { mutableIntStateOf(0) }
     // Focus zone currently holding the remote: top bar, transport or bottom bar.
@@ -4645,7 +4646,7 @@ fun PlayerScreen(
                 },
                 onLock = ::lockControls,
                 onOpenOverflow = ::openOverflow,
-                onOpenChannels = if (isLive) ({ channelSidebarOpen = true; hideOsd() }) else null,
+                onOpenChannels = if (isLive) ({ channelSidebarOpen = true; channelSidebarOpenToken++; hideOsd() }) else null,
                 channelsFocus = channelsFocus,
                 onCloseOverflow = ::closeOverflow,
                 onPlayPause = {
@@ -4854,6 +4855,7 @@ fun PlayerScreen(
 
         if (channelSidebarOpen) {
             ChannelSidebar(
+                openToken = channelSidebarOpenToken,
                 channels = channels,
                 currentIndex = liveIndex,
                 nowTitle = sidebarNowTitle,

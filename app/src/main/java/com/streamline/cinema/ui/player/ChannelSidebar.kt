@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -46,11 +47,13 @@ import com.streamline.cinema.ui.FocusScale
 import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.glassSurface
+import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
 fun ChannelSidebar(
+    openToken: Int = 0,
     channels: List<LiveChannel>,
     currentIndex: Int,
     nowTitle: (LiveChannel) -> String? = { null },
@@ -76,7 +79,6 @@ fun ChannelSidebar(
     }
 
     val safeIndex = currentIndex.coerceIn(0, channels.lastIndex)
-    val currentGroup = channels[safeIndex].category?.trim()?.takeIf { it.isNotBlank() } ?: "All"
 
     // Provider-ordered groups, each mapped to its first channel index. Trim so
     // the same category with stray spaces is not split into two pills.
@@ -91,7 +93,9 @@ fun ChannelSidebar(
     }
     val groups = groupFirstIndex.keys.toList()
 
-    var selectedGroup by remember { mutableStateOf(currentGroup) }
+    // Reset to All when the sidebar opens or the playlist changes, so a stale
+    // group name from the previous playlist cannot hide channels.
+    var selectedGroup by remember(channels, openToken) { mutableStateOf("All") }
 
     val filteredChannels = remember(channels, selectedGroup) {
         if (selectedGroup == "All") channels
@@ -121,11 +125,11 @@ fun ChannelSidebar(
         if (idx >= 0) runCatching { groupListState.scrollToItem(idx) }
     }
 
-    // Move focus onto the current channel when the rail opens.
-    LaunchedEffect(channels.size, safeIndex) {
-        delay(60)
+    // Scroll to the current channel and focus it once per sidebar open.
+    // Keyed on openToken so D-pad traversal never re-triggers it.
+    LaunchedEffect(openToken) {
         runCatching { listState.scrollToItem(initialFilteredIndex) }
-        delay(60)
+        awaitFrame()
         runCatching { focusRequesters[safeIndex].requestFocus() }
     }
 
@@ -156,7 +160,7 @@ fun ChannelSidebar(
             LazyRow(
                 state = groupListState,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().focusGroup()
             ) {
                 items(groups) { group ->
                     Chip(
@@ -202,7 +206,7 @@ fun ChannelSidebar(
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().focusGroup()
                 ) {
                     itemsIndexed(filteredChannels, key = { _, channel -> channel.key }) { filteredPos, channel ->
                         val originalIndex = originalIndices[filteredPos]
@@ -220,7 +224,7 @@ fun ChannelSidebar(
                                     shape = RoundedCornerShape(8.dp),
                                     focused = focused,
                                     base = if (isCurrent) Glass.Control else Glass.Sheet,
-                                    scale = FocusScale.ROW
+                                    scale = FocusScale.NONE
                                 )
                                 .focusRequester(focusRequesters[originalIndex])
                                 .focusProperties {
@@ -235,9 +239,6 @@ fun ChannelSidebar(
                                 }
                                 .onFocusChanged { state ->
                                     focused = state.isFocused
-                                    if (state.isFocused) {
-                                        scope.launch { runCatching { listState.scrollToItem(filteredPos) } }
-                                    }
                                 }
                                 .clickable { onSelect(originalIndex) }
                                 .padding(horizontal = 10.dp),

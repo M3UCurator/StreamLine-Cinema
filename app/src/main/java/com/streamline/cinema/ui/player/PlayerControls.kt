@@ -166,6 +166,8 @@ internal fun PlayerOsd(
     onCycleAspectRatio: () -> Unit,
     onLock: () -> Unit,
     onOpenOverflow: () -> Unit,
+    onOpenChannels: (() -> Unit)? = null,
+    channelsFocus: FocusRequester,
     onCloseOverflow: () -> Unit,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -240,6 +242,8 @@ internal fun PlayerOsd(
             liveNowTitle = liveNowTitle,
             liveChannelName = liveChannelName,
             liveChannelNumber = liveChannelNumber,
+            channelsFocus = channelsFocus,
+            onOpenChannels = onOpenChannels,
             onZoneFocused = onZoneFocused,
             onScrubStart = onScrubStart,
             onScrub = onScrub,
@@ -716,6 +720,8 @@ private fun OsdBottomBar(
     liveNowTitle: (Long) -> String?,
     liveChannelName: String,
     liveChannelNumber: Int?,
+    channelsFocus: FocusRequester,
+    onOpenChannels: (() -> Unit)?,
     onZoneFocused: (OsdZone) -> Unit,
     onScrubStart: () -> Unit,
     onScrub: (Float) -> Unit,
@@ -733,7 +739,10 @@ private fun OsdBottomBar(
             OsdLiveRow(
                 liveNowTitle = liveNowTitle,
                 channelName = liveChannelName,
-                channelNumber = liveChannelNumber
+                channelNumber = liveChannelNumber,
+                channelsFocus = channelsFocus,
+                onOpenChannels = onOpenChannels,
+                onZoneFocused = onZoneFocused
             )
         } else {
             OsdVodProgressRow(
@@ -831,7 +840,10 @@ private fun OsdVodProgressRow(
 private fun OsdLiveRow(
     liveNowTitle: (Long) -> String?,
     channelName: String,
-    channelNumber: Int?
+    channelNumber: Int?,
+    channelsFocus: FocusRequester,
+    onOpenChannels: (() -> Unit)?,
+    onZoneFocused: (OsdZone) -> Unit
 ) {
     val nowMs by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -888,6 +900,41 @@ private fun OsdLiveRow(
             )
         } else {
             Spacer(Modifier.weight(1f))
+        }
+        onOpenChannels?.let { open ->
+            Spacer(Modifier.width(14.dp))
+            var focused by remember { mutableStateOf(false) }
+            Box(
+                modifier = Modifier
+                    .focusRequester(channelsFocus)
+                    .glassSurface(
+                        shape = OsdPillShape,
+                        focused = focused,
+                        base = Glass.Control,
+                        scale = FocusScale.PILL,
+                        sheen = 0.45f
+                    )
+                    .onFocusChanged {
+                        focused = it.isFocused
+                        if (it.isFocused) onZoneFocused(OsdZone.BOTTOM)
+                    }
+                    .semantics { role = Role.Button; contentDescription = "Channel list" }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = open
+                    )
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "CHANNELS",
+                    color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

@@ -84,10 +84,12 @@ fun ChannelSidebar(
     // request loses the race with composition.
     LaunchedEffect(currentIndex) {
         val index = currentIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
-        delay(100)
+        delay(80)
         runCatching { listState.scrollToItem(index) }
-        delay(40)
-        runCatching { currentFocus.requestFocus() }
+        repeat(4) {
+            delay(60)
+            runCatching { currentFocus.requestFocus() }
+        }
     }
 
     Box(

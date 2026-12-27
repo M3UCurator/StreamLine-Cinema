@@ -2998,6 +2998,7 @@ fun PlayerScreen(
     val skipFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
     val moreFocus = remember { FocusRequester() }
+    val channelsFocus = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
     val unlockFocus = remember { FocusRequester() }
 
@@ -3023,10 +3024,8 @@ fun PlayerScreen(
             }
             return@LaunchedEffect
         }
-        if (!osd.visible) {
-            runCatching { rootFocus.requestFocus() }
-            return@LaunchedEffect
-        }
+        if (channelSidebarOpen) return@LaunchedEffect
+        if (!osd.visible) { runCatching { rootFocus.requestFocus() }; return@LaunchedEffect }
         // The open overflow menu owns focus and places it on its own first row.
         if (osd.isOverflowOpen) return@LaunchedEffect
         // Nothing is playing: the search overlay owns the remote, and a control
@@ -4091,6 +4090,9 @@ fun PlayerScreen(
                                         osdZone = OsdZone.BOTTOM
                                         osdFocusTarget = OsdFocus.TIMELINE
                                         runCatching { seekFocus.requestFocus() }
+                                    } else if (isLive) {
+                                        osdZone = OsdZone.BOTTOM
+                                        runCatching { channelsFocus.requestFocus() }
                                     } else {
                                         hideOsd()
                                     }
@@ -4539,8 +4541,9 @@ fun PlayerScreen(
         // Composed only while visible: hiding the OSD unmounts every node,
         // including the overflow menu. The PlayerView sits behind this layer
         // and is never rebuilt by an OSD toggle.
-        if (osd.visible && !osd.locked && current != null) {
-            PlayerOsd(
+        @Composable fun OsdLayer() {
+            if (osd.visible && !osd.locked && current != null) {
+                PlayerOsd(
                 state = osd,
                 player = playerOrNull,
                 title = headerTitleText,
@@ -4627,6 +4630,8 @@ fun PlayerScreen(
                 },
                 onLock = ::lockControls,
                 onOpenOverflow = ::openOverflow,
+                onOpenChannels = if (isLive) ({ channelSidebarOpen = true; hideOsd() }) else null,
+                channelsFocus = channelsFocus,
                 onCloseOverflow = ::closeOverflow,
                 onPlayPause = {
                     playerOrNull?.let { p ->
@@ -4753,16 +4758,6 @@ fun PlayerScreen(
                     }
                     if (isLive) {
                         row(
-                            glyph = PlayerGlyph.SOURCES,
-                            label = "Channel list",
-                            value = "Browse channels",
-                            closesMenu = true
-                        ) {
-                            channelSidebarOpen = true
-                            hideOsd()
-                            interaction++
-                        }
-                        row(
                             glyph = PlayerGlyph.FORWARD,
                             label = "Jump to live",
                             value = "Live edge",
@@ -4796,7 +4791,9 @@ fun PlayerScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+            }
         }
+        OsdLayer()
 
         trickplayText?.takeIf { !osd.visible }?.let { hint ->
             Text(

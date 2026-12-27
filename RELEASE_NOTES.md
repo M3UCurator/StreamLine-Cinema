@@ -1,3 +1,16 @@
+# StreamLine Cinema v12.163
+
+Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
+
+## New in 12.163 — Live IPTV fast-zap profile and quality cycle toggle
+
+- **Live IPTV profile.** Live HLS and TS streams now use a 3–10 s window with a 1.2 s start, a 3 s re-buffer and a 0 s back buffer. LEAN live keeps 2–15 s with 1 s / 2 s, HLS with fast start off keeps 6–30 s with 3.5 s / 6 s, and low-RAM live uses the live profile under its byte budget. The Settings Fast-start text lists these values.
+- **Stream quality cycle.** OK on the top-bar Quality pill cycles AUTO, FHD, HD and SD on live and adaptive streams. Each step applies the combined preset, quality-limit, bandwidth-cap and dropped-frame ceiling at once, and ABR stays free to step below a fixed preset. VOD with several sources cycles source quality, and the pill is hidden for VLC and MPV when they cannot change quality.
+
+## Assets
+
+The release carries `Cinema<ddMMyy>v12.163.apk` (armeabi-v7a), `Cinema<ddMMyy>v12.163.arm64-v8a.apk` (arm64-v8a) and `Cinema<ddMMyy>v12.163-allabis.apk` (all ABIs). All three use the same Android debug certificate as earlier releases.
+
 # StreamLine Cinema v12.162
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.

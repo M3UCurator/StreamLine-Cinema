@@ -1,8 +1,8 @@
-# StreamLine Cinema v12.166
+# StreamLine Cinema v12.167
 
 Leanback Android TV client for TMDB discovery, Stremio addons and IPTV playlists.
 
-## New in 12.166 — In-player channel sidebar
+## New in 12.167 — In-player channel sidebar
 
 - **Channel sidebar in the live player.** A vertical channel rail now opens over a live stream (bottom-right CHANNELS pill) so channels can be browsed and tuned without stopping playback. The rail scrolls to and focuses the current channel on open, group pills jump between categories, tuning happens only on OK, and Back closes the rail. Added `ChannelSidebar.kt` and an instrumented focus test.
 

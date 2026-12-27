@@ -71,7 +71,6 @@ class PlayerActivity : CinemaActivity() {
             headers: Map<String, String> = emptyMap(),
             channels: List<LiveChannel> = emptyList(),
             channelIndex: Int = -1,
-            favorites: Set<String> = emptySet(),
             drm: DrmConfig? = null,
             meta: StreamMeta = StreamMeta()
         ) {
@@ -85,7 +84,7 @@ class PlayerActivity : CinemaActivity() {
                 val merged = StreamUrls.mergeHeaders(headers, parsed.headers)
                 if (merged.isNotEmpty()) putExtra(EXTRA_HEADERS, JSONObject(merged).toString())
                 if (channels.isNotEmpty()) {
-                    putExtra(EXTRA_CHANNELS_TOKEN, PlaybackHandoff.store(channels, favorites))
+                    putExtra(EXTRA_CHANNELS_TOKEN, PlaybackHandoff.store(channels))
                     putExtra(EXTRA_CHANNEL_INDEX, channelIndex)
                 }
             }
@@ -120,9 +119,7 @@ class PlayerActivity : CinemaActivity() {
         val episode = intent.getIntExtra(EXTRA_EPISODE, 0).takeIf { it > 0 }
         val episodeTitle = intent.getStringExtra(EXTRA_EPISODE_TITLE)
         val startPositionMs = intent.getLongExtra(EXTRA_START_MS, -1L).takeIf { it >= 0 }
-        val channelsToken = intent.getStringExtra(EXTRA_CHANNELS_TOKEN)
-        val channels = PlaybackHandoff.lookup(channelsToken)
-        val channelFavorites = PlaybackHandoff.lookupFavorites(channelsToken)
+        val channels = PlaybackHandoff.lookup(intent.getStringExtra(EXTRA_CHANNELS_TOKEN))
         val channelIndex = intent.getIntExtra(EXTRA_CHANNEL_INDEX, -1)
 
         setContent {
@@ -140,7 +137,6 @@ class PlayerActivity : CinemaActivity() {
                     fallbackTitle = fallbackTitle,
                     channels = channels,
                     channelIndex = channelIndex,
-                    favorites = channelFavorites,
                     onExit = { finish() }
                 )
             }

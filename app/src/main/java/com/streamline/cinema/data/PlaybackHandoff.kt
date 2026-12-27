@@ -13,30 +13,20 @@ object PlaybackHandoff {
     // memory while the player held the same list for zapping.
     private const val MAX_ENTRIES = 2
 
-    private data class Entry(
-        val channels: List<LiveChannel>,
-        val favorites: Set<String> = emptySet()
-    )
-
-    private val entries = object : LinkedHashMap<String, Entry>(8, 0.75f, true) {
+    private val entries = object : LinkedHashMap<String, List<LiveChannel>>(8, 0.75f, true) {
         override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<String, Entry>?
+            eldest: MutableMap.MutableEntry<String, List<LiveChannel>>?
         ): Boolean = size > MAX_ENTRIES
     }
 
-    fun store(channels: List<LiveChannel>, favorites: Set<String> = emptySet()): String {
+    fun store(channels: List<LiveChannel>): String {
         val token = System.nanoTime().toString(16) + "-" + System.identityHashCode(channels).toString(16)
-        synchronized(entries) { entries[token] = Entry(channels, favorites) }
+        synchronized(entries) { entries[token] = channels }
         return token
     }
 
     fun lookup(token: String?): List<LiveChannel> {
         if (token.isNullOrBlank()) return emptyList()
-        return synchronized(entries) { entries[token]?.channels } ?: emptyList()
-    }
-
-    fun lookupFavorites(token: String?): Set<String> {
-        if (token.isNullOrBlank()) return emptySet()
-        return synchronized(entries) { entries[token]?.favorites } ?: emptySet()
+        return synchronized(entries) { entries[token] } ?: emptyList()
     }
 }

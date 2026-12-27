@@ -187,8 +187,8 @@ fun AppRoot(vm: CinemaViewModel) {
         }
     }
 
-    val launchLive: (PlaybackOption, String, List<LiveChannel>, Int, Set<String>) -> Unit =
-        { option, title, channels, index, favorites ->
+    val launchLive: (PlaybackOption, String, List<LiveChannel>, Int) -> Unit =
+        { option, title, channels, index ->
             PlayerActivity.launchUrl(
                 context = context,
                 url = option.url,
@@ -196,7 +196,6 @@ fun AppRoot(vm: CinemaViewModel) {
                 headers = option.headers,
                 channels = channels,
                 channelIndex = index,
-                favorites = favorites,
                 drm = option.drm,
                 meta = option.meta
             )

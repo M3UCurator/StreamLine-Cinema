@@ -107,14 +107,13 @@ fun PlayroomScreen(
     onOpenDetail: (CatalogItem) -> Unit,
     onPlay: (CatalogItem, Int?, Int?, String?) -> Unit,
     onOpenSettings: () -> Unit,
-    onPlayLive: (PlaybackOption, String, List<LiveChannel>, Int, Set<String>) -> Unit = { _, _, _, _, _ -> }
+    onPlayLive: (PlaybackOption, String, List<LiveChannel>, Int) -> Unit = { _, _, _, _ -> }
 ) {
     val settings by vm.settings.collectAsState()
     val profile by vm.activeProfile.collectAsState()
     val search by vm.search.collectAsState()
     val context = LocalContext.current
     val live by vm.live.collectAsState()
-    val livePrefs by vm.livePrefs.collectAsState()
     val quickImport by vm.quickImport.collectAsState()
     val posterStyle = LocalPosterStyle.current
     val focusMemory = LocalFocusMemory.current
@@ -452,8 +451,7 @@ fun PlayroomScreen(
                                                 option,
                                                 channel.name,
                                                 search.channels,
-                                                search.channels.indexOf(channel),
-                                                livePrefs.favorites
+                                                search.channels.indexOf(channel)
                                             )
                                         }
                                     }
@@ -475,8 +473,7 @@ fun PlayroomScreen(
                                                 option,
                                                 channel.name,
                                                 lineup,
-                                                lineup.indexOf(channel),
-                                                livePrefs.favorites
+                                                lineup.indexOf(channel)
                                             )
                                         }
                                     }

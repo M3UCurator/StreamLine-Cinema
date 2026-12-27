@@ -379,7 +379,6 @@ fun PlayerScreen(
     fallbackTitle: String,
     channels: List<LiveChannel> = emptyList(),
     channelIndex: Int = -1,
-    favorites: Set<String> = emptySet(),
     onExit: () -> Unit
 ) {
     val context = LocalContext.current
@@ -4859,7 +4858,6 @@ fun PlayerScreen(
                 openToken = channelSidebarOpenToken,
                 channels = channels,
                 currentIndex = liveIndex,
-                favorites = favorites,
                 nowTitle = sidebarNowTitle,
                 onSelect = { index ->
                     tuneTo(index)

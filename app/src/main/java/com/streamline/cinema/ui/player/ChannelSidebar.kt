@@ -19,31 +19,36 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.draw.clip
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.streamline.cinema.data.LiveChannel
-import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.Cinema
+import com.streamline.cinema.ui.FocusScale
+import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.delay
@@ -81,6 +86,8 @@ fun ChannelSidebar(
     val currentFocus = focusRequester
     val scope = rememberCoroutineScope()
 
+    val focusRequesters = remember(channels.size) { List(channels.size) { FocusRequester() } }
+
     val groups = remember(channels) {
         channels.map { it.category?.takeIf { c -> c.isNotBlank() } ?: "All" }
             .distinct()
@@ -94,12 +101,12 @@ fun ChannelSidebar(
 
     val currentGroup = channels.getOrNull(currentIndex)?.category?.takeIf { it.isNotBlank() } ?: "All"
 
-    LaunchedEffect(currentIndex) {
-        val index = currentIndex.coerceIn(0, channels.lastIndex)
-        delay(100)
-        runCatching { listState.scrollToItem(index) }
-        delay(50)
-        runCatching { currentFocus.requestFocus() }
+    // Move focus onto the current channel when the rail opens.
+    LaunchedEffect(channels.size, initialIndex) {
+        delay(60)
+        runCatching { listState.scrollToItem(initialIndex) }
+        delay(60)
+        runCatching { focusRequesters.getOrNull(initialIndex)?.requestFocus() ?: currentFocus.requestFocus() }
     }
 
     Box(
@@ -132,7 +139,7 @@ fun ChannelSidebar(
                     .fillMaxWidth()
                     .onKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                            runCatching { currentFocus.requestFocus() }
+                            runCatching { focusRequesters.getOrNull(initialIndex)?.requestFocus() ?: currentFocus.requestFocus() }
                             true
                         } else {
                             false
@@ -148,7 +155,11 @@ fun ChannelSidebar(
                                 scope.launch { listState.scrollToItem(index) }
                             }
                         },
-                        compact = true
+                        compact = true,
+                        modifier = Modifier.focusProperties {
+                            down = focusRequesters.getOrElse(initialIndex) { currentFocus }
+                            up = FocusRequester.Cancel
+                        }
                     )
                 }
             }
@@ -161,17 +172,28 @@ fun ChannelSidebar(
                 itemsIndexed(channels, key = { _, channel -> channel.key }) { index, channel ->
                     val isCurrent = index == currentIndex
                     val program = nowTitle(channel)
+                    var focused by remember { mutableStateOf(false) }
+                    val upTarget = focusRequesters.getOrNull(index - 1)
+                    val downTarget = focusRequesters.getOrNull(index + 1)
                     Row(
                         Modifier
                             .testTag("channel-row-$index")
                             .fillMaxWidth()
                             .height(if (program.isNullOrBlank()) 44.dp else 60.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (isCurrent) Cinema.Gold.copy(alpha = 0.18f)
-                                else Color.Transparent
+                            .glassSurface(
+                                shape = RoundedCornerShape(8.dp),
+                                focused = focused,
+                                base = if (isCurrent) Glass.Control else Glass.Sheet,
+                                scale = FocusScale.ROW
                             )
-                            .then(if (isCurrent) Modifier.focusRequester(currentFocus) else Modifier)
+                            .focusRequester(focusRequesters[index])
+                            .focusProperties {
+                                up = upTarget ?: FocusRequester.Cancel
+                                down = downTarget ?: FocusRequester.Cancel
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
+                            .onFocusChanged { focused = it.isFocused }
                             .clickable { onSelect(index) }
                             .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically

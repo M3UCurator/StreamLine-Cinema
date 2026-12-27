@@ -3994,9 +3994,12 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(rootFocus)
-            .focusable()
+            .focusable(enabled = !channelSidebarOpen)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                // The channel sidebar owns the remote while it is open; let its
+                // rows take D-pad and Back instead of the player root.
+                if (channelSidebarOpen) return@onPreviewKeyEvent false
                 val keyCode = event.nativeKeyEvent.keyCode
                 if (keyCode == KeyEvent.KEYCODE_BACK) {
                     // BACK while locked must not reach BackHandler: dispatching it
@@ -4860,7 +4863,17 @@ fun PlayerScreen(
                 },
                 onClose = {
                     channelSidebarOpen = false
-                    if (!osd.visible) wake(OsdFocus.PLAY) else osdFocusTick++
+                    if (!osd.visible) {
+                        osd.visible = true
+                        osdZone = OsdZone.BOTTOM
+                        interaction++
+                    } else {
+                        osdFocusTick++
+                    }
+                    channelTuneScope.launch {
+                        withFrameNanos { }
+                        runCatching { channelsFocus.requestFocus() }
+                    }
                 }
             )
         }

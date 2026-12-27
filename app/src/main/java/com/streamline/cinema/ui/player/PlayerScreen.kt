@@ -611,6 +611,7 @@ fun PlayerScreen(
     val osd = remember { PlayerOsdState(isLive) }
     var interaction by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf<OsdPanel?>(null) }
+    var channelSidebarOpen by remember { mutableStateOf(false) }
     var osdFocusTarget by remember { mutableStateOf(OsdFocus.PLAY) }
     var osdFocusTick by remember { mutableIntStateOf(0) }
     // Focus zone currently holding the remote: top bar, transport or bottom bar.
@@ -1146,6 +1147,10 @@ fun PlayerScreen(
         when {
             // Locked swallows BACK in the root handler; never exit from here.
             osd.locked -> Unit
+            channelSidebarOpen -> {
+                channelSidebarOpen = false
+                if (!osd.visible) wake(OsdFocus.PLAY) else osdFocusTick++
+            }
             panel != null -> {
                 panel = null
                 if (!osd.visible) wake(OsdFocus.PLAY) else osdFocusTick++
@@ -3105,6 +3110,23 @@ fun PlayerScreen(
         }
     }
 
+    fun tuneTo(index: Int) {
+        if (!isLive || index !in channels.indices || index == liveIndex) return
+        skipNotice = null
+        liveIndex = index
+        optionIndex = 0
+        failedIndices = emptySet()
+        failoverNote = null
+        nativeError = null
+        pendingSeekMs = null
+        lastKnownPositionMs = 0L
+        interaction++
+        channels.getOrNull(index)?.let { channel ->
+            trickplayText = "CH ${index + 1}/${channels.size}  ·  ${channel.name}"
+            trickplayTick++
+        }
+    }
+
     // Precise boundaries come from TheIntroDB. The duration heuristic is only
     // a stand-in for episodes the database has nothing on (offline, unknown
     // title); a titled episode with no intro segment is a cold open, so the
@@ -4731,6 +4753,16 @@ fun PlayerScreen(
                     }
                     if (isLive) {
                         row(
+                            glyph = PlayerGlyph.SOURCES,
+                            label = "Channel list",
+                            value = "Browse channels",
+                            closesMenu = true
+                        ) {
+                            channelSidebarOpen = true
+                            hideOsd()
+                            interaction++
+                        }
+                        row(
                             glyph = PlayerGlyph.FORWARD,
                             label = "Jump to live",
                             value = "Live edge",
@@ -4805,6 +4837,20 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(28.dp)
+            )
+        }
+
+        if (channelSidebarOpen) {
+            ChannelSidebar(
+                channels = channels,
+                currentIndex = liveIndex,
+                onSelect = { index ->
+                    tuneTo(index)
+                },
+                onClose = {
+                    channelSidebarOpen = false
+                    if (!osd.visible) wake(OsdFocus.PLAY) else osdFocusTick++
+                }
             )
         }
     }

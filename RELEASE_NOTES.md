@@ -1,3 +1,13 @@
+# StreamLine Cinema v12.175
+
+## New in 12.175 — Sidebar group chips and focus
+
+- **Group chips follow the provider playlist.** The sidebar shows every playlist group as a chip in one scrollable row: All first, then each non-blank category in playlist order. Blank categories fall under All. The active chip scrolls into view.
+- **Sidebar opens on the current group.** The sidebar starts on the current channel's category and focuses the current channel row. Rows do not tune on focus; only OK tunes, and playback continues behind the sidebar.
+- **Chip preview, OK and D-pad down.** Focus on a chip previews that group from its first channel without tuning. OK confirms the group and focuses its first channel. D-pad down from a chip enters its first channel. D-pad up from the first channel returns to the active chip, scrolling the chip row when needed.
+- **Stable channel focus in long groups.** D-pad up and down move one channel at a time. Rows that are not on screen yet are scrolled into view before focus moves, so focus never stops.
+- **Focus tests.** Added Compose tests for chip preview, chip OK, D-pad handoff, off-screen chip return, and up/down movement across uncomposed rows.
+
 # StreamLine Cinema v12.172
 
 ## New in 12.172 — Sidebar D-pad and scroll fixes

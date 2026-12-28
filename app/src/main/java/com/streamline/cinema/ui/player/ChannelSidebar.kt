@@ -3,6 +3,7 @@ package com.streamline.cinema.ui.player
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,25 +31,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.streamline.cinema.data.LiveChannel
+import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.android.awaitFrame
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** Provider group name for a channel; blank categories fall under "All". */
+private fun LiveChannel.sidebarGroup(): String =
+    category?.trim()?.takeIf { it.isNotBlank() } ?: "All"
 
 @Composable
 fun ChannelSidebar(
@@ -80,57 +88,96 @@ fun ChannelSidebar(
 
     val safeIndex = currentIndex.coerceIn(0, channels.lastIndex)
 
-    // Provider-ordered groups, each mapped to its first channel index. Trim so
-    // the same category with stray spaces is not split into two pills.
-    val groupFirstIndex = remember(channels) {
-        val map = linkedMapOf<String, Int>()
+    // All provider groups in playlist order, with "All" first. Each group maps
+    // to its first original channel index for focus handoff.
+    val groupFirstOriginal = remember(channels) {
+        val map = linkedMapOf("All" to 0)
         channels.forEachIndexed { index, channel ->
-            val group = channel.category?.trim()?.takeIf { it.isNotBlank() } ?: "All"
-            if (group !in map) map[group] = index
+            val group = channel.sidebarGroup()
+            if (group != "All" && group !in map) map[group] = index
         }
-        if (map.isEmpty()) map["All"] = 0
         map
     }
-    val groups = groupFirstIndex.keys.toList()
+    val groups = remember(groupFirstOriginal) { groupFirstOriginal.keys.toList() }
 
-    // Reset to All when the sidebar opens or the playlist changes, so a stale
-    // group name from the previous playlist cannot hide channels.
-    var selectedGroup by remember(channels, openToken) { mutableStateOf("All") }
-
-    val filteredChannels = remember(channels, selectedGroup) {
-        if (selectedGroup == "All") channels
-        else channels.filter { (it.category?.trim()?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup }
+    // The sidebar opens on the current channel's category, not "All".
+    var selectedGroup by remember(channels, openToken) {
+        mutableStateOf(channels[safeIndex].sidebarGroup())
     }
+    val activeGroupIndex = groups.indexOf(selectedGroup).coerceAtLeast(0)
+
     val originalIndices = remember(channels, selectedGroup) {
         if (selectedGroup == "All") channels.indices.toList()
-        else channels.indices.filter { (channels[it].category?.trim()?.takeIf { c -> c.isNotBlank() } ?: "All") == selectedGroup }
+        else channels.indices.filter { channels[it].sidebarGroup() == selectedGroup }
     }
 
     val listState = rememberLazyListState()
-    val groupListState = rememberLazyListState()
+    val chipListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
     // One requester per original channel keeps focus stable across filters.
     val focusRequesters = remember(channels.size) { List(channels.size) { FocusRequester() } }
-    // One requester per category chip for D-pad up/down handoff.
-    val groupFocusRequesters = remember(groups.size) { List(groups.size) { FocusRequester() } }
+    // One requester per group chip for D-pad handoff between the chip row and the list.
+    val chipFocusRequesters = remember(groups) { List(groups.size) { FocusRequester() } }
 
-    val initialFilteredIndex = remember(selectedGroup, originalIndices, safeIndex) {
-        originalIndices.indexOf(safeIndex).coerceAtLeast(0)
-    }
-
-    // Keep the active category chip visible in the strip.
+    // Keep the active chip visible without jumping the strip when it already is.
     LaunchedEffect(selectedGroup) {
-        val idx = groups.indexOf(selectedGroup)
-        if (idx >= 0) runCatching { groupListState.scrollToItem(idx) }
+        awaitFrame()
+        val visible = chipListState.layoutInfo.visibleItemsInfo.any { it.index == activeGroupIndex }
+        if (!visible) chipListState.scrollToItem(activeGroupIndex)
     }
 
-    // Scroll to the current channel and focus it once per sidebar open.
+    // Scroll to and focus the current channel once per sidebar open.
     // Keyed on openToken so D-pad traversal never re-triggers it.
     LaunchedEffect(openToken) {
-        runCatching { listState.scrollToItem(initialFilteredIndex) }
+        listState.scrollToItem(originalIndices.indexOf(safeIndex).coerceAtLeast(0))
         awaitFrame()
-        runCatching { focusRequesters[safeIndex].requestFocus() }
+        focusRequesters[safeIndex].requestFocus()
+    }
+
+    // Space reserved at the bottom edge for a newly revealed row (60dp row + gap).
+    val edgeReservePx = with(LocalDensity.current) { 62.dp.roundToPx() }
+
+    // Scroll row [targetPos] into view when needed, wait one frame so the row
+    // is composed, then request focus on [targetOriginal]. A null [fromPos]
+    // aligns the row to the top and always scrolls (chip handoff, group OK).
+    fun scrollThenFocus(targetPos: Int, targetOriginal: Int, fromPos: Int? = null) {
+        scope.launch {
+            val layout = listState.layoutInfo
+            val info = layout.visibleItemsInfo.firstOrNull { it.index == targetPos }
+            val fullyVisible = fromPos != null && info != null &&
+                info.offset >= layout.viewportStartOffset &&
+                info.offset + info.size <= layout.viewportEndOffset
+            if (!fullyVisible) {
+                val offset = if (fromPos != null && targetPos > fromPos) {
+                    -(layout.viewportSize.height - edgeReservePx).coerceAtLeast(0)
+                } else {
+                    0
+                }
+                listState.scrollToItem(targetPos, offset)
+                awaitFrame()
+            }
+            focusRequesters[targetOriginal].requestFocus()
+        }
+    }
+
+    // Preview a group from its first channel without moving focus: the list
+    // scrolls to the top so a later D-pad down finds the first row composed.
+    fun previewGroup(group: String) {
+        selectedGroup = group
+        scope.launch { listState.scrollToItem(0) }
+    }
+
+    // Confirm a group with OK: scroll to its first channel, then focus it.
+    fun confirmGroup(group: String, firstOriginal: Int) {
+        selectedGroup = group
+        scrollThenFocus(targetPos = 0, targetOriginal = firstOriginal)
+    }
+
+    // Move focus to another row in the filtered list.
+    fun moveListFocus(fromPos: Int, targetPos: Int) {
+        val targetOriginal = originalIndices.getOrNull(targetPos) ?: return
+        scrollThenFocus(targetPos, targetOriginal, fromPos)
     }
 
     Box(
@@ -158,117 +205,144 @@ fun ChannelSidebar(
             )
             Spacer(Modifier.height(8.dp))
             LazyRow(
-                state = groupListState,
+                state = chipListState,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth().focusGroup()
+                modifier = Modifier.fillMaxWidth().testTag("chip-row").focusGroup()
             ) {
-                items(groups) { group ->
+                itemsIndexed(groups, key = { _, group -> group }) { chipIndex, group ->
+                    val firstOriginal = groupFirstOriginal[group] ?: 0
                     Chip(
                         label = group,
                         selected = group == selectedGroup,
-                        onClick = {
-                            selectedGroup = group
-                            scope.launch {
-                                delay(40)
-                                listState.scrollToItem(0)
-                                delay(40)
-                                val firstIdx = groupFirstIndex[group] ?: -1
-                                if (firstIdx >= 0) runCatching { focusRequesters[firstIdx].requestFocus() }
-                            }
-                        },
+                        onClick = { confirmGroup(group, firstOriginal) },
                         compact = true,
                         modifier = Modifier
-                            .focusRequester(
-                                groupFocusRequesters.getOrElse(groups.indexOf(group)) { FocusRequester() }
-                            )
+                            .focusRequester(chipFocusRequesters[chipIndex])
                             .onFocusChanged { state ->
-                                if (state.isFocused) {
-                                    selectedGroup = group
-                                    val idx = groups.indexOf(group)
-                                    if (idx >= 0) scope.launch { runCatching { groupListState.scrollToItem(idx) } }
-                                }
+                                // Focus on a chip previews its group from the
+                                // top; focus stays on the chip until OK or
+                                // D-pad down. Scrolling here also keeps the
+                                // first row composed for the D-pad handoff.
+                                if (state.isFocused) previewGroup(group)
                             }
                             .focusProperties {
-                                down = focusRequesters.getOrElse(
-                                    groupFirstIndex[group]?.takeIf { it >= 0 } ?: safeIndex
-                                ) { FocusRequester.Cancel }
                                 up = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                            }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                if (event.key == Key.DirectionDown) {
+                                    // Same scroll-then-focus path as the list:
+                                    // D-pad down enters the group's first row.
+                                    scrollThenFocus(
+                                        targetPos = 0,
+                                        targetOriginal = firstOriginal
+                                    )
+                                    true
+                                } else {
+                                    false
+                                }
                             }
                     )
                 }
             }
             Spacer(Modifier.height(8.dp))
-            if (filteredChannels.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No channels in this group", color = Cinema.TextMuted)
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.fillMaxSize().focusGroup()
-                ) {
-                    itemsIndexed(filteredChannels, key = { _, channel -> channel.key }) { filteredPos, channel ->
-                        val originalIndex = originalIndices[filteredPos]
-                        val isCurrent = originalIndex == safeIndex
-                        val program = nowTitle(channel)
-                        var focused by remember { mutableStateOf(false) }
-                        val upOriginal = originalIndices.getOrNull(filteredPos - 1)
-                        val downOriginal = originalIndices.getOrNull(filteredPos + 1)
-                        Row(
-                            Modifier
-                                .testTag("channel-row-$originalIndex")
-                                .fillMaxWidth()
-                                .height(if (program.isNullOrBlank()) 44.dp else 60.dp)
-                                .glassSurface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    focused = focused,
-                                    base = if (isCurrent) Glass.Control else Glass.Sheet,
-                                    scale = FocusScale.NONE
-                                )
-                                .focusRequester(focusRequesters[originalIndex])
-                                .focusProperties {
-                                    // Up from the first row returns to the active
-                                    // category chip; down at the last row stays put.
-                                    up = upOriginal?.let { focusRequesters[it] }
-                                        ?: groupFocusRequesters.getOrNull(groups.indexOf(selectedGroup))
-                                        ?: FocusRequester.Cancel
-                                    down = downOriginal?.let { focusRequesters[it] } ?: FocusRequester.Cancel
-                                    left = FocusRequester.Cancel
-                                    right = FocusRequester.Cancel
-                                }
-                                .onFocusChanged { state ->
-                                    focused = state.isFocused
-                                }
-                                .clickable { onSelect(originalIndex) }
-                                .padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = channel.channelNumber?.toString()
-                                    ?: (originalIndex + 1).toString(),
-                                color = Cinema.TextMuted,
-                                fontSize = 11.sp,
-                                modifier = Modifier.width(36.dp)
+            LazyColumn(
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxSize().focusGroup()
+            ) {
+                itemsIndexed(
+                    originalIndices,
+                    key = { _, originalIndex -> channels[originalIndex].key }
+                ) { filteredPos, originalIndex ->
+                    val channel = channels[originalIndex]
+                    val isCurrent = originalIndex == safeIndex
+                    val program = nowTitle(channel)
+                    var focused by remember { mutableStateOf(false) }
+                    Row(
+                        Modifier
+                            .testTag("channel-row-$originalIndex")
+                            .fillMaxWidth()
+                            .height(if (program.isNullOrBlank()) 44.dp else 60.dp)
+                            .glassSurface(
+                                shape = RoundedCornerShape(8.dp),
+                                focused = focused,
+                                base = if (isCurrent) Glass.Control else Glass.Sheet,
+                                scale = FocusScale.NONE
                             )
-                            Column(Modifier.weight(1f)) {
+                            .focusRequester(focusRequesters[originalIndex])
+                            .focusProperties {
+                                // Direction keys are handled below; these are a
+                                // safety net so focus stays inside the pane.
+                                up = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (event.key) {
+                                    Key.DirectionDown -> {
+                                        // At the last row, focus stays put.
+                                        moveListFocus(filteredPos, filteredPos + 1)
+                                        true
+                                    }
+                                    Key.DirectionUp -> {
+                                        if (filteredPos > 0) {
+                                            moveListFocus(filteredPos, filteredPos - 1)
+                                        } else {
+                                            // Up from the first row returns to
+                                            // the active group chip. If the chip
+                                            // is off-screen, scroll it into view
+                                            // and wait one frame before focus.
+                                            scope.launch {
+                                                val chipIndex = activeGroupIndex
+                                                val visible = chipListState.layoutInfo
+                                                    .visibleItemsInfo
+                                                    .any { it.index == chipIndex }
+                                                if (!visible) {
+                                                    chipListState.scrollToItem(chipIndex)
+                                                    awaitFrame()
+                                                }
+                                                chipFocusRequesters.getOrNull(chipIndex)
+                                                    ?.requestFocus()
+                                            }
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                            .onFocusChanged { state -> focused = state.isFocused }
+                            .clickable { onSelect(originalIndex) }
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = channel.channelNumber?.toString()
+                                ?: (originalIndex + 1).toString(),
+                            color = Cinema.TextMuted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.width(36.dp)
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = channel.name,
+                                color = if (isCurrent) Cinema.Gold else Cinema.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!program.isNullOrBlank()) {
                                 Text(
-                                    text = channel.name,
-                                    color = if (isCurrent) Cinema.Gold else Cinema.TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                    text = program,
+                                    color = Cinema.TextMuted,
+                                    fontSize = 11.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (!program.isNullOrBlank()) {
-                                    Text(
-                                        text = program,
-                                        color = Cinema.TextMuted,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             }
                         }
                     }

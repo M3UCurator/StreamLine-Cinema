@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.input.key.Key
 import com.streamline.cinema.data.LiveChannel
@@ -89,10 +90,10 @@ class ChannelSidebarFocusTest {
         composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeBy(200)
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("channel-row-3").performClick()
+        composeTestRule.onNodeWithTag("channel-row-1").performClick()
         composeTestRule.waitForIdle()
-        assertEquals(3, selected)
-        composeTestRule.onNodeWithTag("channel-row-3").assertIsFocused()
+        assertEquals(1, selected)
+        composeTestRule.onNodeWithTag("channel-row-1").assertIsFocused()
     }
 
     @Test
@@ -140,6 +141,109 @@ class ChannelSidebarFocusTest {
     }
 
     @Test
+    fun chipFocusPreviewsGroupWithoutTuning() {
+        var selected = -1
+        composeTestRule.setContent {
+            ChannelSidebar(
+                channels = channels(),
+                currentIndex = 0,
+                onSelect = { selected = it },
+                onClose = {}
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.waitForIdle()
+
+        // Up from the current row goes to the active "News" chip.
+        composeTestRule.onNodeWithTag("channel-row-0")
+            .performKeyInput { keyDown(Key.DirectionUp); keyUp(Key.DirectionUp) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("News").assertIsFocused()
+
+        // Right moves to the "Sports" chip: the list previews Sports, focus
+        // stays on the chip, and no channel is tuned.
+        composeTestRule.onNodeWithText("News")
+            .performKeyInput { keyDown(Key.DirectionRight); keyUp(Key.DirectionRight) }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.waitForIdle()
+
+        assertEquals(-1, selected)
+        composeTestRule.onNodeWithText("Sports").assertIsFocused()
+        composeTestRule.onNodeWithTag("channel-row-2").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("channel-row-0").assertDoesNotExist()
+    }
+
+    @Test
+    fun okOnChipFocusesFirstChannelOfGroup() {
+        var selected = -1
+        composeTestRule.setContent {
+            ChannelSidebar(
+                channels = channels(),
+                currentIndex = 2,
+                onSelect = { selected = it },
+                onClose = {}
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.waitForIdle()
+
+        // Up to the "Sports" chip, left to the "News" chip (previews News).
+        composeTestRule.onNodeWithTag("channel-row-2")
+            .performKeyInput { keyDown(Key.DirectionUp); keyUp(Key.DirectionUp) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Sports").assertIsFocused()
+        composeTestRule.onNodeWithText("Sports")
+            .performKeyInput { keyDown(Key.DirectionLeft); keyUp(Key.DirectionLeft) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("News").assertIsFocused()
+
+        // OK on the chip confirms the group and focuses its first channel.
+        composeTestRule.onNodeWithText("News")
+            .performKeyInput { keyDown(Key.Enter); keyUp(Key.Enter) }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.waitForIdle()
+
+        assertEquals(-1, selected)
+        composeTestRule.onNodeWithTag("channel-row-0").assertIsFocused()
+        composeTestRule.onNodeWithTag("channel-row-2").assertDoesNotExist()
+    }
+
+    @Test
+    fun dpadDownFromChipEntersChannelList() {
+        var selected = -1
+        composeTestRule.setContent {
+            ChannelSidebar(
+                channels = channels(),
+                currentIndex = 2,
+                onSelect = { selected = it },
+                onClose = {}
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("channel-row-2")
+            .performKeyInput { keyDown(Key.DirectionUp); keyUp(Key.DirectionUp) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Sports").assertIsFocused()
+
+        // Down from the chip focuses the first channel in that group.
+        composeTestRule.onNodeWithText("Sports")
+            .performKeyInput { keyDown(Key.DirectionDown); keyUp(Key.DirectionDown) }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("channel-row-2").assertIsFocused()
+        assertEquals(-1, selected)
+    }
+
+    @Test
     fun switchesFromCategory1ToCategory16() {
         val chs = manyCategories()
         composeTestRule.setContent {
@@ -184,6 +288,78 @@ class ChannelSidebarFocusTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Cat16").assertIsDisplayed()
+    }
+
+    @Test
+    fun dpadMovesThroughUncomposedRowsInLongGroupAndBack() {
+        var selected = -1
+        val chs = oneBigGroup(200)
+        composeTestRule.setContent {
+            ChannelSidebar(
+                channels = chs,
+                currentIndex = 0,
+                onSelect = { selected = it },
+                onClose = {}
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.waitForIdle()
+
+        fun press(tag: String, key: Key) {
+            composeTestRule.onNodeWithTag(tag).performKeyInput {
+                keyDown(key); keyUp(key)
+            }
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.advanceTimeBy(64)
+            composeTestRule.waitForIdle()
+        }
+
+        // Move down 60 rows, well past the composed viewport.
+        val steps = 60
+        for (i in 0 until steps) press("channel-row-$i", Key.DirectionDown)
+        composeTestRule.onNodeWithTag("channel-row-$steps").assertIsFocused()
+        composeTestRule.onNodeWithTag("channel-row-0").assertDoesNotExist()
+
+        // Move back up across the same uncomposed rows to the first row.
+        for (i in steps downTo 1) press("channel-row-$i", Key.DirectionUp)
+        composeTestRule.onNodeWithTag("channel-row-0").assertIsFocused()
+        composeTestRule.onNodeWithTag("channel-row-$steps").assertDoesNotExist()
+        assertEquals(-1, selected)
+    }
+
+    @Test
+    fun dpadUpFromFirstRowScrollsOffscreenChipIntoViewAndFocusesIt() {
+        val chs = manyCategories()
+        // Open on the first channel of Cat16 (far right in the chip row).
+        val startIndex = 15 * 3
+        composeTestRule.setContent {
+            ChannelSidebar(
+                channels = chs,
+                currentIndex = startIndex,
+                onSelect = {},
+                onClose = {}
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("channel-row-$startIndex").assertIsFocused()
+
+        // Scroll the chip row back to the start so the active Cat16 chip is off-screen.
+        composeTestRule.onNodeWithTag("chip-row").performScrollToIndex(0)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("All").assertIsDisplayed()
+
+        // Up from the first channel row scrolls the chip row to Cat16, then focuses it.
+        composeTestRule.onNodeWithTag("channel-row-$startIndex")
+            .performKeyInput { keyDown(Key.DirectionUp); keyUp(Key.DirectionUp) }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Cat16").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cat16").assertIsFocused()
     }
 
     @Test

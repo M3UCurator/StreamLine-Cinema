@@ -206,7 +206,10 @@ class CinemaRepository(
 
     suspend fun loadSeasonEpisodes(item: CatalogItem, seasonNumber: Int): List<Episode> {
         val cached = item.seasons.firstOrNull { it.number == seasonNumber }?.episodes.orEmpty()
-        if (cached.isNotEmpty()) {
+        // Cached rows from imports/addons may lack stills and overviews; treat
+        // them as incomplete so TMDB can fill them in.
+        val cachedComplete = cached.isNotEmpty() && cached.any { it.stillUrl != null || it.overview.isNotBlank() }
+        if (cachedComplete) {
             return cached
         }
         val fetched = tmdb.seasonEpisodes(item.tmdbId, seasonNumber)
@@ -222,7 +225,8 @@ class CinemaRepository(
     private fun mergeWithStored(detail: CatalogItem, stored: CatalogItem): CatalogItem {
         val seasons = detail.seasons.map { season ->
             val cached = stored.seasons.firstOrNull { it.number == season.number }
-            if (cached != null && cached.episodes.isNotEmpty()) {
+            val cachedHasDetails = cached?.episodes?.any { it.stillUrl != null || it.overview.isNotBlank() } == true
+            if (cached != null && cached.episodes.isNotEmpty() && cachedHasDetails) {
                 season.copy(episodes = cached.episodes, episodeCount = maxOf(season.episodeCount, cached.episodeCount))
             } else season
         }

@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.183
+
+## New in 12.183 — Network retry and Up Next guards
+
+- **Retry now during parked waits.** The network recovery button now retries immediately during a parked 429 wait, with a ticking countdown.
+- **Up Next hand-off guards.** Arming and wall-clock hand-off guards are now pure, testable helpers.
+
 # StreamLine Cinema v12.182
 
 ## New in 12.182 — IPTV fixes review

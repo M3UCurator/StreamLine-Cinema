@@ -193,10 +193,10 @@ fun LiveScreen(
     // Full playlist (minus hidden/kids-restricted) handed to the player so the
     // sidebar can jump across every category, not just the filtered view.
     val playerChannels = remember(
-        live.channels, profile.isKids, approvedIds, livePrefs.hiddenChannels
+        live.allChannels, profile.isKids, approvedIds, livePrefs.hiddenChannels
     ) {
         visibleLiveChannels(
-            channels = live.channels,
+            channels = live.allChannels,
             query = "",
             searching = false,
             favoritesOnly = false,

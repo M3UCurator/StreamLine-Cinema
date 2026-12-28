@@ -160,6 +160,8 @@ data class LiveUiState(
     /** Active selection groups of the catalog (`country-name` → `Nepal`, …). */
     val filters: Map<String, String> = emptyMap(),
     val channels: List<LiveChannel> = emptyList(),
+    /** Full playlist of the selected catalog (no IPTV group-title filter); used by the player sidebar. */
+    val allChannels: List<LiveChannel> = emptyList(),
     val loading: Boolean = false,
     val resolving: String? = null,
     val message: String? = null
@@ -1577,6 +1579,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                             selected = selected,
                             filters = filters,
                             channels = emptyList(),
+                            allChannels = emptyList(),
                             loading = selected == null,
                             message = when {
                                 load.failures.isNotEmpty() -> load.failures.joinToString(" · ")
@@ -1745,13 +1748,22 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                     filters = filters,
                     loading = true,
                     channels = emptyList(),
+                    allChannels = emptyList(),
                     message = null
                 )
             }
-            runCatching { repository.liveChannels(catalog, filters) }
-                .onSuccess { channels ->
+            val group = filters[IPTV_GROUP_EXTRA]
+            val fetchFilters = filters - IPTV_GROUP_EXTRA
+            runCatching { repository.liveChannels(catalog, fetchFilters) }
+                .onSuccess { all ->
                     val resolved = withLiveOrder(withLiveExtras(catalog))
-                    val orderedChannels = container.livePrefs.applyChannelOrder(catalog.key, channels)
+                    val displayed = if (group.isNullOrBlank()) {
+                        all
+                    } else {
+                        all.filter { it.category.equals(group, ignoreCase = true) }
+                    }
+                    val orderedChannels = container.livePrefs.applyChannelOrder(catalog.key, displayed)
+                    val orderedAll = container.livePrefs.applyChannelOrder(catalog.key, all)
                     _live.update {
                         it.copy(
                             catalogs = it.catalogs.map { entry ->
@@ -1759,6 +1771,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                             },
                             selected = if (it.selected?.key == resolved.key) resolved else it.selected,
                             channels = orderedChannels,
+                            allChannels = orderedAll,
                             loading = false,
                             message = if (orderedChannels.isEmpty()) {
                                 "${resolved.name}: this selection returned no channels."
@@ -1827,7 +1840,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             if (next != null) {
                 loadLiveCatalog(next, emptyMap(), reload = false)
             } else {
-                _live.update { it.copy(channels = emptyList(), loading = false, message = null) }
+                _live.update { it.copy(channels = emptyList(), allChannels = emptyList(), loading = false, message = null) }
             }
         }
         return hidden

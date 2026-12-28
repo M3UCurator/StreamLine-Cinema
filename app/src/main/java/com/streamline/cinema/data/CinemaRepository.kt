@@ -1261,15 +1261,9 @@ class CinemaRepository(
         if (catalog.sourceKind == LiveSourceKind.IPTV) {
             val id = catalog.iptvSourceId ?: return@withContext emptyList()
             val source = iptvStore.source(id) ?: throw IOException("This IPTV source was removed")
-            val all = iptvStore.cachedChannels(id) ?: run {
+            return@withContext iptvStore.cachedChannels(id) ?: run {
                 val loaded = fetchAndStoreIptv(source)
                 iptvStore.cachedChannels(loaded.id).orEmpty()
-            }
-            val group = extras["group-title"]
-            return@withContext if (group.isNullOrBlank()) {
-                all
-            } else {
-                all.filter { it.category.equals(group, ignoreCase = true) }
             }
         }
         StremioAddons.fetchCatalog(catalog.addonUrl, catalog.type, catalog.id, extras)

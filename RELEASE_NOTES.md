@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.180
+
+## New in 12.180 — Full playlist in player sidebar
+
+- **Full playlist reaches the player.** Opening an IPTV channel from any group now hands the whole playlist to the player, so the sidebar renders every group chip instead of only the active group. The Live screen still shows only the selected group.
+- **Tests.** Added an instrumented test that loads a multi-group IPTV playlist, selects a non-All group, and asserts all groups are present in the player playlist while the Live list stays filtered. Added a sidebar test that renders every group chip from a full playlist opened on a non-All group.
+
 # StreamLine Cinema v12.179
 
 ## New in 12.179 — Sidebar group memory and launcher icon

@@ -57,6 +57,32 @@ class ChannelSidebarFocusTest {
         }
 
     @Test
+    fun fullPlaylistRendersEveryGroupChipEvenWhenOpenedFromNonAllGroup() {
+        val chs = listOf(
+            LiveChannel(id = "n1", name = "News 1", type = "live", addonUrl = "addon", category = "News"),
+            LiveChannel(id = "n2", name = "News 2", type = "live", addonUrl = "addon", category = "News"),
+            LiveChannel(id = "s1", name = "Sports 1", type = "live", addonUrl = "addon", category = "Sports"),
+            LiveChannel(id = "m1", name = "Movies 1", type = "live", addonUrl = "addon", category = "Movies")
+        )
+        composeTestRule.setContent {
+            ChannelSidebar(
+                channels = chs,
+                currentIndex = 2, // opened from Sports, a non-All group
+                onSelect = {},
+                onClose = {}
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("All").assertIsDisplayed()
+        composeTestRule.onNodeWithText("News").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Sports").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Movies").assertIsDisplayed()
+    }
+
+    @Test
     fun focusLandsOnCurrentChannelWhenRailOpens() {
         composeTestRule.setContent {
             ChannelSidebar(

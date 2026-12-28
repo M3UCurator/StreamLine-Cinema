@@ -1,3 +1,9 @@
+# StreamLine Cinema v12.182
+
+## New in 12.182 — IPTV fixes review
+
+- **Refined IPTV fixes.** Live scroll reset now skips the first run, number-entry zapping uses a compact digit check, and overflow recovery rows skip when busy.
+
 # StreamLine Cinema v12.181
 
 ## New in 12.181 — IPTV fixes

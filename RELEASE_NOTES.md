@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.184
+
+## New in 12.184 — Cache sizes and channel auto-skip
+
+- **Cache breakdown.** Settings now shows scratch, IntroDB, transport and health cache sizes.
+- **Channel auto-skip.** A failed tune now tries the next non-dead channel.
+
 # StreamLine Cinema v12.183
 
 ## New in 12.183 — Network retry and Up Next guards

@@ -60,6 +60,7 @@ import com.streamline.cinema.ui.screens.ProfilePinDialog
 import com.streamline.cinema.ui.screens.SettingsScreen
 import com.streamline.cinema.StreamLineApp
 import com.streamline.cinema.ui.player.shouldWaitForLiveRefresh
+import com.streamline.cinema.ui.player.liveContinueResumePosition
 import kotlinx.coroutines.launch
 
 @Composable
@@ -252,7 +253,7 @@ fun AppRoot(vm: CinemaViewModel) {
                                     val channel = vm.live.value.channels.firstOrNull { it.key == channelId }
                                         ?: return@launch
                                     val entry = (context.applicationContext as StreamLineApp).container.liveContinue.load()
-                                    val resumePosition = if (entry != null && entry.channelId == channelId && entry.savedAtMs > 0 && System.currentTimeMillis() - entry.savedAtMs <= 5 * 60 * 1000) entry.positionMs else -1L
+                                    val resumePosition = if (entry != null && entry.channelId == channelId) liveContinueResumePosition(entry.savedAtMs, System.currentTimeMillis(), entry.positionMs) else -1L
                                     vm.resolveLive(channel) { option ->
                                         if (option != null) {
                                             PlayerActivity.launchUrl(

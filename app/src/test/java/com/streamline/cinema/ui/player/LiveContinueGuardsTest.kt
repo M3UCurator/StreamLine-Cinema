@@ -1,5 +1,6 @@
 package com.streamline.cinema.ui.player
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,5 +19,17 @@ class LiveContinueGuardsTest {
         assertTrue(shouldWaitForLiveRefresh(true, 100L, 200L))
         assertFalse(shouldWaitForLiveRefresh(false, 100L, 200L))
         assertFalse(shouldWaitForLiveRefresh(true, 200L, 200L))
+    }
+
+    @Test
+    fun resumesWithinFiveMinutes() {
+        val now = 1_000_000L
+        assertEquals(1234L, liveContinueResumePosition(now - 60_000, now, 1234L))
+    }
+
+    @Test
+    fun startsFreshAfterFiveMinutes() {
+        val now = 1_000_000L
+        assertEquals(-1L, liveContinueResumePosition(now - 6 * 60 * 1000, now, 1234L))
     }
 }

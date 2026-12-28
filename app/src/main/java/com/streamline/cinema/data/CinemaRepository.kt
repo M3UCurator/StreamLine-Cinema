@@ -1055,6 +1055,14 @@ class CinemaRepository(
         liveStreams.clear()
     }
 
+    /** Clears the in-memory caches (resolved live streams, guide cache, parked
+     *  stream URLs) without touching persisted library data or settings. */
+    fun clearCaches() {
+        iptvClient.clearGuideCache()
+        liveStreams.clear()
+        SessionUrlMemory.clear()
+    }
+
     private suspend fun fetchAndStoreIptv(source: IptvSource): IptvSource {
         val playlist = iptvClient.load(source)
         iptvStore.saveChannels(source.id, playlist.channels)

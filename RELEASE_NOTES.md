@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.178
+
+## New in 12.178 — Cache cleaner and Up Next guard
+
+- **Cache cleaner covers new caches.** Clearing the cache now also drops intro skip-segment data, transport verdicts, channel health marks, the live-stream cache, the guide cache and parked stream URLs, so the reported total matches what is freed.
+- **Up Next guard.** Playing the next episode no longer re-triggers the Up Next modal, and the hand-off flag clears on a failed tune or after a safety timeout so the modal cannot stay hidden.
+
 # StreamLine Cinema v12.177
 
 ## New in 12.177 — Live tune and network reset fixes

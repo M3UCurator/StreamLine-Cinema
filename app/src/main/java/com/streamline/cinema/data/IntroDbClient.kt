@@ -41,6 +41,11 @@ class IntroDbClient(cacheRoot: File) {
     // from spending the API's 30-requests-per-10-seconds allowance.
     private val gate = Mutex()
 
+    fun clear() {
+        synchronized(memory) { memory.clear() }
+        runCatching { directory.deleteRecursively() }
+    }
+
     @Volatile
     private var blockedUntilMs = 0L
 

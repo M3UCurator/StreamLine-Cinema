@@ -9,16 +9,21 @@ data class CacheBreakdown(
     val imagesBytes: Long = 0L,
     val scratchBytes: Long = 0L,
     val channelBytes: Long = 0L,
-    val guideIndexBytes: Long = 0L
+    val guideIndexBytes: Long = 0L,
+    val introDbBytes: Long = 0L,
+    val transportMemoryBytes: Long = 0L,
+    val channelHealthBytes: Long = 0L
 ) {
-    val totalBytes: Long get() = imagesBytes + scratchBytes + channelBytes + guideIndexBytes
+    val totalBytes: Long get() = imagesBytes + scratchBytes + channelBytes + guideIndexBytes +
+        introDbBytes + transportMemoryBytes + channelHealthBytes
 }
 
 /**
- * Clears the disposable caches used by the UI: Coil's memory/disk image cache
- * and everything under the app cache directories (HTTP scratch files, decoded
- * bitmaps written by the framework). Library data and settings live in
- * filesDir/SharedPreferences and are never touched.
+ * Clears the disposable caches used by the UI: Coil's memory/disk image cache,
+ * everything under the app cache directories (HTTP scratch files, decoded
+ * bitmaps), and the derived cache files kept in filesDir (IPTV channel lists,
+ * guide index, intro skip segments, transport verdicts, channel health and
+ * parked stream URLs). Library data and settings are never touched.
  */
 object CacheCleaner {
 
@@ -33,19 +38,34 @@ object CacheCleaner {
             channelBytes = runCatching { app?.container?.iptvStore?.channelCacheBytes() ?: 0L }
                 .getOrDefault(0L),
             guideIndexBytes = runCatching { app?.container?.guideIndexStore?.sizeBytes() ?: 0L }
-                .getOrDefault(0L)
+                .getOrDefault(0L),
+            introDbBytes = runCatching { dirSize(File(context.applicationContext.filesDir, "introdb")) }
+                .getOrDefault(0L),
+            transportMemoryBytes = runCatching {
+                File(context.applicationContext.filesDir, "transport_memory.json").takeIf { it.exists() }?.length() ?: 0L
+            }.getOrDefault(0L),
+            channelHealthBytes = runCatching {
+                File(context.applicationContext.filesDir, "channel_health.json").takeIf { it.exists() }?.length() ?: 0L
+            }.getOrDefault(0L)
         )
     }
 
     fun clear(context: Context): Long {
-        val before = sizeBytes(context)
+        val before = breakdown(context).totalBytes
         clearImageFiles(context)
         cacheDirs(context).forEach { dir ->
             dir.listFiles()?.forEach { child ->
                 runCatching { child.deleteRecursively() }
             }
         }
-        val after = sizeBytes(context)
+        val app = context.applicationContext as? StreamLineApp
+        runCatching { app?.container?.iptvStore?.clearChannelCaches() }
+        runCatching { app?.container?.guideIndexStore?.clear() }
+        runCatching { clearIntroDb(context) }
+        runCatching { app?.container?.transportMemory?.clear() }
+        runCatching { app?.container?.channelHealth?.clear() }
+        runCatching { app?.container?.repository?.clearCaches() }
+        val after = breakdown(context).totalBytes
         return (before - after).coerceAtLeast(0)
     }
 
@@ -54,6 +74,14 @@ object CacheCleaner {
         clearImageFiles(context)
         val after = runCatching { Coil.imageLoader(context).diskCache?.size ?: 0L }.getOrDefault(0L)
         return (before - after).coerceAtLeast(0)
+    }
+
+    fun clearIntroDb(context: Context): Long {
+        val app = context.applicationContext as? StreamLineApp
+        val dir = File(context.applicationContext.filesDir, "introdb")
+        val before = runCatching { dirSize(dir) }.getOrDefault(0L)
+        runCatching { app?.container?.introDb?.clear() }
+        return (before - runCatching { dirSize(dir) }.getOrDefault(0L)).coerceAtLeast(0)
     }
 
     fun clearIptvChannelCaches(context: Context): Long {

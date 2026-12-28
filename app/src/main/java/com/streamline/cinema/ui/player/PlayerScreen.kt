@@ -793,6 +793,12 @@ fun PlayerScreen(
     // offer holds both the slot and the countdown mode (playhead or wall clock).
     var nextUpOffer by remember { mutableStateOf<UpNextOffer?>(null) }
     val nextUpSlot = nextUpOffer?.slot
+    // True while an episode hand-off is in progress; suppresses a stale
+    // STATE_ENDED from the outgoing media item setting up another Up Next offer.
+    var episodeSwitching by remember { mutableStateOf(false) }
+    // Reload token captured when the current hand-off started; a later reload
+    // (a retry or a new tune) clears the flag so it cannot stay set forever.
+    var switchingReloadToken by remember { mutableIntStateOf(0) }
     // Cancelling the credits-time offer silences it for this episode. The
     // end-of-file offer still appears then: at that point it is the only way
     // forward without a dead frame.
@@ -1375,6 +1381,24 @@ fun PlayerScreen(
     }
 
     var nativeError by remember { mutableStateOf<PlaybackFailure?>(null) }
+    // Clear the hand-off guard if a tune fails, so the Up Next modal cannot
+    // stay hidden forever after a failed tune.
+    LaunchedEffect(nativeError) {
+        if (nativeError != null) episodeSwitching = false
+    }
+    // Safety net: never leave the guard set forever, even if no error or
+    // ready state arrives.
+    LaunchedEffect(episodeSwitching) {
+        if (episodeSwitching) {
+            delay(30_000L)
+            episodeSwitching = false
+        }
+    }
+    // Clear the hand-off guard on a later reload (a retry or a new tune),
+    // but not on the reload that started the hand-off itself.
+    LaunchedEffect(reloadToken) {
+        if (reloadToken != switchingReloadToken) episodeSwitching = false
+    }
     // True between an explicit network reset (or settings hand-off) and the
     // fresh prepare, so aborting the old proxy streams cannot race the panel
     // with a stale error or failover.
@@ -1745,6 +1769,7 @@ fun PlayerScreen(
     fun playSlot(slot: EpisodeSlot) {
         if (slot.season == activeSeason && slot.number == activeEpisode) return
         saveProgressThrottled(force = true)
+        episodeSwitching = true
         nextUpOffer = null
         activeSeason = slot.season
         activeEpisode = slot.number
@@ -1758,6 +1783,7 @@ fun PlayerScreen(
         pendingSeekMs = null
         lastKnownPositionMs = 0L
         reloadToken++
+        switchingReloadToken = reloadToken
         osdFocusTarget = OsdFocus.PLAY
         interaction++
     }
@@ -1781,10 +1807,11 @@ fun PlayerScreen(
     // Compute the arm condition without reading positionMs in the root body,
     // so the 1 s playhead poll does not recompose the whole player.
     val nextUpReady by remember(
-        creditsStartMs, durationMs, nextSlot, nextUpSlot, nextUpCancelled, isLive, item?.isSeries
+        creditsStartMs, durationMs, nextSlot, nextUpSlot, nextUpCancelled, isLive, item?.isSeries,
+        episodeSwitching
     ) {
         derivedStateOf {
-            if (nextSlot == null || isLive || nextUpCancelled || nextUpSlot != null) {
+            if (nextSlot == null || isLive || nextUpCancelled || nextUpSlot != null || episodeSwitching) {
                 return@derivedStateOf false
             }
             val offer = calculateUpNextState(
@@ -1801,7 +1828,7 @@ fun PlayerScreen(
         }
     }
     LaunchedEffect(nextUpReady) {
-        if (!nextUpReady) return@LaunchedEffect
+        if (!nextUpReady || episodeSwitching) return@LaunchedEffect
         val slot = nextSlot ?: return@LaunchedEffect
         val dueAt = durationMs - CREDITS_END_MARGIN_S * 1_000L
         nextUpOffer = UpNextOffer(slot, NextUpCountdown.Playhead(dueAt))
@@ -1890,6 +1917,7 @@ fun PlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
+                    episodeSwitching = false
                     nativeError = null
                     failoverNote = null
                     reconnectNotice = null
@@ -1898,7 +1926,10 @@ fun PlayerScreen(
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     // Roll into the next episode after a short, cancellable
-                    // countdown so a binge never stalls.
+                    // countdown so a binge never stalls. A hand-off already in
+                    // progress must not spawn a second offer from the outgoing
+                    // media item.
+                    if (episodeSwitching) return@onPlaybackStateChanged
                     val slot = nextSlotLatest.value
                     if (!isLive && slot != null) {
                         val windowMs = NEXT_UP_SECONDS * 1_000L

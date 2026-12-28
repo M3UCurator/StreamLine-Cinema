@@ -242,7 +242,11 @@ fun AppRoot(vm: CinemaViewModel) {
                             onPlay = openPlayer,
                             onContinueLive = { channelId ->
                                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                                    vm.refreshLive()
+                                    vm.refreshLive(force = true)
+                                    val deadline = System.currentTimeMillis() + 5000
+                                    while (vm.live.value.loading && System.currentTimeMillis() < deadline) {
+                                        kotlinx.coroutines.delay(50)
+                                    }
                                     val channel = vm.live.value.channels.firstOrNull { it.key == channelId }
                                         ?: return@launch
                                     vm.resolveLive(channel) { option ->

@@ -129,9 +129,11 @@ fun HomeScreen(
     val home by vm.home.collectAsState()
     val library by vm.library.collectAsState()
     val progress by vm.progress.collectAsState()
+    var homeFocusTick by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val liveContinueStore = remember { (context.applicationContext as StreamLineApp).container.liveContinue }
-    val liveContinueEntry = remember(liveContinueStore) { liveContinueStore.load() }
+    var liveContinueFocusTick by remember { mutableIntStateOf(0) }
+    val liveContinueEntry = remember(liveContinueFocusTick, liveContinueStore) { liveContinueStore.load() }
     val addonMovies by vm.addonMovies.collectAsState()
     val addonShows by vm.addonShows.collectAsState()
     val favorites by vm.favorites.collectAsState()
@@ -315,7 +317,7 @@ fun HomeScreen(
             .fillMaxSize()
             .background(Cinema.Ink)
             // Tracks whether any card holds focus, for the restore fallback above.
-            .onFocusChanged { homeFocused = it.hasFocus }
+            .onFocusChanged { homeFocused = it.hasFocus; if (it.hasFocus) liveContinueFocusTick++ }
     ) {
         // The backdrop swaps with the selection instead of dissolving: a
         // crossfade keeps two full-screen decodes alive on a 1 GB box. The last

@@ -237,6 +237,7 @@ fun HomeScreen(
                 posterUrl = null,
                 positionMs = entry.positionMs,
                 durationMs = 0,
+                isLive = true,
                 updatedAt = System.currentTimeMillis()
             )
             progress to CatalogItem(
@@ -452,7 +453,7 @@ fun HomeScreen(
                             item = item,
                             progress = entry,
                             onClick = {
-                                if (entry.playbackKey.startsWith("live:")) {
+                                if (entry.isLive) {
                                     onContinueLive(entry.playbackKey.removePrefix("live:"))
                                 } else {
                                     onPlay(item, entry.season, entry.episode, entry.episodeTitle)

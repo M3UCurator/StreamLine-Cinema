@@ -760,6 +760,7 @@ data class WatchProgress(
     val episodeTitle: String? = null,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
+    val isLive: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     val fraction: Float
@@ -769,7 +770,7 @@ data class WatchProgress(
     // they never collapse into one shared group.
     val groupKey: String get() = itemKey.ifBlank { playbackKey }
 
-    val isResumable: Boolean get() = durationMs > 60_000 && fraction in 0.01f..0.95f
+    val isResumable: Boolean get() = isLive || (durationMs > 60_000 && fraction in 0.01f..0.95f)
 
     val resumeLabel: String
         get() = if (season != null && episode != null) "Resume S${season}E${episode}" else "Resume"
@@ -786,6 +787,7 @@ data class WatchProgress(
         put("episodeTitle", episodeTitle ?: JSONObject.NULL)
         put("positionMs", positionMs)
         put("durationMs", durationMs)
+        put("isLive", isLive)
         put("updatedAt", updatedAt)
     }
 
@@ -802,6 +804,7 @@ data class WatchProgress(
             episodeTitle = o.stringOrNull("episodeTitle"),
             positionMs = o.optLong("positionMs"),
             durationMs = o.optLong("durationMs"),
+            isLive = o.optBoolean("isLive", false),
             updatedAt = o.optLong("updatedAt")
         )
     }

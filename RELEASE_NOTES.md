@@ -1,3 +1,11 @@
+# StreamLine Cinema v12.181
+
+## New in 12.181 — IPTV fixes
+
+- **Live list resets on group/source switch.** Switching IPTV group or source now scrolls the channel list back to the top.
+- **Number-entry zapping.** Typing digits on a remote tunes to that channel number in the live player; Enter confirms, otherwise it confirms after a short pause.
+- **Network recovery in overflow menu.** The player overflow menu now has Reset network and Wi-Fi settings rows.
+
 # StreamLine Cinema v12.180
 
 ## New in 12.180 — Full playlist in player sidebar

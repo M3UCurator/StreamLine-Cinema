@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -122,6 +123,7 @@ internal class OsdOverflowItem(
     val label: String,
     val value: String? = null,
     val closesMenu: Boolean = false,
+    val testTag: String? = null,
     val onSelect: () -> Unit
 )
 
@@ -1054,6 +1056,7 @@ private fun OsdOverflowRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(item.testTag?.let { Modifier.testTag(it) } ?: Modifier)
             .heightIn(min = 40.dp)
             // Scroll the menu so a row focused below the fold is fully shown.
             .bringIntoViewRequester(bringIntoViewRequester)

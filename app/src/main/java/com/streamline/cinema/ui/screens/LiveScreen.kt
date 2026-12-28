@@ -271,6 +271,17 @@ fun LiveScreen(
     val focusMemory = LocalFocusMemory.current
     val sidebarListState = rememberScreenListState("live.sidebar")
     val rowsListState = rememberScreenListState("live.rows")
+    // A group, source, favorites or search switch changes the whole list, so
+    // reset its scroll to the top instead of keeping the old offset. Skip the
+    // first run so a remembered scroll position survives reopening.
+    val firstRun = remember { mutableStateOf(true) }
+    LaunchedEffect(activeSource?.key, iptvGroup, favoritesOnly, searching) {
+        if (firstRun.value) {
+            firstRun.value = false
+            return@LaunchedEffect
+        }
+        runCatching { rowsListState.scrollToItem(0) }
+    }
     val sidebarFirstFocus = remember { FocusRequester() }
     val refocusRowFocus = remember { FocusRequester() }
     val currentChannels by rememberUpdatedState(channels)

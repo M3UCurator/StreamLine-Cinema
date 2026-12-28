@@ -448,6 +448,11 @@ fun PlayerScreen(
     var liveIndex by remember(channels) {
         mutableIntStateOf(channelIndex.takeIf { it in channels.indices } ?: 0)
     }
+    // Number-entry zapping: digits typed on a remote accumulate here and tune
+    // to that channel after a short pause or on Enter.
+    var numberBuffer by remember(channels) { mutableStateOf("") }
+    var numberBufferJob by remember(channels) { mutableStateOf<Job?>(null) }
+    val numberScope = rememberCoroutineScope()
     // The Live screen already tuned the first channel before opening the player.
     var channelOption by remember(channels, directDrm) {
         mutableStateOf(
@@ -3149,6 +3154,9 @@ fun PlayerScreen(
             return
         }
         skipNotice = null
+        numberBuffer = ""
+        numberBufferJob?.cancel()
+        numberBufferJob = null
         liveIndex = target
         optionIndex = 0
         failedIndices = emptySet()
@@ -3172,6 +3180,9 @@ fun PlayerScreen(
         prefetchJob?.cancel()
         prefetchJob = null
         skipNotice = null
+        numberBuffer = ""
+        numberBufferJob?.cancel()
+        numberBufferJob = null
         liveIndex = index
         optionIndex = 0
         failedIndices = emptySet()
@@ -3183,6 +3194,37 @@ fun PlayerScreen(
         channels.getOrNull(index)?.let { channel ->
             trickplayText = "CH ${index + 1}/${channels.size}  ·  ${channel.name}"
             trickplayTick++
+        }
+    }
+
+    fun applyNumberBuffer() {
+        val buffer = numberBuffer
+        if (buffer.isEmpty()) return
+        val number = buffer.toIntOrNull() ?: run { numberBuffer = ""; return }
+        val index = channels.indexOfFirst { it.channelNumber == number }
+            .takeIf { it >= 0 }
+            ?: (number - 1).takeIf { it in channels.indices }
+        numberBuffer = ""
+        numberBufferJob?.cancel()
+        numberBufferJob = null
+        if (index != null) {
+            tuneTo(index)
+        } else {
+            trickplayText = "No channel $number"
+            trickplayTick++
+        }
+    }
+
+    fun appendNumberDigit(digit: Char) {
+        if (!isLive) return
+        if (numberBuffer.length >= 4) return
+        numberBufferJob?.cancel()
+        numberBuffer += digit
+        trickplayText = "CH $numberBuffer"
+        trickplayTick++
+        numberBufferJob = numberScope.launch {
+            delay(1500L)
+            applyNumberBuffer()
         }
     }
 
@@ -4049,6 +4091,29 @@ fun PlayerScreen(
                 // rows take D-pad and Back instead of the player root.
                 if (channelSidebarOpen) return@onPreviewKeyEvent false
                 val keyCode = event.nativeKeyEvent.keyCode
+                // Number-entry zapping: digits accumulate and tune after a pause.
+                if (isLive && !osd.isOverflowOpen && !channelSidebarOpen && !showPicker && panel == null) {
+                    val digit = when {
+                        keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 ->
+                            ('0' + (keyCode - KeyEvent.KEYCODE_0))
+                        keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 ->
+                            ('0' + (keyCode - KeyEvent.KEYCODE_NUMPAD_0))
+                        else -> null
+                    }
+                    if (digit != null) {
+                        appendNumberDigit(digit)
+                        return@onPreviewKeyEvent true
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_ENTER ||
+                        keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                        keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                    ) {
+                        if (numberBuffer.isNotEmpty()) {
+                            applyNumberBuffer()
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                }
                 if (keyCode == KeyEvent.KEYCODE_BACK) {
                     // BACK while locked must not reach BackHandler: dispatching it
                     // drops key focus to the root Box and leaves the pill unfocused
@@ -4761,9 +4826,10 @@ fun PlayerScreen(
                         label: String,
                         value: String? = null,
                         closesMenu: Boolean = false,
+                        testTag: String? = null,
                         onSelect: () -> Unit
                     ) {
-                        rows += OsdOverflowItem(glyph, label, value, closesMenu, onSelect)
+                        rows += OsdOverflowItem(glyph, label, value, closesMenu, testTag, onSelect)
                     }
                     row(
                         glyph = PlayerGlyph.SOURCES,
@@ -4848,6 +4914,22 @@ fun PlayerScreen(
                     row(PlayerGlyph.STATS, "Stats for nerds", "Live counters") {
                         panel = OsdPanel.STATS
                         interaction++
+                    }
+                    row(
+                        glyph = PlayerGlyph.RELOAD,
+                        label = "Reset network",
+                        closesMenu = true,
+                        testTag = "overflow-reset-network"
+                    ) {
+                        if (!networkRecoveryBusy) startNetworkReset()
+                    }
+                    row(
+                        glyph = PlayerGlyph.EXTERNAL,
+                        label = "Wi-Fi settings",
+                        closesMenu = true,
+                        testTag = "overflow-wifi-settings"
+                    ) {
+                        if (!networkRecoveryBusy) openNetworkSettings()
                     }
                     row(PlayerGlyph.LOCK, "Lock controls", closesMenu = true) { lockControls() }
                     rows

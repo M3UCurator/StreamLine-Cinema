@@ -1,3 +1,11 @@
+# StreamLine Cinema v12.177
+
+## New in 12.177 — Live tune and network reset fixes
+
+- **Shared in-flight prefetch.** A tune that lands while a neighbouring channel prefetch is running reuses that lookup instead of running a second one. If the prefetch is cancelled while the tune is still active, the tune resolves the channel itself.
+- **Network reset keeps 429 waits.** Resetting the network no longer clears a parked 429 wait while the stream URL is still parked; it waits for that window before re-preparing. Offline TVs skip the wait and the host backoff clear.
+- **Sidebar tuning path.** OK tuning no longer sends duplicate addon lookups, and the sidebar keeps stable focus during tuning.
+
 # StreamLine Cinema v12.176
 
 ## New in 12.176 — Sidebar group chips and focus

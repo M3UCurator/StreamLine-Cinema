@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.streamline.cinema.data.AtomicStore
+import com.streamline.cinema.data.SessionUrlMemory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -190,7 +191,8 @@ class CineStreamNetworkCoordinator internal constructor(
     private val antiStormGuardMs: Long,
     private val clock: () -> Long,
     private val transportValidator: () -> Boolean,
-    private val settingsLauncher: (String) -> Boolean
+    private val settingsLauncher: (String) -> Boolean,
+    private val parkedWaitMs: (String) -> Long
 ) {
     constructor(
         context: Context,
@@ -205,7 +207,8 @@ class CineStreamNetworkCoordinator internal constructor(
         antiStormGuardMs = antiStormGuardMs,
         clock = clock,
         transportValidator = transportValidator ?: { hasValidatedTransport(context) },
-        settingsLauncher = { action -> launchSettings(context, action) }
+        settingsLauncher = { action -> launchSettings(context, action) },
+        parkedWaitMs = { url -> SessionUrlMemory.limitedFor(url) }
     )
 
     private val lastResetByHost = ConcurrentHashMap<String, Long>()
@@ -301,19 +304,35 @@ class CineStreamNetworkCoordinator internal constructor(
         runCatching { recoveryHooks.abortActiveProxyStream() }
         runCatching { recoveryHooks.evictHttpPools() }
 
-        // A short per-host guard stops rapid reset taps from clearing a
-        // provider's 429 backoff and dialling the host again right away.
-        val now = clock()
-        val lastReset = lastResetByHost[host]
-        if (host.isNotBlank() && (lastReset == null || now - lastReset >= antiStormGuardMs)) {
-            runCatching { recoveryHooks.clearSessionBackoff(host) }
-            lastResetByHost[host] = now
-        } else if (host.isNotBlank() && lastReset != null) {
-            val remaining = (antiStormGuardMs - (now - lastReset)).coerceAtLeast(250L)
-            delay(remaining)
+        val online = hasValidatedTransport()
+        // A stream URL that the provider parked with 429 keeps its wait. A
+        // reset must not clear that parking and dial the throttled host again
+        // early, so wait the parked time out before re-preparing. An offline TV
+        // skips the wait and goes straight to the settings fallback.
+        val parkedWait = runCatching { parkedWaitMs(checkpoint.streamUrl) }.getOrDefault(0L)
+        if (parkedWait > 0L) {
+            if (online) {
+                val waitSec = ((parkedWait + 999L) / 1_000L).coerceAtLeast(1L)
+                _uiState.update {
+                    it.copy(statusMessage = "Provider is limiting this stream · retrying in ${waitSec}s")
+                }
+                delay(parkedWait)
+            }
+        } else {
+            // A short per-host guard stops rapid reset taps from clearing a
+            // provider's 429 backoff and dialling the host again right away.
+            val now = clock()
+            val lastReset = lastResetByHost[host]
+            if (host.isNotBlank() && (lastReset == null || now - lastReset >= antiStormGuardMs)) {
+                runCatching { recoveryHooks.clearSessionBackoff(host) }
+                lastResetByHost[host] = now
+            } else if (host.isNotBlank() && lastReset != null) {
+                val remaining = (antiStormGuardMs - (now - lastReset)).coerceAtLeast(250L)
+                delay(remaining)
+            }
         }
 
-        if (!hasValidatedTransport()) {
+        if (!online) {
             _uiState.update {
                 it.copy(
                     status = NetworkResetStatus.OFFLINE_FALLBACK_READY,

@@ -2,6 +2,7 @@ package com.streamline.cinema.ui.player
 
 import android.provider.Settings
 import androidx.media3.common.Player
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
@@ -112,7 +113,8 @@ class NetworkRecoveryTest {
         antiStormGuardMs = guardMs,
         clock = clock,
         transportValidator = { transport },
-        settingsLauncher = { false }
+        settingsLauncher = { false },
+        parkedWaitMs = { 0L }
     )
 
     @Test
@@ -304,6 +306,33 @@ class NetworkRecoveryTest {
         assertEquals(2, hooks.clearedHosts.size)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun parkedStreamKeepsIts429WaitAndRepreparesAfterItEnds() = runTest {
+        val store = FakeStore()
+        val hooks = FakeHooks()
+        val coord = CineStreamNetworkCoordinator(
+            checkpointStore = store,
+            recoveryHooks = hooks,
+            antiStormGuardMs = 1_500L,
+            clock = { 10_000L },
+            transportValidator = { true },
+            settingsLauncher = { false },
+            parkedWaitMs = { 30_000L }
+        )
+        val saved = checkpoint(url = "https://cdn.example/live/index.m3u8")
+
+        coord.resetNetworkInApp(fakePlayer(), saved)
+
+        // The parked URL keeps its 429 wait: the backoff is not cleared and the
+        // re-prepare waits for the whole parked window.
+        assertTrue(hooks.clearedHosts.isEmpty())
+        assertEquals(1, hooks.reprepared.size)
+        assertEquals(30_000L, testScheduler.currentTime)
+        assertEquals(NetworkResetStatus.RECONNECTED, coord.uiState.value.status)
+        assertEquals("Reconnected at 00:42", coord.uiState.value.statusMessage)
+    }
+
     @Test
     fun returningFromSettingsReconnectsOnlyOnValidatedTransport() = runTest {
         val store = FakeStore()
@@ -382,7 +411,8 @@ class NetworkRecoveryTest {
                 savedBeforeLaunch = store.saved
                 attempts += action
                 action == Settings.ACTION_SETTINGS
-            }
+            },
+            parkedWaitMs = { 0L }
         )
         val saved = checkpoint(positionMs = 12_345L)
 
@@ -412,7 +442,8 @@ class NetworkRecoveryTest {
             antiStormGuardMs = 1_500L,
             clock = { 1_000L },
             transportValidator = { false },
-            settingsLauncher = { false }
+            settingsLauncher = { false },
+            parkedWaitMs = { 0L }
         )
         val saved = checkpoint(isLive = true, positionMs = 60_000L)
 

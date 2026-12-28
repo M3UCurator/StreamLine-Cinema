@@ -186,6 +186,7 @@ import com.streamline.cinema.ui.PosterImage
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.glassSurface
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1642,8 +1643,14 @@ fun PlayerScreen(
     // Channel surfing is the dominant Live interaction. While the OSD is open
     // (i.e. the user is likely to zap next), resolve the neighbours' manifests
     // ahead of time so a press is served from cache instead of paying the full
-    // addon round trip.
+    // addon round trip. Only one prefetch job runs at a time, and a new tune
+    // cancels it, so old lookups cannot pile up against the provider. The
+    // channel being tuned is never prefetched: the tune effect resolves it
+    // through liveStream, which shares an in-flight prefetch for that channel.
+    var prefetchJob by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(osd.visible, isLive, liveIndex) {
+        prefetchJob?.cancel()
+        prefetchJob = null
         if (!osd.visible || !isLive) return@LaunchedEffect
         val repo = repository ?: return@LaunchedEffect
         delay(400)
@@ -1653,9 +1660,19 @@ fun PlayerScreen(
         // the prefetch for the next OSD open instead of stealing its bytes.
         val target = playerOrNull
         if (target != null && target.playbackState != Player.STATE_READY) return@LaunchedEffect
-        listOf(liveIndex - 1, liveIndex + 1).forEach { index ->
-            channels.getOrNull(index)?.let { channel ->
-                runCatching { repo.prefetchLive(channel) }
+        val neighbours = listOf(liveIndex - 1, liveIndex + 1).mapNotNull { index ->
+            channels.getOrNull(index)
+        }
+        if (neighbours.isEmpty()) return@LaunchedEffect
+        prefetchJob = launch {
+            neighbours.forEach { channel ->
+                try {
+                    repo.prefetchLive(channel)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Throwable) {
+                    // A prefetch is best effort; the real tune reports the failure.
+                }
             }
         }
     }
@@ -3115,9 +3132,14 @@ fun PlayerScreen(
         }
     }
 
-    val channelTuneScope = rememberCoroutineScope()
     fun tuneTo(index: Int) {
         if (!isLive || index !in channels.indices || index == liveIndex) return
+        // A new tune cancels the previous prefetch. The tuned channel is not
+        // prefetched here: the tune effect resolves it through liveStream,
+        // which shares an in-flight prefetch for the same channel. This keeps
+        // one addon lookup per tune instead of two.
+        prefetchJob?.cancel()
+        prefetchJob = null
         skipNotice = null
         liveIndex = index
         optionIndex = 0
@@ -3130,12 +3152,6 @@ fun PlayerScreen(
         channels.getOrNull(index)?.let { channel ->
             trickplayText = "CH ${index + 1}/${channels.size}  ·  ${channel.name}"
             trickplayTick++
-            // Warm the selected channel's stream so the swap lands faster.
-            repository?.let { repo ->
-                channelTuneScope.launch {
-                    runCatching { repo.prefetchLive(channel) }
-                }
-            }
         }
     }
 

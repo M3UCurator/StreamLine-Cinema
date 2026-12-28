@@ -7,12 +7,14 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -106,9 +108,8 @@ class CinemaRepository(
     // A resolved live channel stays warm for a short window so OSD prefetch and
     // the next tune share one round trip. Provider tokens expire quickly, so a
     // stale entry is dropped and re-resolved instead of handed to the player.
-    private val liveStreamCache = object : LinkedHashMap<String, Pair<Long, LiveStreamResult>>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, LiveStreamResult>>?): Boolean =
-            size > MAX_CACHED_LIVE_STREAMS
+    private val liveStreams = LiveStreamHub { channel ->
+        withTimeoutOrNull(LIVE_RESOLVE_TIMEOUT_MS) { resolveLiveStream(channel) }
     }
     private val iptvRefreshPacer = RefreshPacer(
         IPTV_PLAYLIST_MIN_REFRESH_MS,
@@ -991,7 +992,7 @@ class CinemaRepository(
             return@withContext updated
         }
         iptvClient.clearGuideCache()
-        synchronized(liveStreamCache) { liveStreamCache.clear() }
+        liveStreams.clear()
         fetchAndStoreIptv(updated)
     }
 
@@ -1051,7 +1052,7 @@ class CinemaRepository(
     fun removeIptvSource(id: String) {
         iptvStore.remove(id)
         iptvClient.clearGuideCache()
-        synchronized(liveStreamCache) { liveStreamCache.clear() }
+        liveStreams.clear()
     }
 
     private suspend fun fetchAndStoreIptv(source: IptvSource): IptvSource {
@@ -1277,13 +1278,7 @@ class CinemaRepository(
      * the whole lookup is bounded: tuning must fail into the UI, not leave the
      * player on "Tuning…" while probes queue up.
      */
-    suspend fun liveStream(channel: LiveChannel): LiveStreamResult {
-        takePrefetchedLive(channel.key)?.let { return it }
-        val result = withTimeoutOrNull(LIVE_RESOLVE_TIMEOUT_MS) { resolveLiveStream(channel) }
-            ?: LiveStreamResult(error = "stream lookup timed out")
-        if (result.option != null) cacheLive(channel.key, result)
-        return result
-    }
+    suspend fun liveStream(channel: LiveChannel): LiveStreamResult = liveStreams.liveStream(channel)
 
     /**
      * Warms a neighbouring channel while the OSD is open. Channel surfing is
@@ -1291,43 +1286,7 @@ class CinemaRepository(
      * addon lookup plus probe round trip. Failures are not cached, so a skipped
      * dead entry can still be retried deliberately.
      */
-    suspend fun prefetchLive(channel: LiveChannel) {
-        val key = channel.key
-        if (key.isBlank()) return
-        synchronized(liveStreamCache) {
-            val cached = liveStreamCache[key]
-            if (cached != null && SystemClock.elapsedRealtime() - cached.first <= LIVE_PREFETCH_TTL_MS) return
-        }
-        if (!livePrefetchInFlight.add(key)) return
-        try {
-            val result = withTimeoutOrNull(LIVE_RESOLVE_TIMEOUT_MS) { resolveLiveStream(channel) } ?: return
-            if (result.option != null) cacheLive(key, result)
-        } catch (c: CancellationException) {
-            throw c
-        } catch (_: Throwable) {
-            // A prefetch is best effort; the real tune reports the failure.
-        } finally {
-            livePrefetchInFlight.remove(key)
-        }
-    }
-
-    private val livePrefetchInFlight: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
-
-    private fun cacheLive(key: String, result: LiveStreamResult) {
-        synchronized(liveStreamCache) { liveStreamCache[key] = SystemClock.elapsedRealtime() to result }
-    }
-
-    private fun takePrefetchedLive(key: String): LiveStreamResult? {
-        if (key.isBlank()) return null
-        synchronized(liveStreamCache) {
-            val cached = liveStreamCache.remove(key) ?: return null
-            return if (SystemClock.elapsedRealtime() - cached.first <= LIVE_PREFETCH_TTL_MS) {
-                cached.second
-            } else {
-                null
-            }
-        }
-    }
+    suspend fun prefetchLive(channel: LiveChannel) = liveStreams.prefetch(channel)
 
     /**
      * Addon that published a live channel, for card branding. IPTV lineups are
@@ -1613,5 +1572,98 @@ class CinemaRepository(
             throw IOException("HTTP $code" + if (!hint.isNullOrBlank()) " · $hint" else "")
         }
         body
+    }
+}
+
+/**
+ * Cache and in-flight sharing for resolved live streams. A tune that lands
+ * while a neighbouring prefetch is running awaits that prefetch instead of
+ * resolving the channel a second time; if the prefetch is cancelled while the
+ * tune is still active, the tune resolves the channel itself.
+ */
+internal class LiveStreamHub(
+    private val resolve: suspend (LiveChannel) -> LiveStreamResult?
+) {
+    // Resolved channels stay warm for a short window so OSD prefetch and the
+    // next tune share one round trip. Provider tokens expire quickly, so a
+    // stale entry is dropped and re-resolved instead of handed to the player.
+    private val cache = object : LinkedHashMap<String, Pair<Long, LiveStreamResult>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, LiveStreamResult>>?): Boolean =
+            size > MAX_CACHED_LIVE_STREAMS
+    }
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<LiveStreamResult?>>()
+
+    fun clear() {
+        synchronized(cache) { cache.clear() }
+    }
+
+    suspend fun liveStream(channel: LiveChannel): LiveStreamResult {
+        val key = channel.key
+        take(key)?.let { return it }
+        // Share an in-flight prefetch for the same channel so a tune that lands
+        // while the neighbour prefetch is running does not resolve it twice.
+        awaitInFlight(key)?.let { return it }
+        // The prefetch may have finished between the first cache check and the
+        // await. Check the cache again before resolving the channel here.
+        take(key)?.let { return it }
+        val result = resolve(channel) ?: LiveStreamResult(error = "stream lookup timed out")
+        if (result.option != null) cache(key, result)
+        return result
+    }
+
+    suspend fun prefetch(channel: LiveChannel) {
+        val key = channel.key
+        if (key.isBlank()) return
+        synchronized(cache) {
+            val cached = cache[key]
+            if (cached != null && SystemClock.elapsedRealtime() - cached.first <= LIVE_PREFETCH_TTL_MS) return
+        }
+        val shared = CompletableDeferred<LiveStreamResult?>()
+        if (inFlight.putIfAbsent(key, shared) != null) return
+        try {
+            val result = resolve(channel)
+            if (result?.option != null) cache(key, result)
+            shared.complete(result)
+        } catch (c: CancellationException) {
+            shared.cancel(c)
+            throw c
+        } catch (_: Throwable) {
+            // A prefetch is best effort; the real tune reports the failure.
+            shared.complete(null)
+        } finally {
+            inFlight.remove(key, shared)
+        }
+    }
+
+    /**
+     * Waits for an in-flight prefetch of [key] and returns its result. Returns
+     * null when no prefetch is running, when it was cancelled (a new tune
+     * cancels the old prefetch while this call is still active), or when it
+     * failed without a result; the caller then resolves the channel itself.
+     */
+    private suspend fun awaitInFlight(key: String): LiveStreamResult? {
+        val pending = inFlight[key] ?: return null
+        return try {
+            pending.await()
+        } catch (c: CancellationException) {
+            if (!currentCoroutineContext().isActive) throw c
+            null
+        }
+    }
+
+    private fun cache(key: String, result: LiveStreamResult) {
+        synchronized(cache) { cache[key] = SystemClock.elapsedRealtime() to result }
+    }
+
+    private fun take(key: String): LiveStreamResult? {
+        if (key.isBlank()) return null
+        synchronized(cache) {
+            val cached = cache.remove(key) ?: return null
+            return if (SystemClock.elapsedRealtime() - cached.first <= LIVE_PREFETCH_TTL_MS) {
+                cached.second
+            } else {
+                null
+            }
+        }
     }
 }

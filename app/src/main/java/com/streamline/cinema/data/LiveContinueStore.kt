@@ -10,25 +10,26 @@ class LiveContinueStore(file: File) {
 
     private val file: File = file
 
-    fun save(channelId: String, channelName: String, positionMs: Long = 0L) {
+    fun save(channelId: String, channelName: String, positionMs: Long = 0L, savedAtMs: Long = System.currentTimeMillis()) {
         runCatching {
             file.parentFile?.mkdirs()
             file.writeText(JSONObject().apply {
                 put("channelId", channelId)
                 put("channelName", channelName)
                 put("positionMs", positionMs)
+                put("savedAtMs", savedAtMs)
             }.toString())
         }
     }
 
-    data class Entry(val channelId: String, val channelName: String, val positionMs: Long)
+    data class Entry(val channelId: String, val channelName: String, val positionMs: Long, val savedAtMs: Long = 0L)
 
     fun load(): Entry? = runCatching {
         if (!file.exists()) return null
         val o = JSONObject(file.readText())
         val id = o.optString("channelId")
         val name = o.optString("channelName")
-        if (id.isBlank()) null else Entry(id, name, o.optLong("positionMs"))
+        if (id.isBlank()) null else Entry(id, name, o.optLong("positionMs"), o.optLong("savedAtMs"))
     }.getOrNull()
 
     fun clear() { runCatching { file.delete() } }

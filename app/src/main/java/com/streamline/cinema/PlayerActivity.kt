@@ -72,7 +72,8 @@ class PlayerActivity : CinemaActivity() {
             channels: List<LiveChannel> = emptyList(),
             channelIndex: Int = -1,
             drm: DrmConfig? = null,
-            meta: StreamMeta = StreamMeta()
+            meta: StreamMeta = StreamMeta(),
+            startPositionMs: Long = -1L
         ) {
             // `url|Header=value&Header2=value` carries token/CDN headers in one string.
             val parsed = StreamUrls.parse(url)
@@ -87,6 +88,7 @@ class PlayerActivity : CinemaActivity() {
                     putExtra(EXTRA_CHANNELS_TOKEN, PlaybackHandoff.store(channels))
                     putExtra(EXTRA_CHANNEL_INDEX, channelIndex)
                 }
+                if (startPositionMs >= 0) putExtra(EXTRA_START_MS, startPositionMs)
             }
             context.startActivity(intent)
         }

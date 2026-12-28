@@ -2902,7 +2902,7 @@ fun PlayerScreen(
     LaunchedEffect(liveChannel?.key, isLive, tunedIndex) {
         val ch = liveChannel ?: return@LaunchedEffect
         if (!shouldSaveLiveContinue(isLive, liveIndex, tunedIndex)) return@LaunchedEffect
-        app?.container?.liveContinue?.save(ch.key, ch.name, lastKnownPositionMs)
+        app?.container?.liveContinue?.save(ch.key, ch.name, lastKnownPositionMs, System.currentTimeMillis())
     }
     // The live row owns its 1 s clock. Resolve the guide at the timestamp the
     // row passes so the root does not recompose every second.

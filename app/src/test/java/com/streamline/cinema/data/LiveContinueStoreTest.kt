@@ -21,8 +21,8 @@ class LiveContinueStoreTest {
     @Test
     fun saveAndLoadRoundTrip() {
         val store = LiveContinueStore(File(temp.root, "live_continue.json"))
-        store.save("ch-1", "Channel One", 1234L)
-        assertEquals(LiveContinueStore.Entry("ch-1", "Channel One", 1234L), store.load())
+        store.save("ch-1", "Channel One", 1234L, 0L)
+        assertEquals(LiveContinueStore.Entry("ch-1", "Channel One", 1234L, 0L), store.load())
     }
 
     @Test

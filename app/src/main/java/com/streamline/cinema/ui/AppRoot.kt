@@ -58,6 +58,7 @@ import com.streamline.cinema.ui.screens.PlayroomScreen
 import com.streamline.cinema.ui.screens.ProfileGateScreen
 import com.streamline.cinema.ui.screens.ProfilePinDialog
 import com.streamline.cinema.ui.screens.SettingsScreen
+import com.streamline.cinema.StreamLineApp
 import com.streamline.cinema.ui.player.shouldWaitForLiveRefresh
 import kotlinx.coroutines.launch
 
@@ -250,13 +251,20 @@ fun AppRoot(vm: CinemaViewModel) {
                                     }
                                     val channel = vm.live.value.channels.firstOrNull { it.key == channelId }
                                         ?: return@launch
+                                    val entry = (context.applicationContext as StreamLineApp).container.liveContinue.load()
+                                    val resumePosition = if (entry != null && entry.channelId == channelId && entry.savedAtMs > 0 && System.currentTimeMillis() - entry.savedAtMs <= 5 * 60 * 1000) entry.positionMs else -1L
                                     vm.resolveLive(channel) { option ->
                                         if (option != null) {
-                                            launchLive(
-                                                option,
-                                                channel.name,
-                                                vm.live.value.allChannels,
-                                                vm.live.value.allChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0)
+                                            PlayerActivity.launchUrl(
+                                                context = context,
+                                                url = option.url,
+                                                title = channel.name,
+                                                headers = option.headers,
+                                                channels = vm.live.value.allChannels,
+                                                channelIndex = vm.live.value.allChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0),
+                                                drm = option.drm,
+                                                meta = option.meta,
+                                                startPositionMs = resumePosition
                                             )
                                         }
                                     }

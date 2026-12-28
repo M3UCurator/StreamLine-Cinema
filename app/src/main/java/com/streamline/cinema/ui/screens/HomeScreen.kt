@@ -210,7 +210,7 @@ fun HomeScreen(
     val focusMemory = LocalFocusMemory.current
 
     val continueWatching = remember(progress, library, profile.isKids, liveContinueEntry) {
-        val base = progress.values
+        progress.values
             .filter { it.isResumable }
             .sortedByDescending { it.updatedAt }
             // One card per title/series: the newest in-progress episode wins.
@@ -227,27 +227,6 @@ fun HomeScreen(
                     posterUrl = entry.posterUrl
                 ))
             }
-        val liveEntry = liveContinueEntry?.let { entry ->
-            val progress = WatchProgress(
-                playbackKey = "live:${entry.channelId}",
-                itemKey = "live:${entry.channelId}",
-                tmdbId = 0,
-                type = MediaType.MOVIE,
-                title = entry.channelName,
-                posterUrl = null,
-                positionMs = entry.positionMs,
-                durationMs = 0,
-                isLive = true,
-                updatedAt = System.currentTimeMillis()
-            )
-            progress to CatalogItem(
-                tmdbId = 0,
-                type = MediaType.MOVIE,
-                title = entry.channelName,
-                posterUrl = null
-            )
-        }
-        (base + listOfNotNull(liveEntry)).take(14)
     }
 
     var continueMenu by remember { mutableStateOf<Pair<WatchProgress, CatalogItem>?>(null) }
@@ -453,11 +432,7 @@ fun HomeScreen(
                             item = item,
                             progress = entry,
                             onClick = {
-                                if (entry.isLive) {
-                                    onContinueLive(entry.playbackKey.removePrefix("live:"))
-                                } else {
-                                    onPlay(item, entry.season, entry.episode, entry.episodeTitle)
-                                }
+                                onPlay(item, entry.season, entry.episode, entry.episodeTitle)
                             },
                             onRemove = { vm.removeProgressForItem(entry.groupKey) },
                             onLongPress = if (entry.season != null && entry.episode != null) {
@@ -465,7 +440,18 @@ fun HomeScreen(
                             } else null,
                             focusSurface = "home.continue"
                         )
+                                        }
+
+                    liveContinueEntry?.let { entry ->
+                        item(key = "continue-live") {
+                            TvButton(
+                                label = "Continue: ${entry.channelName}",
+                                style = TvButtonStyle.SECONDARY,
+                                onClick = { onContinueLive(entry.channelId) }
+                            )
+                        }
                     }
+
                     item(key = "continueSeeAll") {
                         val style = LocalPosterStyle.current
                         val titleBlock = with(LocalDensity.current) { (style.titleLineHeight * 2).toDp() }

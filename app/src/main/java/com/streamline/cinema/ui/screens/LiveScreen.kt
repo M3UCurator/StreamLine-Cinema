@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.streamline.cinema.CinemaViewModel
+import com.streamline.cinema.StreamLineApp
 import com.streamline.cinema.data.EpgGuide
 import com.streamline.cinema.data.EpgNowNext
 import com.streamline.cinema.data.EpgProgram
@@ -189,6 +191,14 @@ fun LiveScreen(
             isKids = profile.isKids,
             approved = approvedIds
         )
+    }
+    val context = LocalContext.current
+    val liveContinueStore = remember {
+        (context.applicationContext as StreamLineApp).container.liveContinue
+    }
+    val liveContinueEntry = remember(liveContinueStore) { liveContinueStore.load() }
+    val liveContinueChannel = remember(liveContinueEntry, live.channels) {
+        liveContinueEntry?.let { (id, _) -> live.channels.firstOrNull { it.key == id } }
     }
     // Full playlist (minus hidden/kids-restricted) handed to the player so the
     // sidebar can jump across every category, not just the filtered view.
@@ -493,6 +503,7 @@ fun LiveScreen(
                 onTune = { channel ->
                     vm.resolveLive(channel) { option ->
                         if (option != null) {
+                            liveContinueStore.save(channel.key, channel.name)
                             showGuide = false
                             onPlay(
                                 option,
@@ -718,6 +729,28 @@ fun LiveScreen(
                             contentPadding = PaddingValues(bottom = 24.dp),
                             modifier = Modifier.fillMaxWidth().weight(1f)
                         ) {
+                            if (liveContinueChannel != null) {
+                                item(key = "continue-watching") {
+                                    TvButton(
+                                        label = "Continue: ${liveContinueChannel.name}",
+                                        style = TvButtonStyle.SECONDARY,
+                                        compact = true,
+                                        onClick = {
+                                            vm.resolveLive(liveContinueChannel) { option ->
+                                                if (option != null) {
+                                                    liveContinueStore.save(liveContinueChannel.key, liveContinueChannel.name)
+                                                    onPlay(
+                                                        option,
+                                                        liveContinueChannel.name,
+                                                        playerChannels,
+                                                        playerChannels.indexOfFirst { it.key == liveContinueChannel.key }.coerceAtLeast(0)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
                             items(sidebarEntries, key = { it.key }) { entry ->
                                 if (entry.divider) {
                                     Box(
@@ -867,6 +900,7 @@ fun LiveScreen(
                                                     onClick = {
                                                         vm.resolveLive(channel) { option ->
                                                             if (option != null) {
+                                                                liveContinueStore.save(channel.key, channel.name)
                                                                 // Hand the whole list to the player so arrows can surf channels.
                                                                 onPlay(
                                                                     option,

@@ -2899,6 +2899,11 @@ fun PlayerScreen(
     }
 
     val liveChannel = channels.getOrNull(liveIndex)
+    LaunchedEffect(liveChannel?.key, isLive) {
+        val ch = liveChannel ?: return@LaunchedEffect
+        if (!isLive) return@LaunchedEffect
+        app?.container?.liveContinue?.save(ch.key, ch.name)
+    }
     // The live row owns its 1 s clock. Resolve the guide at the timestamp the
     // row passes so the root does not recompose every second.
     val liveNowTitle: (Long) -> String? = remember(liveChannel, liveGuide) {

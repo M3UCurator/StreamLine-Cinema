@@ -11,6 +11,7 @@ import com.streamline.cinema.data.GuideIndexStore
 import com.streamline.cinema.data.Http
 import com.streamline.cinema.data.IntroDbClient
 import com.streamline.cinema.data.IptvStore
+import com.streamline.cinema.data.LiveContinueStore
 import com.streamline.cinema.data.KidsLibraryRepository
 import com.streamline.cinema.data.KidsModeManager
 import com.streamline.cinema.data.LibraryStore
@@ -31,6 +32,7 @@ class AppContainer(context: Context) {
     val guideIndexStore = GuideIndexStore(context)
     val channelHealth = ChannelHealthStore(context)
     val livePrefs = LivePrefsStore(context)
+    val liveContinue = LiveContinueStore(context)
     val badges = StreamBadgeStore(context)
     val transportMemory = TransportMemoryStore(context)
     val subtitleOffsets = SubtitleOffsetStore(context)

@@ -827,6 +827,14 @@ fun SettingsScreen(
                         }
                         cacheBreakdown?.let { breakdown ->
                             Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Scratch ${formatCacheSize(breakdown.scratchBytes)} · " +
+                                    "IntroDB ${formatCacheSize(breakdown.introDbBytes)} · " +
+                                    "Transport ${formatCacheSize(breakdown.transportMemoryBytes)} · " +
+                                    "Health ${formatCacheSize(breakdown.channelHealthBytes)}",
+                                color = Cinema.TextMuted,
+                                fontSize = 11.sp
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TvButton(
                                     label = "ARTWORK ${formatCacheSize(breakdown.imagesBytes)}",

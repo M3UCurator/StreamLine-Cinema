@@ -1667,6 +1667,13 @@ fun PlayerScreen(
             // one would relabel that stream with the wrong channel and need an
             // extra press before a retry can even start.
             if (tunedIndex in channels.indices) liveIndex = tunedIndex
+            // Auto-skip: try the next non-dead channel so a dead entry does not
+            // stall the viewer on the previous channel.
+            val nextIndex = liveIndexAfter(tunedIndex, 1)
+            if (nextIndex in channels.indices && nextIndex != tunedIndex) {
+                liveIndex = nextIndex
+                failoverNote = "${channel.name} failed · trying ${channels[nextIndex].name}"
+            }
         }
     }
 

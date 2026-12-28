@@ -33,7 +33,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun NetworkRecoverySection(
     state: NetworkRecoveryUiState,
-    onResetNetwork: () -> Unit,
+    onResetNetwork: (Boolean) -> Unit,
     onOpenWiFiSettings: () -> Unit,
     onDismissBanner: () -> Unit,
     modifier: Modifier = Modifier
@@ -84,12 +84,11 @@ fun NetworkRecoverySection(
         ) {
             TvButton(
                 label = if (state.status == NetworkResetStatus.RESETTING) {
-                    "RESETTING…"
+                    "RETRY NOW"
                 } else {
                     "RESET NETWORK"
                 },
-                onClick = onResetNetwork,
-                enabled = state.status != NetworkResetStatus.RESETTING,
+                onClick = { onResetNetwork(state.status == NetworkResetStatus.RESETTING) },
                 style = TvButtonStyle.PRIMARY
             )
 

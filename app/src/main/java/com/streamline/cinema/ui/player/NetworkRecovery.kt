@@ -284,7 +284,8 @@ class CineStreamNetworkCoordinator internal constructor(
 
     suspend fun resetNetworkInApp(
         player: Player,
-        currentCheckpoint: PlaybackCheckpoint
+        currentCheckpoint: PlaybackCheckpoint,
+        ignoreParkedWait: Boolean = false
     ) {
         val checkpoint = currentCheckpoint.copy(
             positionMs = checkpointPositionMs(currentCheckpoint.isLive, currentCheckpoint.positionMs)
@@ -309,14 +310,20 @@ class CineStreamNetworkCoordinator internal constructor(
         // reset must not clear that parking and dial the throttled host again
         // early, so wait the parked time out before re-preparing. An offline TV
         // skips the wait and goes straight to the settings fallback.
-        val parkedWait = runCatching { parkedWaitMs(checkpoint.streamUrl) }.getOrDefault(0L)
+        val parkedWait = if (ignoreParkedWait) 0L else
+            runCatching { parkedWaitMs(checkpoint.streamUrl) }.getOrDefault(0L)
         if (parkedWait > 0L) {
             if (online) {
-                val waitSec = ((parkedWait + 999L) / 1_000L).coerceAtLeast(1L)
-                _uiState.update {
-                    it.copy(statusMessage = "Provider is limiting this stream · retrying in ${waitSec}s")
+                var remaining = parkedWait
+                while (remaining > 0L) {
+                    val waitSec = ((remaining + 999L) / 1_000L).coerceAtLeast(1L)
+                    _uiState.update {
+                        it.copy(statusMessage = "Provider is limiting this stream · retrying in ${waitSec}s")
+                    }
+                    val step = minOf(remaining, 1_000L)
+                    delay(step)
+                    remaining -= step
                 }
-                delay(parkedWait)
             }
         } else {
             // A short per-host guard stops rapid reset taps from clearing a

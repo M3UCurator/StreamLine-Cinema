@@ -37,3 +37,15 @@ internal fun calculateUpNextState(
         progress = progress.coerceIn(0f, 1f)
     )
 }
+
+/** Guards for the episode hand-off so they can be unit tested without Compose. */
+internal fun shouldArmPlayheadOffer(
+    nextUpReady: Boolean,
+    episodeSwitching: Boolean,
+    hasNextSlot: Boolean
+): Boolean = nextUpReady && !episodeSwitching && hasNextSlot
+
+internal fun shouldProceedWallClockHandoff(
+    exitRequested: Boolean,
+    networkRecoveryBusy: Boolean
+): Boolean = !exitRequested && !networkRecoveryBusy

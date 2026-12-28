@@ -617,6 +617,7 @@ fun PlayerScreen(
     val osd = remember { PlayerOsdState(isLive) }
     var interaction by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf<OsdPanel?>(null) }
+    var showEpgInfo by remember { mutableStateOf(false) }
     var channelSidebarOpen by remember { mutableStateOf(false) }
     var channelSidebarOpenToken by remember { mutableStateOf(0) }
     var osdFocusTarget by remember { mutableStateOf(OsdFocus.PLAY) }
@@ -1833,7 +1834,7 @@ fun PlayerScreen(
         }
     }
     LaunchedEffect(nextUpReady) {
-        if (!nextUpReady || episodeSwitching) return@LaunchedEffect
+        if (!shouldArmPlayheadOffer(nextUpReady, episodeSwitching, nextSlot != null)) return@LaunchedEffect
         val slot = nextSlot ?: return@LaunchedEffect
         val dueAt = durationMs - CREDITS_END_MARGIN_S * 1_000L
         nextUpOffer = UpNextOffer(slot, NextUpCountdown.Playhead(dueAt))
@@ -1969,7 +1970,7 @@ fun PlayerScreen(
                 // error panel over the exit transition. A network reset is
                 // aborting the old connection on purpose, so its errors are
                 // stale until the fresh prepare starts.
-                if (exitRequested || networkRecoveryBusy) return
+                if (!shouldProceedWallClockHandoff(exitRequested, networkRecoveryBusy)) return
                 // Snapshot the playhead before the failure tears the player down;
                 // the failover source resumes from it.
                 notePlayhead(maxOf(lastKnownPositionMs, target.currentPosition))
@@ -3215,6 +3216,11 @@ fun PlayerScreen(
         }
     }
 
+    fun formatEpgTime(ms: Long): String {
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+        return "%02d:%02d".format(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+    }
+
     fun appendNumberDigit(digit: Char) {
         if (!isLive) return
         if (numberBuffer.length >= 4) return
@@ -3458,7 +3464,7 @@ fun PlayerScreen(
         )
     }
 
-    val startNetworkReset: () -> Unit = {
+    val startNetworkReset: (Boolean) -> Unit = { retryNow ->
         val target = playerOrNull
         if (target != null) {
             val checkpoint = captureNetworkCheckpoint(target)
@@ -3468,7 +3474,7 @@ fun PlayerScreen(
             returnCheckpoint = null
             networkJob?.cancel()
             networkJob = networkScope.launch {
-                networkCoordinator.resetNetworkInApp(target, checkpoint)
+                networkCoordinator.resetNetworkInApp(target, checkpoint, retryNow)
             }
         }
     }
@@ -4915,13 +4921,23 @@ fun PlayerScreen(
                         panel = OsdPanel.STATS
                         interaction++
                     }
+                    if (isLive) {
+                        row(
+                            glyph = PlayerGlyph.INFO,
+                            label = "Program guide",
+                            closesMenu = true,
+                            testTag = "overflow-program-guide"
+                        ) {
+                            showEpgInfo = true
+                        }
+                    }
                     row(
                         glyph = PlayerGlyph.RELOAD,
                         label = "Reset network",
                         closesMenu = true,
                         testTag = "overflow-reset-network"
                     ) {
-                        if (!networkRecoveryBusy) startNetworkReset()
+                        if (!networkRecoveryBusy) startNetworkReset(false)
                     }
                     row(
                         glyph = PlayerGlyph.EXTERNAL,
@@ -4936,6 +4952,71 @@ fun PlayerScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+            }
+        }
+        if (showEpgInfo) {
+            Dialog(
+                onDismissRequest = { showEpgInfo = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 480.dp)
+                            .glassSurface(shape = RoundedCornerShape(12.dp), focused = false)
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Program guide",
+                            color = Cinema.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        val channel = liveChannel
+                        if (channel == null || !isLive) {
+                            Text("No live channel", color = Cinema.TextMuted, fontSize = 13.sp)
+                        } else {
+                            Text(channel.name, color = Cinema.Gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            val nowNext = liveGuide.nowNext(channel.epgId, channel.name)
+                            if (nowNext?.now == null && nowNext?.next == null) {
+                                Text("No program information", color = Cinema.TextMuted, fontSize = 13.sp)
+                            }
+                            nowNext?.now?.let { p ->
+                                Text("Now: ${p.title}", color = Cinema.TextPrimary, fontSize = 13.sp)
+                                Text(
+                                    "${formatEpgTime(p.startMs)} – ${formatEpgTime(p.stopMs)}",
+                                    color = Cinema.TextMuted,
+                                    fontSize = 12.sp
+                                )
+                                p.description?.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, color = Cinema.TextMuted, fontSize = 12.sp, maxLines = 3)
+                                }
+                            }
+                            nowNext?.next?.let { p ->
+                                Text("Next: ${p.title}", color = Cinema.TextPrimary, fontSize = 13.sp)
+                                Text(
+                                    "${formatEpgTime(p.startMs)} – ${formatEpgTime(p.stopMs)}",
+                                    color = Cinema.TextMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Close",
+                            color = Cinema.Gold,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .clickable { showEpgInfo = false }
+                                .padding(8.dp)
+                        )
+                    }
+                }
             }
         }
         OsdLayer()

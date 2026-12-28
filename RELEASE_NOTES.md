@@ -1,6 +1,6 @@
-# StreamLine Cinema v12.175
+# StreamLine Cinema v12.176
 
-## New in 12.175 — Sidebar group chips and focus
+## New in 12.176 — Sidebar group chips and focus
 
 - **Group chips follow the provider playlist.** The sidebar shows every playlist group as a chip in one scrollable row: All first, then each non-blank category in playlist order. Blank categories fall under All. The active chip scrolls into view.
 - **Sidebar opens on the current group.** The sidebar starts on the current channel's category and focuses the current channel row. Rows do not tune on focus; only OK tunes, and playback continues behind the sidebar.

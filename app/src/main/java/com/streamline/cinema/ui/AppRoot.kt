@@ -58,6 +58,7 @@ import com.streamline.cinema.ui.screens.PlayroomScreen
 import com.streamline.cinema.ui.screens.ProfileGateScreen
 import com.streamline.cinema.ui.screens.ProfilePinDialog
 import com.streamline.cinema.ui.screens.SettingsScreen
+import com.streamline.cinema.ui.player.shouldWaitForLiveRefresh
 import kotlinx.coroutines.launch
 
 @Composable
@@ -244,7 +245,7 @@ fun AppRoot(vm: CinemaViewModel) {
                                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
                                     vm.refreshLive(force = true)
                                     val deadline = System.currentTimeMillis() + 5000
-                                    while (vm.live.value.loading && System.currentTimeMillis() < deadline) {
+                                    while (shouldWaitForLiveRefresh(vm.live.value.loading, System.currentTimeMillis(), deadline)) {
                                         kotlinx.coroutines.delay(50)
                                     }
                                     val channel = vm.live.value.channels.firstOrNull { it.key == channelId }

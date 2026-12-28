@@ -364,7 +364,7 @@ fun DetailScreen(
     }
     LaunchedEffect(selectedSeason, item.key, episodeRetry) {
         val season = item.seasons.firstOrNull { it.number == selectedSeason }
-        if (season != null && season.episodes.isNotEmpty() && season.episodes.any { it.stillUrl != null || it.overview.isNotBlank() }) {
+        if (season != null && season.episodes.isNotEmpty() && season.episodes.any { it.stillUrl != null || it.overview.isNotBlank() || it.runtimeMinutes != null || (it.title.isNotBlank() && it.title != "Episode ${it.number}") }) {
             episodes = season.episodes
             episodesError = null
             return@LaunchedEffect

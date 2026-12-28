@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.179
+
+## New in 12.179 — Sidebar group memory and launcher icon
+
+- **Remembered sidebar group.** The sidebar keeps the last selected provider group across reopens instead of jumping back to the current channel's group, while still showing every group chip. A missing remembered group falls back to "All".
+- **Adaptive launcher icon.** The app icon now uses an adaptive icon with the screen, play triangle, and gold bar kept in the safe zone, plus a vector fallback for older devices.
+
 # StreamLine Cinema v12.178
 
 ## New in 12.178 — Cache cleaner and Up Next guard

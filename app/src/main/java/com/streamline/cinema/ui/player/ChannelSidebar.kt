@@ -51,6 +51,7 @@ import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.FocusScale
 import com.streamline.cinema.ui.Glass
+import com.streamline.cinema.ui.TvTextField
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.launch
@@ -113,9 +114,21 @@ fun ChannelSidebar(
     }
     val activeGroupIndex = groups.indexOf(selectedGroup).coerceAtLeast(0)
 
-    val originalIndices = remember(channels, selectedGroup) {
-        if (selectedGroup == "All") channels.indices.toList()
-        else channels.indices.filter { channels[it].sidebarGroup() == selectedGroup }
+    // Search looks into the whole loaded playlist, not just the active group.
+    // A blank query falls back to the selected group's channels.
+    var query by remember(channels) { mutableStateOf("") }
+    val needle = query.trim()
+    val searching = needle.isNotEmpty()
+    val searchFocus = remember { FocusRequester() }
+
+    val originalIndices = remember(channels, selectedGroup, needle) {
+        when {
+            needle.isNotEmpty() -> channels.indices.filter {
+                channels[it].name.contains(needle, ignoreCase = true)
+            }
+            selectedGroup == "All" -> channels.indices.toList()
+            else -> channels.indices.filter { channels[it].sidebarGroup() == selectedGroup }
+        }
     }
 
     val listState = rememberLazyListState()
@@ -126,6 +139,11 @@ fun ChannelSidebar(
     val focusRequesters = remember(channels.size) { List(channels.size) { FocusRequester() } }
     // One requester per group chip for D-pad handoff between the chip row and the list.
     val chipFocusRequesters = remember(groups) { List(groups.size) { FocusRequester() } }
+
+    // A new query starts the result list from the top.
+    LaunchedEffect(needle) {
+        if (needle.isNotEmpty()) listState.scrollToItem(0)
+    }
 
     // Keep the active chip visible without jumping the strip when it already is.
     LaunchedEffect(selectedGroup) {
@@ -175,8 +193,10 @@ fun ChannelSidebar(
         scope.launch { listState.scrollToItem(0) }
     }
 
-    // Confirm a group with OK: scroll to its first channel, then focus it.
+    // Confirm a group with OK: clear any search, scroll to its first channel,
+    // then focus it.
     fun confirmGroup(group: String, firstOriginal: Int) {
+        query = ""
         selectedGroup = group
         scrollThenFocus(targetPos = 0, targetOriginal = firstOriginal)
     }
@@ -211,6 +231,15 @@ fun ChannelSidebar(
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(8.dp))
+            TvTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = "Search channels…",
+                leadingGlyph = "⌕",
+                focusRequester = searchFocus,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
             LazyRow(
                 state = chipListState,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -233,7 +262,7 @@ fun ChannelSidebar(
                                 if (state.isFocused) previewGroup(group)
                             }
                             .focusProperties {
-                                up = FocusRequester.Cancel
+                                up = searchFocus
                                 down = FocusRequester.Cancel
                             }
                             .onPreviewKeyEvent { event ->
@@ -241,10 +270,18 @@ fun ChannelSidebar(
                                 if (event.key == Key.DirectionDown) {
                                     // Same scroll-then-focus path as the list:
                                     // D-pad down enters the group's first row.
-                                    scrollThenFocus(
-                                        targetPos = 0,
-                                        targetOriginal = firstOriginal
-                                    )
+                                    // While searching, it enters the first result.
+                                    val target = if (searching) {
+                                        originalIndices.firstOrNull()
+                                    } else {
+                                        firstOriginal
+                                    }
+                                    if (target != null) {
+                                        scrollThenFocus(
+                                            targetPos = 0,
+                                            targetOriginal = target
+                                        )
+                                    }
                                     true
                                 } else {
                                     false
@@ -259,6 +296,20 @@ fun ChannelSidebar(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.fillMaxSize().focusGroup()
             ) {
+                if (originalIndices.isEmpty()) {
+                    item(key = "empty") {
+                        Text(
+                            text = if (searching) {
+                                "No channels match “$needle”"
+                            } else {
+                                "No channels"
+                            },
+                            color = Cinema.TextMuted,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
                 itemsIndexed(
                     originalIndices,
                     key = { _, originalIndex -> channels[originalIndex].key }
@@ -298,6 +349,12 @@ fun ChannelSidebar(
                                     Key.DirectionUp -> {
                                         if (filteredPos > 0) {
                                             moveListFocus(filteredPos, filteredPos - 1)
+                                        } else if (searching) {
+                                            // While searching, up from the first
+                                            // result returns to the search field.
+                                            scope.launch {
+                                                runCatching { searchFocus.requestFocus() }
+                                            }
                                         } else {
                                             // Up from the first row returns to
                                             // the active group chip. If the chip

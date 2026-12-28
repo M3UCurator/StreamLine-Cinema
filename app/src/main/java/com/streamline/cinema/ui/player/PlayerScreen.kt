@@ -2899,9 +2899,12 @@ fun PlayerScreen(
     }
 
     val liveChannel = channels.getOrNull(liveIndex)
-    LaunchedEffect(liveChannel?.key, isLive) {
+    LaunchedEffect(liveChannel?.key, isLive, tunedIndex) {
         val ch = liveChannel ?: return@LaunchedEffect
         if (!isLive) return@LaunchedEffect
+        // Only remember a channel that actually tuned; a failed resolve must
+        // not leave Continue watching pointing at a dead entry.
+        if (liveIndex != tunedIndex) return@LaunchedEffect
         app?.container?.liveContinue?.save(ch.key, ch.name)
     }
     // The live row owns its 1 s clock. Resolve the guide at the timestamp the

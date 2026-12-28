@@ -5,11 +5,14 @@ import org.json.JSONObject
 import java.io.File
 
 /** Remembers the last live channel the viewer tuned in to. */
-class LiveContinueStore(context: Context) {
-    private val file = File(context.applicationContext.filesDir, "live_continue.json")
+class LiveContinueStore(file: File) {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "live_continue.json"))
+
+    private val file: File = file
 
     fun save(channelId: String, channelName: String) {
         runCatching {
+            file.parentFile?.mkdirs()
             file.writeText(JSONObject().apply {
                 put("channelId", channelId)
                 put("channelName", channelName)

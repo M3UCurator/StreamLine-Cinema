@@ -1,0 +1,43 @@
+package com.streamline.cinema.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class LiveContinueStoreTest {
+
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    @Test
+    fun loadReturnsNullWhenEmpty() {
+        val store = LiveContinueStore(File(temp.root, "live_continue.json"))
+        assertNull(store.load())
+    }
+
+    @Test
+    fun saveAndLoadRoundTrip() {
+        val store = LiveContinueStore(File(temp.root, "live_continue.json"))
+        store.save("ch-1", "Channel One")
+        assertEquals("ch-1" to "Channel One", store.load())
+    }
+
+    @Test
+    fun clearRemovesEntry() {
+        val store = LiveContinueStore(File(temp.root, "live_continue.json"))
+        store.save("ch-1", "Channel One")
+        store.clear()
+        assertNull(store.load())
+    }
+
+    @Test
+    fun blankIdIsIgnored() {
+        val file = File(temp.root, "live_continue.json")
+        file.writeText("{\"channelId\":\"\",\"channelName\":\"x\"}")
+        val store = LiveContinueStore(file)
+        assertNull(store.load())
+    }
+}

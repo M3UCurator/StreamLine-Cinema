@@ -58,6 +58,7 @@ import com.streamline.cinema.ui.screens.PlayroomScreen
 import com.streamline.cinema.ui.screens.ProfileGateScreen
 import com.streamline.cinema.ui.screens.ProfilePinDialog
 import com.streamline.cinema.ui.screens.SettingsScreen
+import kotlinx.coroutines.launch
 
 @Composable
 fun AppRoot(vm: CinemaViewModel) {
@@ -239,6 +240,23 @@ fun AppRoot(vm: CinemaViewModel) {
                             vm = vm,
                             onOpenDetail = { detail = it },
                             onPlay = openPlayer,
+                            onContinueLive = { channelId ->
+                                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                    vm.refreshLive()
+                                    val channel = vm.live.value.channels.firstOrNull { it.key == channelId }
+                                        ?: return@launch
+                                    vm.resolveLive(channel) { option ->
+                                        if (option != null) {
+                                            launchLive(
+                                                option,
+                                                channel.name,
+                                                vm.live.value.allChannels,
+                                                vm.live.value.allChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0)
+                                            )
+                                        }
+                                    }
+                                }
+                            },
                             onNavigate = { openTab(it) },
                             onOpenProfiles = { profileGateOpen = true },
                             entryFocus = homeEntryFocus,

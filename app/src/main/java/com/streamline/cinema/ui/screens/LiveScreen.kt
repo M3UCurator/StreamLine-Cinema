@@ -198,7 +198,7 @@ fun LiveScreen(
     }
     val liveContinueEntry = remember(liveContinueStore) { liveContinueStore.load() }
     val liveContinueChannel = remember(liveContinueEntry, live.channels) {
-        liveContinueEntry?.let { (id, _) -> live.channels.firstOrNull { it.key == id } }
+        liveContinueEntry?.let { entry -> live.channels.firstOrNull { it.key == entry.channelId } }
     }
     // Full playlist (minus hidden/kids-restricted) handed to the player so the
     // sidebar can jump across every category, not just the filtered view.

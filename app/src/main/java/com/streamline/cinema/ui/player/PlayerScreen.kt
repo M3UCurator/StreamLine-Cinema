@@ -2905,7 +2905,7 @@ fun PlayerScreen(
         // Only remember a channel that actually tuned; a failed resolve must
         // not leave Continue watching pointing at a dead entry.
         if (liveIndex != tunedIndex) return@LaunchedEffect
-        app?.container?.liveContinue?.save(ch.key, ch.name)
+        app?.container?.liveContinue?.save(ch.key, ch.name, lastKnownPositionMs)
     }
     // The live row owns its 1 s clock. Resolve the guide at the timestamp the
     // row passes so the root does not recompose every second.

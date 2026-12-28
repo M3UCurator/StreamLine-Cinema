@@ -129,7 +129,6 @@ fun HomeScreen(
     val home by vm.home.collectAsState()
     val library by vm.library.collectAsState()
     val progress by vm.progress.collectAsState()
-    var homeFocusTick by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val liveContinueStore = remember { (context.applicationContext as StreamLineApp).container.liveContinue }
     var liveContinueFocusTick by remember { mutableIntStateOf(0) }

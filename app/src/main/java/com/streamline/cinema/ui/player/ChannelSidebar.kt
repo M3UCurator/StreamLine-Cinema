@@ -100,9 +100,16 @@ fun ChannelSidebar(
     }
     val groups = remember(groupFirstOriginal) { groupFirstOriginal.keys.toList() }
 
-    // The sidebar opens on the current channel's category, not "All".
-    var selectedGroup by remember(channels, openToken) {
+    // The sidebar remembers the last selected group across reopens. It does
+    // not reset to the current channel's group, so all provider groups stay
+    // visible in the chip row.
+    var selectedGroup by remember(channels) {
         mutableStateOf(channels[safeIndex].sidebarGroup())
+    }
+    // Fall back to "All" if the remembered group no longer exists in the
+    // provider playlist.
+    LaunchedEffect(selectedGroup, groups) {
+        if (selectedGroup !in groups) selectedGroup = "All"
     }
     val activeGroupIndex = groups.indexOf(selectedGroup).coerceAtLeast(0)
 

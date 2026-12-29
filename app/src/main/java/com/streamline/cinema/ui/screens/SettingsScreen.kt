@@ -864,7 +864,9 @@ fun SettingsScreen(
                                 "Scratch ${formatCacheSize(breakdown.scratchBytes)} · " +
                                     "IntroDB ${formatCacheSize(breakdown.introDbBytes)} · " +
                                     "Transport ${formatCacheSize(breakdown.transportMemoryBytes)} · " +
-                                    "Health ${formatCacheSize(breakdown.channelHealthBytes)}",
+                                    "Health ${formatCacheSize(breakdown.channelHealthBytes)} · " +
+                                    "Episodes ${formatCacheSize(breakdown.episodeBytes)} · " +
+                                    "Logs ${formatCacheSize(breakdown.logBytes)}",
                                 color = Cinema.TextMuted,
                                 fontSize = 11.sp
                             )
@@ -902,6 +904,30 @@ fun SettingsScreen(
                                     onClick = {
                                         clearCachePart("Guide index cleared") {
                                             CacheCleaner.clearGuideIndex(context)
+                                        }
+                                    }
+                                )
+                                TvButton(
+                                    label = "EPISODE CACHE ${formatCacheSize(breakdown.episodeBytes)}",
+                                    glyph = "☰",
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    enabled = breakdown.episodeBytes > 0,
+                                    onClick = {
+                                        clearCachePart("Episode cache cleared") {
+                                            CacheCleaner.clearEpisodes(context)
+                                        }
+                                    }
+                                )
+                                TvButton(
+                                    label = "LOGS ${formatCacheSize(breakdown.logBytes)}",
+                                    glyph = "L",
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    enabled = breakdown.logBytes > 0,
+                                    onClick = {
+                                        clearCachePart("Logs cleared") {
+                                            CacheCleaner.clearLogs(context)
                                         }
                                     }
                                 )

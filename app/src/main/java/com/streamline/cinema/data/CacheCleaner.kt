@@ -12,10 +12,12 @@ data class CacheBreakdown(
     val guideIndexBytes: Long = 0L,
     val introDbBytes: Long = 0L,
     val transportMemoryBytes: Long = 0L,
-    val channelHealthBytes: Long = 0L
+    val channelHealthBytes: Long = 0L,
+    val episodeBytes: Long = 0L,
+    val logBytes: Long = 0L
 ) {
     val totalBytes: Long get() = imagesBytes + scratchBytes + channelBytes + guideIndexBytes +
-        introDbBytes + transportMemoryBytes + channelHealthBytes
+        introDbBytes + transportMemoryBytes + channelHealthBytes + episodeBytes + logBytes
 }
 
 /**
@@ -39,6 +41,9 @@ object CacheCleaner {
                 .getOrDefault(0L),
             guideIndexBytes = runCatching { app?.container?.guideIndexStore?.sizeBytes() ?: 0L }
                 .getOrDefault(0L),
+            episodeBytes = runCatching { app?.container?.libraryStore?.episodeCacheBytes() ?: 0L }
+                .getOrDefault(0L),
+            logBytes = logFilesBytes(context),
             introDbBytes = runCatching { dirSize(File(context.applicationContext.filesDir, "introdb")) }
                 .getOrDefault(0L),
             transportMemoryBytes = runCatching {
@@ -65,6 +70,8 @@ object CacheCleaner {
         runCatching { app?.container?.transportMemory?.clear() }
         runCatching { app?.container?.channelHealth?.clear() }
         runCatching { app?.container?.repository?.clearCaches() }
+        runCatching { clearEpisodes(context) }
+        runCatching { clearLogs(context) }
         val after = breakdown(context).totalBytes
         return (before - after).coerceAtLeast(0)
     }
@@ -99,6 +106,22 @@ object CacheCleaner {
         return before.coerceAtLeast(0)
     }
 
+    fun clearEpisodes(context: Context): Long {
+        val app = context.applicationContext as? StreamLineApp ?: return 0L
+        val before = runCatching { app.container.libraryStore.episodeCacheBytes() }.getOrDefault(0L)
+        if (before == 0L) return 0L
+        runCatching { app.container.libraryStore.clearEpisodeCache() }
+        val after = runCatching { app.container.libraryStore.episodeCacheBytes() }.getOrDefault(0L)
+        return (before - after).coerceAtLeast(0)
+    }
+
+    fun clearLogs(context: Context): Long {
+        val files = logFiles(context)
+        val before = files.sumOf { it.length() }
+        files.forEach { runCatching { it.delete() } }
+        return before.coerceAtLeast(0)
+    }
+
     fun clearIfEnabled(context: Context) {
         val app = context.applicationContext as? StreamLineApp ?: return
         if (!app.container.settingsStore.settings.value.clearCacheOnExit) return
@@ -123,6 +146,13 @@ object CacheCleaner {
 
     private fun cacheDirs(context: Context): List<File> =
         listOfNotNull(context.cacheDir, context.externalCacheDir).distinct()
+
+    private fun logFiles(context: Context): List<File> =
+        listOfNotNull(context.cacheDir, context.filesDir, context.externalCacheDir)
+            .flatMap { dir -> dir.listFiles { file -> file.isFile && file.extension.equals("log", true) }.orEmpty().toList() }
+            .distinct()
+
+    private fun logFilesBytes(context: Context): Long = logFiles(context).sumOf { it.length() }
 
     private fun dirSize(dir: File): Long =
         if (!dir.exists()) 0L else dir.walkTopDown()

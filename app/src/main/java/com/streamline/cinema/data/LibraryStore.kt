@@ -14,7 +14,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-class LibraryStore(context: Context) {
+class LibraryStore(stateFile: File) {
+
+    constructor(context: Context) : this(File(context.filesDir, "cinema_state.json"))
 
     private data class ProfileData(
         val progress: Map<String, WatchProgress> = emptyMap(),
@@ -22,7 +24,7 @@ class LibraryStore(context: Context) {
         val watchedEpisodes: Set<String> = emptySet()
     )
 
-    private val stateFile = File(context.filesDir, "cinema_state.json")
+    private val stateFile: File = stateFile
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private var saveJob: Job? = null
@@ -353,6 +355,33 @@ class LibraryStore(context: Context) {
             } else {
                 season
             }
+        }
+    }
+
+    /** Estimated size of cached episode details held in the library. */
+    fun episodeCacheBytes(): Long = synchronized(lock) {
+        (_items.value + _favorites.value).sumOf { item ->
+            item.seasons.sumOf { season ->
+                season.episodes.sumOf { episode -> episode.toJson().toString().length.toLong() }
+            }
+        }
+    }
+
+    /** Drops cached episode details so they are fetched again on demand. */
+    fun clearEpisodeCache() {
+        synchronized(lock) {
+            val hasEpisodes = (_items.value + _favorites.value).any { item ->
+                item.seasons.any { season -> season.episodes.isNotEmpty() }
+            }
+            if (!hasEpisodes) return
+            _items.value = _items.value.map { item ->
+                item.copy(seasons = item.seasons.map { it.copy(episodes = emptyList()) })
+            }
+            _favorites.value = _favorites.value.map { item ->
+                item.copy(seasons = item.seasons.map { it.copy(episodes = emptyList()) })
+            }
+            snapshotActive()
+            scheduleSave()
         }
     }
 

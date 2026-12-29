@@ -102,8 +102,16 @@ object CacheCleaner {
     fun clearIfEnabled(context: Context) {
         val app = context.applicationContext as? StreamLineApp ?: return
         if (!app.container.settingsStore.settings.value.clearCacheOnExit) return
-        Thread { clear(context) }.start()
+        // Clear synchronously enough to survive process teardown: a fire-and-forget
+        // thread can be killed before it finishes and leave stale cache behind.
+        val worker = Thread { clear(context) }
+        worker.start()
+        // Wait briefly so the common case finishes before the process exits, but
+        // do not hold the activity open for a full clear of a large cache.
+        runCatching { worker.join(CLEAR_TIMEOUT_MS) }
     }
+
+    private val CLEAR_TIMEOUT_MS = 2_000L
 
     private fun clearImageFiles(context: Context) {
         runCatching {

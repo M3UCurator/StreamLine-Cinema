@@ -2952,6 +2952,66 @@ fun PlayerScreen(
     }
 
     val liveChannel = channels.getOrNull(liveIndex)
+    // Sleep timer: "Off", a number of minutes, or "End of programme" for live TV.
+    var sleepTimerChoice by remember { mutableStateOf("Off") }
+    var sleepDeadlineMs by remember { mutableLongStateOf(0L) }
+    fun sleepProgrammeStopMs(): Long {
+        val channel = liveChannel ?: return 0L
+        return liveGuide.nowNext(channel.epgId, channel.name)?.now?.stopMs ?: 0L
+    }
+    fun setSleepTimer(choice: String) {
+        sleepTimerChoice = choice
+        sleepDeadlineMs = when (choice) {
+            "Off" -> 0L
+            "End of programme" -> {
+                val stopMs = sleepProgrammeStopMs()
+                val delta = stopMs - System.currentTimeMillis()
+                if (delta <= 0L) 0L else SystemClock.elapsedRealtime() + delta
+            }
+            else -> {
+                val minutes = choice.toIntOrNull() ?: 0
+                if (minutes <= 0) 0L else SystemClock.elapsedRealtime() + minutes * 60_000L
+            }
+        }
+    }
+    fun cycleSleepTimer() {
+        val options = if (isLive) {
+            listOf("Off", "15", "30", "45", "60", "90", "End of programme")
+        } else {
+            listOf("Off", "15", "30", "45", "60", "90")
+        }
+        val index = options.indexOf(sleepTimerChoice).let { if (it < 0) 0 else it }
+        var nextIndex = (index + 1) % options.size
+        // Skip "End of programme" when the guide has no stop time for it.
+        if (isLive && options[nextIndex] == "End of programme" &&
+            sleepProgrammeStopMs() <= 0L
+        ) {
+            nextIndex = (nextIndex + 1) % options.size
+        }
+        setSleepTimer(options[nextIndex])
+        interaction++
+    }
+    val sleepTimerLabel = when (sleepTimerChoice) {
+        "Off" -> "Off"
+        "End of programme" -> "End of programme"
+        else -> "$sleepTimerChoice min"
+    }
+    LaunchedEffect(sleepDeadlineMs) {
+        if (sleepDeadlineMs <= 0L) return@LaunchedEffect
+        while (true) {
+            val remaining = sleepDeadlineMs - SystemClock.elapsedRealtime()
+            if (remaining <= 0L) {
+                requestExit()
+                break
+            }
+            delay(remaining.coerceAtMost(1000L).coerceAtLeast(1L))
+        }
+    }
+    LaunchedEffect(liveChannel?.key, sleepTimerChoice, liveGuide) {
+        if (isLive && sleepTimerChoice == "End of programme") {
+            setSleepTimer("End of programme")
+        }
+    }
     LaunchedEffect(liveChannel?.key, isLive, tunedIndex) {
         val ch = liveChannel ?: return@LaunchedEffect
         if (!shouldSaveLiveContinue(isLive, liveIndex, tunedIndex)) return@LaunchedEffect
@@ -5034,6 +5094,13 @@ fun PlayerScreen(
                         testTag = "overflow-wifi-settings"
                     ) {
                         if (!networkRecoveryBusy) openNetworkSettings()
+                    }
+                    row(
+                        glyph = PlayerGlyph.INFO,
+                        label = "Sleep timer",
+                        value = sleepTimerLabel
+                    ) {
+                        cycleSleepTimer()
                     }
                     row(PlayerGlyph.LOCK, "Lock controls", closesMenu = true) { lockControls() }
                     rows

@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.202
+
+## New in 12.202 — Sleep timer and cache-at-exit
+
+- **Player sleep timer.** The player overflow menu now has a Sleep timer row with Off, 15, 30, 45, 60, 90 minutes and End of programme for live TV. The app exits when the timer ends.
+- **Cache clearing at exit.** Cache is cleared on exit when enabled, including from the player, without clearing on a normal player close.
+
 # StreamLine Cinema v12.201
 
 ## New in 12.201 — Backup, D-pad focus and Live continue

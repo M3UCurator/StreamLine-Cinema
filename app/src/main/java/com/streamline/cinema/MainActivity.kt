@@ -13,7 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.streamline.cinema.data.CacheCleaner
 import com.streamline.cinema.ui.AppRoot
 import com.streamline.cinema.ui.CinemaTheme
 import com.streamline.cinema.ui.PinKeyCapture
@@ -67,11 +66,6 @@ class MainActivity : CinemaActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) enterImmersive()
-    }
-
-    override fun onDestroy() {
-        if (isFinishing) CacheCleaner.clearIfEnabled(this)
-        super.onDestroy()
     }
 
     private fun enterImmersive() {

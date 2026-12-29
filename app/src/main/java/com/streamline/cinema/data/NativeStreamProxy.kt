@@ -844,9 +844,23 @@ object NativeStreamProxy {
             }
             val contentType = response.header("Content-Type").orEmpty()
             val targetPath = response.request.url.encodedPath.lowercase(Locale.US)
+            val upstreamExtension = targetPath.substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.US)
+            val imageLike = upstreamExtension in setOf("jpg", "jpeg", "png") ||
+                contentType.trim().lowercase(Locale.US).startsWith("image/")
             var bodyStream = body.byteStream()
             val declaredPlaylist = contentType.contains("mpegurl", true) ||
                 (targetPath.endsWith(".m3u8") && !contentType.contains("html", true))
+            // Some providers disguise MPEG-TS segments as .jpg (or serve them
+            // with an image/* type). Media3 then refuses to extract them, so
+            // sniff the first packet here and treat a TS sync as video/mp2t.
+            var disguisedTs = false
+            if (imageLike && !declaredPlaylist) {
+                val prefix = peek(bodyStream, 188)
+                bodyStream = SequenceInputStream(ByteArrayInputStream(prefix), bodyStream)
+                disguisedTs = prefix.size >= 188 &&
+                    prefix[0] == 0x47.toByte() &&
+                    (prefix.size < 376 || prefix[188] == 0x47.toByte())
+            }
             // Token endpoints often serve playlists from a path without an
             // extension and label them octet-stream. Missing that leaves the
             // URI lines unrewritten, so the player resolves segments against
@@ -890,7 +904,7 @@ object NativeStreamProxy {
                 )
             }
 
-            val outHeaders = responseHeaders(response)
+            val outHeaders = responseHeaders(response, disguisedTs)
             // Fixed-length bodies can keep the socket: the player knows where
             // the document ends. Without a length the only framing is the
             // close, so those stay one-shot.
@@ -942,7 +956,7 @@ object NativeStreamProxy {
         }
     }
 
-    private fun responseHeaders(response: okhttp3.Response): Map<String, String> {
+    private fun responseHeaders(response: okhttp3.Response, disguisedTs: Boolean = false): Map<String, String> {
         val headers = LinkedHashMap<String, String>()
         listOf(
             "Content-Length",
@@ -958,10 +972,14 @@ object NativeStreamProxy {
         ).forEach { name ->
             response.header(name)?.let { headers[name] = it }
         }
-        headers["Content-Type"] = contentTypeFor(
-            response.request.url.toString(),
-            response.header("Content-Type")
-        )
+        headers["Content-Type"] = if (disguisedTs) {
+            "video/mp2t"
+        } else {
+            contentTypeFor(
+                response.request.url.toString(),
+                response.header("Content-Type")
+            )
+        }
         if (headers["Accept-Ranges"] == null) headers["Accept-Ranges"] = "bytes"
         return headers
     }

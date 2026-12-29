@@ -509,6 +509,59 @@ async function handler(req, res) {
       return;
     }
 
+    const targetUrl = upstream.url || parsed.toString();
+    let upstreamType = upstream.headers.get('content-type');
+    // Some providers disguise MPEG-TS segments as .jpg (or serve them with an
+    // image/* type). Media3 then refuses to extract them, so sniff the first
+    // packet and, when it is MPEG-TS, serve video/mp2t instead of image/jpeg.
+    let pathForType = '';
+    try {
+      pathForType = new URL(targetUrl).pathname.toLowerCase();
+    } catch {
+      pathForType = String(targetUrl || '').toLowerCase().split('?')[0];
+    }
+    const leafForType = pathForType.substring(pathForType.lastIndexOf('/') + 1);
+    const extForType = leafForType.includes('.')
+      ? leafForType.slice(leafForType.lastIndexOf('.') + 1)
+      : '';
+    const imageLike =
+      extForType === 'jpg' || extForType === 'jpeg' || extForType === 'png' ||
+      String(upstreamType || '').toLowerCase().startsWith('image/');
+    let disguisedTs = false;
+    let bodyStream = upstream.body;
+    if (imageLike && upstream.body && req.method !== 'HEAD') {
+      const reader = upstream.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (total < 188) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = Buffer.from(value);
+        chunks.push(buf);
+        total += buf.length;
+        if (total >= 188) break;
+      }
+      const prefix = Buffer.concat(chunks);
+      disguisedTs =
+        prefix.length >= 188 &&
+        prefix[0] === 0x47 &&
+        (prefix.length < 376 || prefix[188] === 0x47);
+      async function* prefixed() {
+        if (prefix.length) yield prefix;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          yield Buffer.from(value);
+        }
+        try {
+          reader.releaseLock();
+        } catch {
+          // The reader may already be released.
+        }
+      }
+      bodyStream = Readable.from(prefixed());
+    }
+
     res.statusCode = upstream.status;
     // fetch has already decoded any compressed body, so a forwarded
     // content-length would be the length of the encoded bytes and truncate
@@ -526,10 +579,7 @@ async function handler(req, res) {
     }
     res.setHeader(
       'Content-Type',
-      contentTypeFor(
-        upstream.url || parsed.toString(),
-        upstream.headers.get('content-type')
-      )
+      disguisedTs ? 'video/mp2t' : contentTypeFor(targetUrl, upstreamType)
     );
     if (!res.getHeader('accept-ranges')) res.setHeader('accept-ranges', 'bytes');
     if (req.method === 'HEAD' || !upstream.body) {
@@ -544,7 +594,9 @@ async function handler(req, res) {
     // routine; an upstream body that dies mid-segment destroys the response
     // so the player's range retry re-fetches it instead of accepting a short
     // read as a complete segment.
-    const stream = Readable.fromWeb(upstream.body);
+    const stream = bodyStream && typeof bodyStream.getReader === 'function'
+      ? Readable.fromWeb(bodyStream)
+      : bodyStream;
     const idleWatch = new Transform({
       transform(chunk, encoding, callback) {
         armUpstreamTimeout();

@@ -2150,9 +2150,18 @@ fun PlayerScreen(
                 // less requests, browser masking), which rescues origins that
                 // drop or reset direct sockets. No verdict is recorded — a CDN
                 // hiccup is not gating, and the next tune still starts direct.
+                // A container/manifest parse failure on a direct route is also
+                // retried through the proxy: the proxy can correct a misleading
+                // segment Content-Type (for example MPEG-TS served as .jpg).
+                val disguisedSegmentFailure = error.errorCode in listOf(
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
+                )
                 if (proxyCapable && directRoute && !directFailed &&
                     transportMode == TransportMode.AUTO &&
-                    error.shouldRetryDirectThroughProxy() &&
+                    (error.shouldRetryDirectThroughProxy() || disguisedSegmentFailure) &&
                     !error.isLicenceAcquisitionFailure()
                 ) {
                     directFailed = true
@@ -2532,7 +2541,11 @@ fun PlayerScreen(
             if (discovered.kind != null) return@LaunchedEffect
         }
         val resolvedUrl = discovered?.url ?: directUrl
+        // A Stremio or proxy URL may carry no .m3u8 extension and an
+        // octet-stream/text/plain type, so also learn the kind from the
+        // discovered Content-Type (and the URL itself) when possible.
         val resolvedKind = discovered?.kind ?: playbackKind
+            ?: StreamUrls.kindOf(resolvedUrl, discovered?.contentType)
         // The route is a per-attempt decision: it must not restart this effect
         // on its own (it is always paired with a reload token bump), otherwise
         // a fallback would interrupt healthy playback. AUTO opens direct,
@@ -2644,8 +2657,9 @@ fun PlayerScreen(
             // Media3 to sniff, so name it explicitly and treat a live channel as
             // live instead of a bounded VOD file.
             val rawTs = isRawMpegTs(sourceUrl, discovered?.contentType, resolvedKind)
-            val mime = if (rawTs) MimeTypes.VIDEO_MP2T
-            else resolvedKind?.media3Mime() ?: adaptiveMimeType(sourceUrl)
+            // When the stream is known to be HLS, name it explicitly so Media3
+            // does not depend on the URL extension or the server Content-Type.
+            val mime = if (rawTs) MimeTypes.VIDEO_MP2T else resolvedKind?.media3Mime()
             mime?.let { builder.setMimeType(it) }
             // Live HLS and DASH keep an explicit target offset: Media3's default
             // of three target durations lands on the oldest edge of a

@@ -140,6 +140,50 @@ class NativeStreamProxyTest {
     }
 
     @Test
+    fun disguisedJpgSegmentIsServedAsVideoMp2t() {
+        val server = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 10_000
+        val tsBody = ByteArray(376) { if (it % 188 == 0) 0x47 else 0 }
+        Thread {
+            runCatching {
+                server.accept().use { client ->
+                    client.soTimeout = 10_000
+                    client.getInputStream().bufferedReader(Charsets.ISO_8859_1).apply {
+                        readLine()
+                        while (readLine()?.isNotEmpty() == true) Unit
+                    }
+                    client.getOutputStream().apply {
+                        write(
+                            ("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n" +
+                                "Content-Length: ${tsBody.size}\r\nConnection: close\r\n\r\n")
+                                .toByteArray(Charsets.US_ASCII)
+                        )
+                        write(tsBody)
+                        flush()
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+        try {
+            val handle = NativeStreamProxy.proxyStream(
+                url = "http://localhost:${server.localPort}/media/0.jpg",
+                userAgent = "UA"
+            ) ?: error("proxy did not start")
+            val connection = java.net.URL(handle.url).openConnection()
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            assertEquals("video/mp2t", connection.contentType)
+            val body = connection.getInputStream().use { it.readBytes() }
+            assertEquals(tsBody.size, body.size)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
     fun hlsPrefixSniffingAcceptsTagAndBom() {
         assertTrue(NativeStreamProxy.isHlsPlaylistPrefix("#EXTM3U\n#EXTINF:4,".toByteArray()))
         assertTrue(

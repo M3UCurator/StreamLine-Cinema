@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +17,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,10 +33,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.streamline.cinema.CinemaViewModel
+import com.streamline.cinema.data.AddonFilters
 import com.streamline.cinema.data.BROWSE_GENRES
 import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.MediaType
@@ -86,14 +86,51 @@ fun LibraryScreen(
     val addonShowFilters by vm.addonShowFilters.collectAsState()
     val favorites by vm.favorites.collectAsState()
 
-    val items = library.filter { it.type == type }.sortedFor(settings.sortMode)
+    val isMoviePage = type == MediaType.MOVIE
+    val allAddonItems = if (isMoviePage) addonMovies else addonShows
+    val loadMoreAddons = if (isMoviePage) ({ vm.loadMoreAddonMovies() }) else ({ vm.loadMoreAddonShows() })
+    // Genre and year are stored per type, so Movies and TV Shows keep separate filters.
+    val filters = if (isMoviePage) addonMovieFilters else addonShowFilters
+    val addonTitle = if (isMoviePage) "Addon Movies" else "Addon TV Shows"
+    val addonSurface = if (isMoviePage) "movies.addon" else "shows.addon"
+    val setFilter: (String, String) -> Unit = { key, value ->
+        val current = filters[key].orEmpty()
+        val next = if (current == value) "" else value
+        if (next != current) {
+            if (isMoviePage) vm.setAddonMovieFilter(key, next) else vm.setAddonShowFilter(key, next)
+        }
+    }
+    val selectedGenre = filters["genre"].orEmpty()
+    val selectedYear = filters["year"].orEmpty()
+    val filterActive = selectedGenre.isNotBlank() || selectedYear.isNotBlank()
+    val matchesFilters: (CatalogItem) -> Boolean = { item ->
+        AddonFilters.genreMatches(item.genres, selectedGenre, type) &&
+            AddonFilters.yearMatches(item.year, selectedYear)
+    }
+    // Sort is stored per type, so Movies and TV Shows keep their own order.
+    val sortMode = if (isMoviePage) settings.movieSortMode else settings.showSortMode
+    val items = remember(library, type, sortMode, selectedGenre, selectedYear) {
+        library
+            .filter { it.type == type }
+            .filter(matchesFilters)
+            .sortedFor(sortMode)
+    }
+    // Addon items rarely carry genre names until TMDB enrichment. The addon request
+    // sends the genre extra when a catalog advertises it, so the local genre check
+    // only rejects items that state a genre.
+    val addonItems = remember(allAddonItems, type, selectedGenre, selectedYear) {
+        allAddonItems.filter { item ->
+            AddonFilters.yearMatches(item.year, selectedYear) &&
+                (item.genres.isEmpty() || AddonFilters.genreMatches(item.genres, selectedGenre, type))
+        }
+    }
+    val discoverAll = if (isMoviePage) home.popularMovies else home.popularShows
+    val discover = remember(discoverAll, type, selectedGenre, selectedYear) {
+        discoverAll.filter(matchesFilters)
+    }
     var managing by remember(type) { mutableStateOf(false) }
     // Title waiting on the confirm-remove dialog; null keeps the dialog hidden.
     var pendingRemove by remember(type) { mutableStateOf<CatalogItem?>(null) }
-    val discover = when (type) {
-        MediaType.MOVIE -> home.popularMovies
-        MediaType.TV -> home.popularShows
-    }
     val progressByKey = remember(progress) {
         progress.values.groupBy { it.groupKey }.mapValues { (_, entries) ->
             entries.maxByOrNull { it.updatedAt }
@@ -101,22 +138,12 @@ fun LibraryScreen(
     }
     val favoriteKeys = remember(favorites) { favorites.map { it.key }.toSet() }
     val posterStyle = LocalPosterStyle.current
-    val isMoviePage = type == MediaType.MOVIE
     val isKids = profile.isKids
     val countText = countLabel(
         items.size,
         if (isMoviePage) "title" else "series",
         if (isMoviePage) "titles" else "series"
     )
-    val addonItems = if (isMoviePage) addonMovies else addonShows
-    val loadMoreAddons = if (isMoviePage) ({ vm.loadMoreAddonMovies() }) else ({ vm.loadMoreAddonShows() })
-    val addonFilters = if (isMoviePage) addonMovieFilters else addonShowFilters
-    val addonTitle = if (isMoviePage) "Addon Movies" else "Addon TV Shows"
-    val addonSurface = if (isMoviePage) "movies.addon" else "shows.addon"
-    val setAddonFilter: (String, String) -> Unit = { key, value ->
-        val next = if (addonFilters[key] == value) "" else value
-        if (isMoviePage) vm.setAddonMovieFilter(key, next) else vm.setAddonShowFilter(key, next)
-    }
     val focusMemory = LocalFocusMemory.current
     val gridSurface = if (isMoviePage) "movies.grid" else "shows.grid"
     val railSurface = "$gridSurface.rail"
@@ -256,34 +283,70 @@ fun LibraryScreen(
                 end = CinemaDimens.ScreenGutter
             )
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("SORT", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-                Spacer(Modifier.width(12.dp))
-                val sortRowState = rememberScreenListState("$gridSurface.sort")
-                val sortSnap = rememberSnapFlingBehavior(lazyListState = sortRowState)
-                // Chips scroll and snap with 8 dp gaps, so PILL growth never overlaps
-                // a neighbour and the row cannot clip at larger text scales.
-                LazyRow(
-                    state = sortRowState,
-                    flingBehavior = sortSnap,
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    SortMode.entries.forEach { mode ->
-                        item(key = mode.name) {
-                            Chip(
-                                label = when (mode) {
-                                    SortMode.RECENT -> "Recently added"
-                                    SortMode.TITLE -> "A – Z"
-                                    SortMode.RATING -> "Rating"
-                                    SortMode.YEAR -> "Year"
-                                },
-                                selected = settings.sortMode == mode,
-                                onClick = { vm.saveSettings { it.copy(sortMode = mode) } },
-                                focusRequester = if (mode == SortMode.entries.first()) sortFirstFocus else null
-                            )
-                        }
+            val filterRowState = rememberScreenListState("$gridSurface.filters")
+            val filterSnap = rememberSnapFlingBehavior(lazyListState = filterRowState)
+            // One row for the whole screen: sort, genre and year. Chips scroll and
+            // snap with 8 dp gaps, so PILL growth never overlaps a neighbour.
+            LazyRow(
+                state = filterRowState,
+                flingBehavior = filterSnap,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                item(key = "filterLabelSort") { FilterGroupLabel("SORT") }
+                SortMode.entries.forEach { mode ->
+                    item(key = mode.name) {
+                        Chip(
+                            label = when (mode) {
+                                SortMode.RECENT -> "Recently added"
+                                SortMode.TITLE -> "A – Z"
+                                SortMode.RATING -> "Rating"
+                                SortMode.YEAR -> "Year"
+                            },
+                            selected = sortMode == mode,
+                            onClick = {
+                                vm.saveSettings {
+                                    if (isMoviePage) it.copy(movieSortMode = mode)
+                                    else it.copy(showSortMode = mode)
+                                }
+                            },
+                            focusRequester = if (mode == SortMode.entries.first()) sortFirstFocus else null
+                        )
+                    }
+                }
+                item(key = "filterLabelGenre") { FilterGroupLabel("GENRE", start = 12.dp) }
+                item(key = "genre-all") {
+                    Chip(
+                        label = "All",
+                        selected = selectedGenre.isBlank(),
+                        onClick = { setFilter("genre", "") }
+                    )
+                }
+                BROWSE_GENRES.forEach { genre ->
+                    item(key = "genre-${genre.name}") {
+                        Chip(
+                            label = genre.name,
+                            selected = selectedGenre == genre.name,
+                            onClick = { setFilter("genre", genre.name) }
+                        )
+                    }
+                }
+                item(key = "filterLabelYear") { FilterGroupLabel("YEAR", start = 12.dp) }
+                item(key = "year-all") {
+                    Chip(
+                        label = "All",
+                        selected = selectedYear.isBlank(),
+                        onClick = { setFilter("year", "") }
+                    )
+                }
+                (2026 downTo 2020).forEach { year ->
+                    item(key = "year-$year") {
+                        Chip(
+                            label = year.toString(),
+                            selected = selectedYear == year.toString(),
+                            onClick = { setFilter("year", year.toString()) }
+                        )
                     }
                 }
             }
@@ -328,14 +391,34 @@ fun LibraryScreen(
                 ) {
                     item(key = "emptyState", span = { GridItemSpan(maxLineSpan) }) {
                         EmptyState(
-                            title = if (isMoviePage) "No movies yet" else "No series yet",
-                            message = if (isKids) {
-                                "A parent can add approved movies and series to this profile."
-                            } else {
-                                "Import a TMDB discovery list or an MDBList collection to start your library."
+                            title = when {
+                                filterActive && isMoviePage -> "No movies match these filters"
+                                filterActive -> "No series match these filters"
+                                isMoviePage -> "No movies yet"
+                                else -> "No series yet"
                             },
-                            actionLabel = if (isKids) null else "IMPORT TITLES",
-                            onAction = if (isKids) null else onImport
+                            message = when {
+                                filterActive ->
+                                    "Change or clear the genre or year filter to see the full library."
+                                isKids -> "A parent can add approved movies and series to this profile."
+                                else ->
+                                    "Import a TMDB discovery list or an MDBList collection to start your library."
+                            },
+                            actionLabel = when {
+                                filterActive -> "CLEAR FILTERS"
+                                isKids -> null
+                                else -> "IMPORT TITLES"
+                            },
+                            onAction = when {
+                                filterActive -> {
+                                    {
+                                        if (selectedGenre.isNotBlank()) setFilter("genre", "")
+                                        if (selectedYear.isNotBlank()) setFilter("year", "")
+                                    }
+                                }
+                                isKids -> null
+                                else -> onImport
+                            }
                         )
                     }
                     if (discover.isNotEmpty()) {
@@ -363,8 +446,6 @@ fun LibraryScreen(
                             AddonSection(
                                 title = addonTitle,
                                 items = addonItems,
-                                filters = addonFilters,
-                                onSetFilter = setAddonFilter,
                                 onItemClick = onOpenDetail,
                                 onLoadMore = loadMoreAddons,
                                 focusSurface = addonSurface
@@ -448,8 +529,6 @@ fun LibraryScreen(
                             AddonSection(
                                 title = addonTitle,
                                 items = addonItems,
-                                filters = addonFilters,
-                                onSetFilter = setAddonFilter,
                                 onItemClick = onOpenDetail,
                                 onLoadMore = loadMoreAddons,
                                 focusSurface = addonSurface
@@ -512,58 +591,25 @@ fun LibraryScreen(
 }
 
 @Composable
+private fun FilterGroupLabel(text: String, start: Dp = 0.dp) {
+    Text(
+        text = text,
+        color = Cinema.TextMuted,
+        fontSize = 10.sp,
+        letterSpacing = 1.4.sp,
+        modifier = Modifier.padding(start = start)
+    )
+}
+
+@Composable
 private fun AddonSection(
     title: String,
     items: List<CatalogItem>,
-    filters: Map<String, String>,
-    onSetFilter: (String, String) -> Unit,
     onItemClick: (CatalogItem) -> Unit,
     onLoadMore: () -> Unit,
     focusSurface: String
 ) {
     Column(Modifier.padding(top = 12.dp)) {
-        Text("Addon filters", color = Cinema.TextMuted, fontSize = 11.sp)
-        Spacer(Modifier.height(6.dp))
-        // FlowRow lets the genre and year chips wrap instead of clipping on a
-        // narrow window or at a larger text scale.
-        FlowRow(
-            modifier = Modifier.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Chip(
-                label = "All",
-                selected = filters["genre"].isNullOrBlank(),
-                onClick = { onSetFilter("genre", "") }
-            )
-            BROWSE_GENRES.take(6).forEach { genre ->
-                Chip(
-                    label = genre.name,
-                    selected = filters["genre"] == genre.name,
-                    onClick = { onSetFilter("genre", genre.name) }
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        FlowRow(
-            modifier = Modifier.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Chip(
-                label = "All",
-                selected = filters["year"].isNullOrBlank(),
-                onClick = { onSetFilter("year", "") }
-            )
-            (2026 downTo 2020).forEach { year ->
-                Chip(
-                    label = year.toString(),
-                    selected = filters["year"] == year.toString(),
-                    onClick = { onSetFilter("year", year.toString()) }
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
         PosterRow(
             title = title,
             items = items,

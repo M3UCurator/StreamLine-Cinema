@@ -480,7 +480,10 @@ data class AppSettings(
      * streams keep their own windows; the byte budget still caps low-RAM memory.
      */
     val highCapacityBuffer: Boolean = false,
-    val sortMode: SortMode = SortMode.RECENT,
+    /** Library order for the Movies screen. */
+    val movieSortMode: SortMode = SortMode.RECENT,
+    /** Library order for the TV Shows screen. */
+    val showSortMode: SortMode = SortMode.RECENT,
     val posterOrientation: PosterOrientation = PosterOrientation.PORTRAIT,
     val posterSize: PosterSize = PosterSize.MEDIUM,
     val decoderType: DecoderType = DecoderType.AUTO,
@@ -618,7 +621,8 @@ data class AppSettings(
         put("bandwidthCap", bandwidthCap.name)
         put("bufferTier", bufferTier.name)
         put("highCapacityBuffer", highCapacityBuffer)
-        put("sortMode", sortMode.name)
+        put("movieSortMode", movieSortMode.name)
+        put("showSortMode", showSortMode.name)
         put("posterOrientation", posterOrientation.name)
         put("posterSize", posterSize.name)
         put("decoderType", decoderType.name)
@@ -676,7 +680,8 @@ data class AppSettings(
                 bandwidthCap = BandwidthCap.from(o.stringOrNull("bandwidthCap")),
                 bufferTier = BufferTier.from(o.stringOrNull("bufferTier")),
                 highCapacityBuffer = o.optBoolean("highCapacityBuffer", false),
-                sortMode = SortMode.from(o.stringOrNull("sortMode")),
+                movieSortMode = SortMode.from(o.stringOrNull("movieSortMode") ?: o.stringOrNull("sortMode")),
+                showSortMode = SortMode.from(o.stringOrNull("showSortMode") ?: o.stringOrNull("sortMode")),
                 posterOrientation = PosterOrientation.from(o.stringOrNull("posterOrientation")),
                 posterSize = PosterSize.from(o.stringOrNull("posterSize")),
                 decoderType = DecoderType.from(o.stringOrNull("decoderType")),

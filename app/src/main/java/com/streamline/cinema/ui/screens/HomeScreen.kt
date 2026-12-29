@@ -45,7 +45,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,12 +72,8 @@ import coil.request.ImageRequest
 import com.streamline.cinema.CinemaViewModel
 import com.streamline.cinema.StreamLineApp
 import com.streamline.cinema.data.LiveContinueStore
-import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.CatalogItem
-import com.streamline.cinema.data.MediaItem
 import com.streamline.cinema.data.WatchProgress
-import com.streamline.cinema.data.tmdbGenresMap
-import com.streamline.cinema.data.toMediaItem
 import com.streamline.cinema.data.sortedByNewest
 import com.streamline.cinema.ui.AppTab
 import com.streamline.cinema.ui.AppIcon
@@ -86,7 +81,6 @@ import com.streamline.cinema.ui.AppIconGlyph
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
-import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.ContinueCard
 import com.streamline.cinema.ui.EpisodeActionsDialog
 import com.streamline.cinema.ui.ErrorBanner
@@ -100,19 +94,15 @@ import com.streamline.cinema.ui.LocalFocusMemory
 import com.streamline.cinema.ui.rememberScreenGridState
 import com.streamline.cinema.ui.rememberScreenListState
 import com.streamline.cinema.ui.LocalPosterStyle
-import com.streamline.cinema.ui.MediaCard
 import com.streamline.cinema.ui.PosterCard
 import com.streamline.cinema.ui.PosterRow
 import com.streamline.cinema.ui.SectionHeader
 import com.streamline.cinema.ui.SkeletonRail
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
-import com.streamline.cinema.ui.countLabel
 import com.streamline.cinema.ui.formatRuntime
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.delay
-
-private data class MediaTile(val media: MediaItem, val catalog: CatalogItem)
 
 @Composable
 fun HomeScreen(
@@ -145,9 +135,8 @@ fun HomeScreen(
         library.firstOrNull { it.key == favorite.key } ?: favorite
     }
 
-    // The hall is ordered newest release first; the hero picks the newest five from it.
+    // The library is ordered newest release first; the hero picks the newest five from it.
     val newest = remember(library) { library.sortedByNewest() }
-    val tiles = remember(newest) { newest.map { MediaTile(it.toMediaItem(), it) } }
     val heroPicks = remember(newest, home.trending) {
         (newest + home.trending).distinctBy { it.key }.take(5)
     }
@@ -234,20 +223,6 @@ fun HomeScreen(
         progress.values.groupBy { it.groupKey }.mapValues { (_, rows) ->
             rows.maxByOrNull { it.updatedAt }
         }
-    }
-
-    val genreOptions = remember(tiles) {
-        val present = tiles.flatMap { it.media.genreIds }.toSet()
-        tmdbGenresMap.keys.filter { it in present }
-    }
-
-    var selectedGenreId by rememberSaveable { mutableStateOf<Int?>(null) }
-    LaunchedEffect(selectedGenreId, genreOptions) {
-        if (selectedGenreId != null && selectedGenreId !in genreOptions) selectedGenreId = null
-    }
-
-    val visible = remember(selectedGenreId, tiles) {
-        tiles.filter { selectedGenreId == null || selectedGenreId in it.media.genreIds }
     }
 
     // The rail the viewer left is re-claimed when Home re-enters composition.
@@ -555,33 +530,13 @@ fun HomeScreen(
             }
         }
 
-        if (tiles.isEmpty()) {
+        if (library.isEmpty()) {
             item(key = "emptyHint", span = { GridItemSpan(maxLineSpan) }) {
                 when {
                     profile.isKids -> KidsLibraryHint(onOpenProfiles = onOpenProfiles)
-                    home.loading -> SkeletonRail(title = "Building your hall")
+                    home.loading -> SkeletonRail(title = "Building your library")
                     else -> LibraryHint(onImport = { onNavigate(AppTab.MOVIES) })
                 }
-            }
-        } else {
-            item(key = "hallControls", span = { GridItemSpan(maxLineSpan) }) {
-                HallControls(
-                    genres = genreOptions,
-                    selectedGenreId = selectedGenreId,
-                    onSelectGenre = { selectedGenreId = it },
-                    total = tiles.size,
-                    shown = visible.size
-                )
-            }
-            items(count = visible.size, key = { visible[it].catalog.key }) { index ->
-                val tile = visible[index]
-                MediaCard(
-                    media = tile.media,
-                    progress = progressByKey[tile.catalog.key],
-                    backdropUrl = tile.catalog.backdropUrl,
-                    onClick = { onOpenDetail(tile.catalog) },
-                    focusSurface = "home.hall"
-                )
             }
         }
 
@@ -681,54 +636,6 @@ fun HomeScreen(
                     continueMenu = null
                 },
                 onDismiss = { continueMenu = null }
-            )
-        }
-    }
-}
-
-@Composable
-private fun HallControls(
-    genres: List<Int>,
-    selectedGenreId: Int?,
-    onSelectGenre: (Int?) -> Unit,
-    total: Int,
-    shown: Int
-) {
-    Column(Modifier.fillMaxWidth()) {
-        SectionHeader(
-            title = "The Hall",
-            subtitle = "${countLabel(total, "title")} · newest releases first"
-        )
-        Spacer(Modifier.height(2.dp))
-        val genreState = rememberScreenListState("home.genres")
-        val genreSnap = rememberSnapFlingBehavior(lazyListState = genreState)
-        LazyRow(
-            state = genreState,
-            flingBehavior = genreSnap,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-        ) {
-            item(key = "genre-all") {
-                Chip(
-                    label = "All${if (total > 0) " · $total" else ""}",
-                    selected = selectedGenreId == null,
-                    onClick = { onSelectGenre(null) }
-                )
-            }
-            items(genres, key = { "genre-$it" }) { id ->
-                Chip(
-                    label = tmdbGenresMap[id] ?: "Genre $id",
-                    selected = selectedGenreId == id,
-                    onClick = { onSelectGenre(id) }
-                )
-            }
-        }
-        if (shown != total) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "$shown of ${countLabel(total, "title")}",
-                color = Cinema.TextMuted,
-                fontSize = 11.sp
             )
         }
     }
@@ -1075,7 +982,7 @@ private fun LibraryHint(onImport: () -> Unit) {
             AppIconGlyph(icon = AppIcon.DOWNLOAD, tint = Cinema.Gold, size = 20.dp)
         }
         Text(
-            "Build your Cinema Hall",
+            "Build your library",
             color = Cinema.TextPrimary,
             style = CinemaType.SectionTitle
         )

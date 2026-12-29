@@ -1083,16 +1083,26 @@ fun SettingsScreen(
                         }
                         SettingsGroup(
                             "Library order",
-                            hint = settings.sortMode.label
+                            hint = "Movies: ${settings.movieSortMode.label} · TV: ${settings.showSortMode.label}"
                         ) {
                             SettingsSelectRow(
-                                title = "Sort titles by",
-                                description = "Applies to My Movies, My TV Shows, Favorites and Playroom",
-                                selected = settings.sortMode,
+                                title = "Sort movies by",
+                                description = "Applies to the Movies screen",
+                                selected = settings.movieSortMode,
                                 options = SortMode.entries,
                                 optionLabel = { it.label },
                                 onSelect = { mode ->
-                                    vm.saveSettings { it.copy(sortMode = mode) }
+                                    vm.saveSettings { it.copy(movieSortMode = mode) }
+                                }
+                            )
+                            SettingsSelectRow(
+                                title = "Sort TV shows by",
+                                description = "Applies to the TV Shows screen",
+                                selected = settings.showSortMode,
+                                options = SortMode.entries,
+                                optionLabel = { it.label },
+                                onSelect = { mode ->
+                                    vm.saveSettings { it.copy(showSortMode = mode) }
                                 }
                             )
                         }

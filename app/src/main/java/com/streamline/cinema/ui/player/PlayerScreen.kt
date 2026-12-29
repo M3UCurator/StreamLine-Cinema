@@ -2961,51 +2961,25 @@ fun PlayerScreen(
     }
     fun setSleepTimer(choice: String) {
         sleepTimerChoice = choice
-        sleepDeadlineMs = when (choice) {
-            "Off" -> 0L
-            "End of programme" -> {
-                val stopMs = sleepProgrammeStopMs()
-                val delta = stopMs - System.currentTimeMillis()
-                if (delta <= 0L) 0L else SystemClock.elapsedRealtime() + delta
-            }
-            else -> {
-                val minutes = choice.toIntOrNull() ?: 0
-                if (minutes <= 0) 0L else SystemClock.elapsedRealtime() + minutes * 60_000L
-            }
-        }
+        sleepDeadlineMs = SleepTimer.deadlineFor(
+            choice,
+            SystemClock.elapsedRealtime(),
+            System.currentTimeMillis(),
+            sleepProgrammeStopMs()
+        )
     }
     fun cycleSleepTimer() {
-        val options = if (isLive) {
-            listOf("Off", "15", "30", "45", "60", "90", "End of programme")
-        } else {
-            listOf("Off", "15", "30", "45", "60", "90")
-        }
-        val index = options.indexOf(sleepTimerChoice).let { if (it < 0) 0 else it }
-        var nextIndex = (index + 1) % options.size
-        // Skip "End of programme" when the guide has no stop time for it.
-        if (isLive && options[nextIndex] == "End of programme" &&
-            sleepProgrammeStopMs() <= 0L
-        ) {
-            nextIndex = (nextIndex + 1) % options.size
-        }
-        setSleepTimer(options[nextIndex])
+        setSleepTimer(SleepTimer.cycle(sleepTimerChoice, isLive, sleepProgrammeStopMs()))
         interaction++
     }
-    val sleepTimerLabel = when (sleepTimerChoice) {
-        "Off" -> "Off"
-        "End of programme" -> "End of programme"
-        else -> "$sleepTimerChoice min"
-    }
+    val sleepTimerLabel = SleepTimer.label(sleepTimerChoice)
     LaunchedEffect(sleepDeadlineMs) {
         if (sleepDeadlineMs <= 0L) return@LaunchedEffect
-        while (true) {
+        while (!SleepTimer.isExpired(sleepDeadlineMs, SystemClock.elapsedRealtime())) {
             val remaining = sleepDeadlineMs - SystemClock.elapsedRealtime()
-            if (remaining <= 0L) {
-                requestExit()
-                break
-            }
             delay(remaining.coerceAtMost(1000L).coerceAtLeast(1L))
         }
+        requestExit()
     }
     LaunchedEffect(liveChannel?.key, sleepTimerChoice, liveGuide) {
         if (isLive && sleepTimerChoice == "End of programme") {

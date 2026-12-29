@@ -15,6 +15,9 @@ open class CinemaActivity : ComponentActivity() {
     companion object {
         @Volatile
         var activityCount: Int = 0
+
+        fun shouldClearCache(activityCount: Int, isFinishing: Boolean): Boolean =
+            activityCount == 0 && isFinishing
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,7 +29,7 @@ open class CinemaActivity : ComponentActivity() {
         activityCount = (activityCount - 1).coerceAtLeast(0)
         // Only the last activity leaving means the app is really exiting; a
         // player closing back to the main screen must not wipe the cache.
-        if (activityCount == 0 && isFinishing) CacheCleaner.clearIfEnabled(this)
+        if (shouldClearCache(activityCount, isFinishing)) CacheCleaner.clearIfEnabled(this)
         super.onDestroy()
     }
 

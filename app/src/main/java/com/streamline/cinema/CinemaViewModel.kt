@@ -721,11 +721,11 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         if (typed) {
             val guide = _epg.value.guide
             val typedQuery = query.trim()
-            epgSearchJob = viewModelScope.launch {
+            epgSearchJob = viewModelScope.launch(Dispatchers.Default) {
                 val hits = if (guide.isEmpty) {
                     emptyList()
                 } else {
-                    withContext(Dispatchers.Default) { guide.searchPrograms(typedQuery) }
+                    guide.searchPrograms(typedQuery)
                 }
                 _search.update { if (it.query == query) it.copy(programs = hits) else it }
             }
@@ -736,38 +736,31 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             loadPlayroomDefault()
             return
         }
-        val local = localMatches(query, filter)
         val offlineError = "TMDB access is offline. Add an API key or proxy URL in Settings."
         if (!settings.value.hasTmdbAccess) {
-            val addonItems = addonSearchItems(query, filter)
-                .filterNot { it.key in local.map { item -> item.key }.toSet() }
-            _search.update {
-                // Local results show at once; the offline error waits for the
-                // debounced live match so it does not flash before the scan.
-                it.copy(results = playroomResults(local + addonItems), loading = false, error = null)
-            }
-            // The live match scans every cached playlist and may pull a channel
-            // cache off disk, so it settles with the debounce on a worker
-            // instead of running on main for each keystroke.
-            searchJob = viewModelScope.launch {
-                delay(350)
-                val liveMatches = withContext(Dispatchers.Default) { iptvMatches(query) }
+            searchJob = viewModelScope.launch(Dispatchers.Default) {
+                val local = localMatches(query, filter)
+                val addonItems = addonSearchItems(query, filter)
+                    .filterNot { it.key in local.map { item -> item.key }.toSet() }
                 _search.update {
-                    if (it.query != query) {
-                        it
-                    } else {
-                        it.copy(
-                            channels = liveMatches,
-                            error = if (local.isEmpty() && liveMatches.isEmpty()) offlineError else null
-                        )
-                    }
+                    if (it.query != query) it
+                    else it.copy(results = playroomResults(local + addonItems), loading = false, error = null)
+                }
+                delay(350)
+                val liveMatches = iptvMatches(query)
+                _search.update {
+                    if (it.query != query) it
+                    else it.copy(
+                        channels = liveMatches,
+                        error = if (local.isEmpty() && liveMatches.isEmpty()) offlineError else null
+                    )
                 }
             }
             return
         }
-        searchJob = viewModelScope.launch {
+        searchJob = viewModelScope.launch(Dispatchers.Default) {
             delay(350)
-            val liveMatches = withContext(Dispatchers.Default) { iptvMatches(query) }
+            val liveMatches = iptvMatches(query)
             _search.update {
                 if (it.query != query) {
                     it
@@ -821,12 +814,13 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             } catch (t: CancellationException) {
                 throw t
             } catch (t: Throwable) {
+                val fallback = localMatches(query, filter)
                 _search.update {
                     if (it.query != query) {
                         it
                     } else {
                         it.copy(
-                            results = local,
+                            results = playroomResults(fallback),
                             loading = false,
                             error = t.message ?: "Search failed"
                         )
@@ -862,7 +856,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             }
             return
         }
-        searchJob = viewModelScope.launch {
+        searchJob = viewModelScope.launch(Dispatchers.Default) {
             _search.update { it.copy(query = "", channels = emptyList(), loading = true, error = null) }
             try {
                 val remote = when (filter) {
@@ -870,9 +864,8 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                     MediaType.TV -> repository.topShows()
                     null -> repository.trending()
                 }
-                val results = mergeWithLibrary(
-                    rankByLanguage(remote, settings.value.effectiveRankingLanguage()), "", filter
-                )
+                val ranked = rankByLanguage(remote, settings.value.effectiveRankingLanguage())
+                val results = mergeWithLibrary(ranked, "", filter)
                 val addonItems = addonSearchItems("", filter)
                     .filterNot { it.key in results.map { item -> item.key }.toSet() }
                 _search.update { it.copy(results = playroomResults(results + addonItems), loading = false, error = null) }
@@ -944,7 +937,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
     private fun playroomResults(items: List<CatalogItem>): List<CatalogItem> {
         val currentYear = Calendar.getInstance().get(Calendar.YEAR)
         val level = activeProfile.value.maturity
-        return items.filter { item ->
+        return items.distinctBy { it.key }.filter { item ->
             val year = item.releaseDate?.take(4)?.toIntOrNull()
             item.allowedFor(level) && (year == null || year <= currentYear)
         }
@@ -1007,7 +1000,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             }
             return
         }
-        searchJob = viewModelScope.launch {
+        searchJob = viewModelScope.launch(Dispatchers.Default) {
             val sort = _search.value.genreSort
             _search.update { it.copy(query = "", channels = emptyList(), loading = true, error = null) }
             try {
@@ -1017,9 +1010,10 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                     settings.value.includeAdult,
                     sort
                 )
+                val ranked = rankByLanguage(remote, settings.value.effectiveRankingLanguage())
                 _search.update {
                     it.copy(
-                        results = playroomResults(rankByLanguage(remote, settings.value.effectiveRankingLanguage())),
+                        results = playroomResults(ranked),
                         loading = false,
                         error = null
                     )

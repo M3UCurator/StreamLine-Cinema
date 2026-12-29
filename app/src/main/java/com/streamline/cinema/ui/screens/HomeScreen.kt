@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -136,6 +137,7 @@ fun HomeScreen(
     val enriching by vm.enrichingTitle.collectAsState()
 
     val gridState = rememberScreenGridState("home.grid")
+    val rowFocusRegistry = remember { mutableStateMapOf<String, List<FocusRequester>>() }
 
     // The library is ordered newest release first; the hero picks the newest five from it.
     val newest = remember(library) { library.sortedByNewest() }
@@ -500,7 +502,9 @@ fun HomeScreen(
                     onItemClick = onOpenDetail,
                     ranked = true,
                     onAction = { onNavigate(AppTab.MOVIES) },
-                    focusSurface = "home.top10"
+                    focusSurface = "home.top10",
+                    downFocusRow = "home.new",
+                    rowFocusRegistry = rowFocusRegistry
                 )
             }
         }
@@ -513,7 +517,10 @@ fun HomeScreen(
                     items = home.newReleases,
                     onItemClick = onOpenDetail,
                     onAction = { onNavigate(AppTab.MOVIES) },
-                    focusSurface = "home.new"
+                    focusSurface = "home.new",
+                    upFocusRow = "home.top10",
+                    downFocusRow = "home.because",
+                    rowFocusRegistry = rowFocusRegistry
                 )
             }
         }
@@ -536,7 +543,9 @@ fun HomeScreen(
                     items = home.because,
                     onItemClick = onOpenDetail,
                     onAction = { onNavigate(AppTab.MOVIES) },
-                    focusSurface = "home.because"
+                    focusSurface = "home.because",
+                    upFocusRow = "home.new",
+                    rowFocusRegistry = rowFocusRegistry
                 )
             }
         }

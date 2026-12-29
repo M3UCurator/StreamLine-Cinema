@@ -763,6 +763,10 @@ fun PosterCard(
     onRemove: (() -> Unit)? = null,
     onToggleFavorite: (() -> Unit)? = null,
     leftFocus: FocusRequester? = null,
+    upFocus: FocusRequester? = null,
+    downFocus: FocusRequester? = null,
+    upFocusProvider: (() -> FocusRequester?)? = null,
+    downFocusProvider: (() -> FocusRequester?)? = null,
     starOnLeft: Boolean = true,
     statusText: String? = null,
     rank: Int? = null,
@@ -802,13 +806,18 @@ fun PosterCard(
             .focusScale(focused, FocusScale.CARD)
             .focusOnPointerPress(selfFocus)
             .then(
-                if (onToggleFavorite != null || leftFocus != null) {
+                if (onToggleFavorite != null || leftFocus != null || upFocus != null || downFocus != null || upFocusProvider != null || downFocusProvider != null) {
                     // LEFT returns to the previous column whenever one exists; the star
-                    // stays the LEFT target of the row-start poster only.
+                    // stays the LEFT target of the row-start poster only. UP and DOWN
+                    // stay on the same column in the neighbouring row when known.
                     Modifier.focusProperties {
                         val target = leftFocus
                             ?: if (starOnLeft && onToggleFavorite != null) starFocus else null
                         if (target != null) left = target
+                        val upTarget = upFocus ?: upFocusProvider?.invoke()
+                        val downTarget = downFocus ?: downFocusProvider?.invoke()
+                        if (upTarget != null) up = upTarget
+                        if (downTarget != null) down = downTarget
                     }
                 } else {
                     Modifier
@@ -1427,12 +1436,20 @@ fun PosterRow(
     onItemFavorite: ((CatalogItem) -> Unit)? = null,
     ranked: Boolean = false,
     focusSurface: String? = null,
-    firstFocusRequester: FocusRequester? = null
+    firstFocusRequester: FocusRequester? = null,
+    upFocusRow: String? = null,
+    downFocusRow: String? = null,
+    rowFocusRegistry: MutableMap<String, List<FocusRequester>>? = null
 ) {
     if (items.isEmpty()) return
     val requesters = remember(items, firstFocusRequester) {
         items.mapIndexed { index, _ ->
             if (index == 0 && firstFocusRequester != null) firstFocusRequester else FocusRequester()
+        }
+    }
+    if (rowFocusRegistry != null && focusSurface != null) {
+        androidx.compose.runtime.SideEffect {
+            rowFocusRegistry[focusSurface] = requesters
         }
     }
     val rowState = rememberScreenListState("posterRow.${focusSurface ?: title}")
@@ -1471,6 +1488,12 @@ fun PosterRow(
                     progress = progressFor(item),
                     focusRequester = requester,
                     leftFocus = requesters.getOrNull(index - 1),
+                    upFocusProvider = if (upFocusRow != null && rowFocusRegistry != null) {
+                        { rowFocusRegistry[upFocusRow]?.getOrNull(index) ?: rowFocusRegistry[upFocusRow]?.lastOrNull() }
+                    } else null,
+                    downFocusProvider = if (downFocusRow != null && rowFocusRegistry != null) {
+                        { rowFocusRegistry[downFocusRow]?.getOrNull(index) ?: rowFocusRegistry[downFocusRow]?.lastOrNull() }
+                    } else null,
                     starOnLeft = index == 0,
                     favorite = item.key in favoriteKeys,
                     onRemove = onItemRemove?.let { remove -> { remove(item) } },

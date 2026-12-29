@@ -1,3 +1,14 @@
+# StreamLine Cinema v12.201
+
+## New in 12.201 — Backup, D-pad focus and Live continue
+
+- **Full backup and restore.** Settings can export all app data to one backup file and restore it later.
+- **D-pad focus pass.** Controls now take focus on pointer press. NumPadEnter and Spacebar also activate focused controls. New focused Compose tests cover buttons, chips, toggle rows, profile tiles, settings and favorites.
+- **Continue watching for Live.** The app remembers the last tuned channel and shows it on Home as a Live continue card. The card reloads when Home gets focus, and a continue entry older than 5 minutes tunes fresh.
+- **Episode details fix.** Cached episodes with a title or runtime count as complete, so episode thumbnails and details show again.
+- **Home library cleanup.** The Hall row is gone from Home. Library filters are merged, and sort order is stored per screen.
+- **Tests.** Added unit tests for live continue freshness and full backup, plus focused Compose tests for the main controls and screens.
+
 # StreamLine Cinema v12.184
 
 ## New in 12.184 — Cache sizes and channel auto-skip

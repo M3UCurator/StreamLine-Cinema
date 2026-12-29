@@ -106,9 +106,6 @@ function contentTypeFor(target, upstreamType) {
     path = String(target || '').toLowerCase().split('?')[0];
   }
   if (path.endsWith('.mpd.xml')) return 'application/dash+xml';
-  // Extensionless mpegts endpoints (for example /1/mpegts) have no file
-  // extension for the demuxer to sniff, so canonicalize them to video/mp2t.
-  if (path.endsWith('mpegts')) return 'video/mp2t';
   const name = path.substring(path.lastIndexOf('/') + 1);
   const dot = name.lastIndexOf('.');
   const extension = dot >= 0 ? name.slice(dot + 1) : '';
@@ -117,6 +114,17 @@ function contentTypeFor(target, upstreamType) {
     .split(';')[0]
     .trim()
     .toLowerCase();
+  // MPEG-TS live routes (for example /1/mpegts or /live/mpegts/1) have no
+  // file extension for the demuxer to sniff. Force video/mp2t only when the
+  // upstream omits Content-Type or sends a generic type; keep an explicit HLS
+  // manifest or other real type unchanged.
+  if (path.split('/').some((segment) => segment.includes('mpegts'))) {
+    if (offered.includes('mpegurl')) return 'application/vnd.apple.mpegurl';
+    if (!offered || GENERIC_TYPES.has(offered) || offered === 'video/mpeg') {
+      return 'video/mp2t';
+    }
+    return offered;
+  }
   if ((offered === 'video/mpeg' || offered === 'video/mp2t') && !extension) {
     return 'video/mp2t';
   }
@@ -452,14 +460,12 @@ async function handler(req, res) {
     });
   } catch (error) {
     clearTimeout(upstreamTimer);
-    console.log(`[proxy] ${new Date().toISOString()} upstream-error ${req.method} ${req.url} ${error.message}`);
     // An abort here is the client leaving before any byte went upstream.
     if (clientGone) return;
     if (timedOut) return sendError(res, 504, 'Upstream timed out');
     return sendError(res, 502, `Upstream unreachable: ${error.message}`);
   }
 
-  console.log(`[proxy] ${new Date().toISOString()} upstream ${upstream.status} ${upstream.url || parsed.toString()}`);
   if (upstream.status === 404 || upstream.status === 410) {
     rememberGone(targetKey, limitKey);
   } else if (upstream.status === 429) {
@@ -565,4 +571,5 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
+module.exports.contentTypeFor = contentTypeFor;
 module.exports.config = { maxDuration: 300 };

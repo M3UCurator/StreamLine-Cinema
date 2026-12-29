@@ -2660,6 +2660,10 @@ fun PlayerScreen(
             // When the stream is known to be HLS, name it explicitly so Media3
             // does not depend on the URL extension or the server Content-Type.
             val mime = if (rawTs) MimeTypes.VIDEO_MP2T else resolvedKind?.media3Mime()
+            Log.i(
+                "StreamLine:player",
+                "prepare kind=${resolvedKind?.name ?: "?"} mime=${mime ?: "auto"} route=$proxyRoute rawTs=$rawTs"
+            )
             mime?.let { builder.setMimeType(it) }
             // Live HLS and DASH keep an explicit target offset: Media3's default
             // of three target durations lands on the oldest edge of a

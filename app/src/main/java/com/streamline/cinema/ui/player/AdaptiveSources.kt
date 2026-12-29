@@ -386,16 +386,6 @@ internal fun adaptiveSourceFactories(
 private fun isSmoothStreamingPath(path: String?): Boolean =
     path == "manifest" || path?.endsWith(".ism") == true || path?.endsWith(".ismc") == true
 
-internal fun adaptiveMimeType(url: String?, kind: StreamKind? = null): String? {
-    when (kind) {
-        StreamKind.HLS -> return MimeTypes.APPLICATION_M3U8
-        StreamKind.DASH -> return MimeTypes.APPLICATION_MPD
-        StreamKind.SMOOTH -> return MimeTypes.APPLICATION_SS
-        null -> Unit
-    }
-    return StreamUrls.kindOf(url)?.media3Mime()
-}
-
 /** Exact Media3 constant; DefaultMediaSourceFactory compares case-sensitively. */
 internal fun StreamKind.media3Mime(): String = when (this) {
     StreamKind.HLS -> MimeTypes.APPLICATION_M3U8

@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import android.provider.Settings
 import com.streamline.cinema.ui.Cinema
+import com.streamline.cinema.ui.isActivateKey
 import kotlinx.coroutines.delay
 
 /**
@@ -101,7 +102,7 @@ fun SplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
             .focusable()
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown &&
-                    (event.key == Key.Enter || event.key == Key.DirectionCenter || event.key == Key.Back)
+                    (isActivateKey(event.key) || event.key == Key.Back)
                 ) {
                     finish()
                     true

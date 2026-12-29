@@ -76,6 +76,7 @@ import com.streamline.cinema.ui.ProfileAvatar
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.TvTextField
+import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.profileAvatarOptions
 import kotlinx.coroutines.delay
@@ -331,7 +332,7 @@ private fun ProfileTile(
     Column(
         modifier = Modifier
             .width(width)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusOnPointerPress(focusRequester)
             .glassSurface(
                 shape = tileShape,
                 focused = focused,
@@ -379,7 +380,7 @@ private fun AddProfileTile(width: Dp, focusRequester: FocusRequester? = null, on
     Column(
         modifier = Modifier
             .width(width)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusOnPointerPress(focusRequester)
             .glassSurface(
                 shape = tileShape,
                 focused = focused,

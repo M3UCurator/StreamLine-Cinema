@@ -7,6 +7,8 @@ import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
 import com.streamline.cinema.data.ChannelHealthStore
 import com.streamline.cinema.data.CinemaRepository
+import com.streamline.cinema.data.FullBackup
+import com.streamline.cinema.data.FullBackupSummary
 import com.streamline.cinema.data.GuideIndexStore
 import com.streamline.cinema.data.Http
 import com.streamline.cinema.data.IntroDbClient
@@ -38,6 +40,28 @@ class AppContainer(context: Context) {
     val subtitleOffsets = SubtitleOffsetStore(context)
     val introDb = IntroDbClient(context.filesDir)
     val repository = CinemaRepository(context, settingsStore, libraryStore, iptvStore, guideIndexStore)
+
+    fun exportFullBackup(): String = FullBackup.build(
+        settings = settingsStore.settings.value,
+        profiles = profileStore.backupJson(),
+        library = libraryStore.backupJson(),
+        playlists = iptvStore.backupJson(),
+        livePrefs = livePrefs.backupJson(),
+        liveContinue = liveContinue.backupJson(),
+        kidsApproved = kidsMode.approved.value
+    )
+
+    fun restoreFullBackup(document: FullBackup.Document): FullBackupSummary {
+        settingsStore.update { document.settings }
+        profileStore.restoreBackup(document.profiles)
+        libraryStore.restoreBackup(document.library)
+        libraryStore.setActiveProfile(profileStore.active.value.id)
+        iptvStore.restoreBackup(document.playlists)
+        livePrefs.restoreBackup(document.livePrefs)
+        liveContinue.restoreBackup(document.liveContinue)
+        kidsMode.restoreApproved(document.kidsApproved)
+        return document.summary
+    }
 }
 
 // Coil's default memory cache is 25% of the heap. Poster rails run alongside a

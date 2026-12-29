@@ -91,6 +91,7 @@ import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.TvTextField
 import com.streamline.cinema.ui.formatRuntime
+import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.glassFrame
 import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.rememberScreenGridState
@@ -948,6 +949,7 @@ private fun LiveChannelTile(channel: LiveChannel, busy: Boolean, onClick: () -> 
                 scale = FocusScale.CARD,
                 sheen = 0.55f
             )
+            .focusOnPointerPress()
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -1052,6 +1054,7 @@ private fun ProgrammeTile(hit: EpgProgramHit, busy: Boolean, onClick: () -> Unit
                 scale = FocusScale.CARD,
                 sheen = 0.55f
             )
+            .focusOnPointerPress()
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -1132,6 +1135,7 @@ private fun EpisodePreviewRow(episode: Episode, onClick: () -> Unit) {
                 scale = FocusScale.ROW,
                 sheen = 0.45f
             )
+            .focusOnPointerPress()
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()

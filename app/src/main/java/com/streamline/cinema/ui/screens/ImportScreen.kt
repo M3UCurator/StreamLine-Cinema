@@ -63,6 +63,7 @@ import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.TvTextField
+import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.rememberScreenScrollState
 import kotlinx.coroutines.delay
@@ -475,6 +476,7 @@ private fun PresetRow(preset: ImportPreset, selected: Boolean, onClick: () -> Un
                 scale = FocusScale.ROW,
                 sheen = 0.45f
             )
+            .focusOnPointerPress()
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()

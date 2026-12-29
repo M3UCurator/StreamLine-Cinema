@@ -120,6 +120,7 @@ private fun AvatarChoice(
                 base = if (selected) Glass.AccentWash else Color.Transparent,
                 scale = FocusScale.ICON
             )
+            .focusOnPointerPress()
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()

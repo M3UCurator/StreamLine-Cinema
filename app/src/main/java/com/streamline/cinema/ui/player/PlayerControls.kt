@@ -73,6 +73,7 @@ import androidx.media3.common.Player
 import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.FocusScale
+import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.delay
@@ -427,7 +428,7 @@ private fun OsdTopButton(
     Box(
         modifier = Modifier
             .size(46.dp)
-            .focusRequester(focusRequester)
+            .focusOnPointerPress(focusRequester)
             .focusProperties {
                 left = leftTarget
                 right = rightTarget
@@ -486,7 +487,7 @@ private fun OsdQualityChip(
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
-            .focusRequester(focusRequester)
+            .focusOnPointerPress(focusRequester)
             .focusProperties {
                 left = leftTarget
                 right = rightTarget
@@ -663,7 +664,7 @@ private fun OsdTransportButton(
     Box(
         modifier = Modifier
             .size(diameter)
-            .focusRequester(focusRequester)
+            .focusOnPointerPress(focusRequester)
             .focusProperties {
                 left = leftTarget
                 right = rightTarget
@@ -908,7 +909,7 @@ private fun OsdLiveRow(
             var focused by remember { mutableStateOf(false) }
             Box(
                 modifier = Modifier
-                    .focusRequester(channelsFocus)
+                    .focusOnPointerPress(channelsFocus)
                     .glassSurface(
                         shape = OsdPillShape,
                         focused = focused,
@@ -953,7 +954,7 @@ private fun OsdSkipPill(
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
-            .focusRequester(focusRequester)
+            .focusOnPointerPress(focusRequester)
             .focusProperties {
                 up = FocusRequester.Cancel
                 left = FocusRequester.Cancel
@@ -1060,7 +1061,7 @@ private fun OsdOverflowRow(
             .heightIn(min = 40.dp)
             // Scroll the menu so a row focused below the fold is fully shown.
             .bringIntoViewRequester(bringIntoViewRequester)
-            .focusRequester(focusRequester)
+            .focusOnPointerPress(focusRequester)
             .focusProperties {
                 up = upTarget ?: FocusRequester.Cancel
                 down = downTarget ?: FocusRequester.Cancel
@@ -1124,7 +1125,7 @@ internal fun InfoRow(label: String, value: String, focusRequester: FocusRequeste
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusOnPointerPress(focusRequester)
             .glassSurface(
                 shape = OsdInfoRowShape,
                 focused = focused,
@@ -1183,7 +1184,7 @@ internal fun PlayerSeekBar(
         modifier = modifier
             .fillMaxWidth()
             .height(38.dp)
-            .focusRequester(focusRequester)
+            .focusOnPointerPress(focusRequester)
             .onFocusChanged {
                 focused = it.isFocused
                 onFocusChange(it.isFocused)

@@ -6,6 +6,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -33,6 +35,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -59,6 +63,31 @@ enum class FocusScale(val factor: Float) {
     CARD(1.05f),
     PILL(1.06f),
     ICON(1.14f)
+}
+
+internal fun isActivateKey(key: Key): Boolean =
+    key == Key.DirectionCenter || key == Key.Enter ||
+        key == Key.NumPadEnter || key == Key.Spacebar
+
+/**
+ * Moves focus to the target when a touch, trackpad or air-mouse press lands on
+ * it. Key activation is left to Compose's clickable/selectable handling; this
+ * adds no key listener. Apply it before the clickable node on leaf controls.
+ */
+fun Modifier.focusOnPointerPress(focusRequester: FocusRequester? = null): Modifier {
+    if (focusRequester != null) {
+        return this.focusRequester(focusRequester).pointerInput(focusRequester) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                runCatching { focusRequester.requestFocus() }
+            }
+        }
+    }
+    // No requester from the caller: keep one private to this control.
+    return composed {
+        val requester = remember { FocusRequester() }
+        focusOnPointerPress(requester)
+    }
 }
 
 object FocusTokens {
@@ -178,6 +207,8 @@ fun FocusableSurface(
 ) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
+    val fallbackFocus = remember { FocusRequester() }
+    val surfaceFocus = focusRequester ?: fallbackFocus
     val clickModifier = if (onLongClick != null) {
         Modifier.combinedClickable(
             enabled = enabled,
@@ -185,12 +216,14 @@ fun FocusableSurface(
             indication = null,
             onLongClick = {
                 if (enabled) {
+                    runCatching { surfaceFocus.requestFocus() }
                     sounds.select()
                     onLongClick()
                 }
             },
             onClick = {
                 if (enabled) {
+                    runCatching { surfaceFocus.requestFocus() }
                     sounds.select()
                     onClick()
                 }
@@ -203,6 +236,7 @@ fun FocusableSurface(
             indication = null,
             onClick = {
                 if (enabled) {
+                    runCatching { surfaceFocus.requestFocus() }
                     sounds.select()
                     onClick()
                 }
@@ -211,7 +245,7 @@ fun FocusableSurface(
     }
     Box(
         modifier = modifier
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusOnPointerPress(surfaceFocus)
             .alpha(if (enabled) 1f else 0.4f)
             .glassSurface(
                 shape = shape,

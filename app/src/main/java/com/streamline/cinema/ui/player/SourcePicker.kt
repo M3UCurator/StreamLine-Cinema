@@ -60,6 +60,7 @@ import com.streamline.cinema.ui.InfoPill
 import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
+import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.delay
 
@@ -364,7 +365,7 @@ private fun SourceCard(
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusOnPointerPress(focusRequester)
             .glassSurface(
                 shape = RoundedCornerShape(CinemaDimens.CardRadius),
                 focused = focused,

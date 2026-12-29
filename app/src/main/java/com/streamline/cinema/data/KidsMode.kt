@@ -39,6 +39,12 @@ class KidsModeManager(
         persist()
     }
 
+    /** Replaces the approved Kids library from a full backup. */
+    fun restoreApproved(keys: Set<String>) {
+        _approved.value = keys.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        persist()
+    }
+
     /**
      * Switches to the first Kids profile, creating one when the household has
      * none yet. Returns the profile that is now active.

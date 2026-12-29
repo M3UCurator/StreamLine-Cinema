@@ -187,6 +187,7 @@ import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.formatRuntime
 import com.streamline.cinema.ui.glassSurface
+import com.streamline.cinema.ui.isActivateKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -6115,9 +6116,7 @@ private fun UnlockButton(
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent { event ->
-                if (event.key == Key.DirectionCenter || event.key == Key.Enter ||
-                    event.key == Key.Spacebar
-                ) {
+                if (isActivateKey(event.key)) {
                     if (event.type == KeyEventType.KeyDown) holding = true else holding = false
                     true
                 } else {

@@ -110,6 +110,7 @@ import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.formatRuntime
 import com.streamline.cinema.ui.glassFrame
+import com.streamline.cinema.ui.isActivateKey
 import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.rememberScreenListState
 import kotlinx.coroutines.CancellationException
@@ -1183,7 +1184,7 @@ private fun EpisodeRow(
             }
             .focusable()
             .onKeyEvent { event ->
-                if (event.key != Key.DirectionCenter && event.key != Key.Enter) {
+                if (!isActivateKey(event.key)) {
                     return@onKeyEvent false
                 }
                 when (event.type) {
@@ -1218,10 +1219,12 @@ private fun EpisodeRow(
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
+                        runCatching { focusRequester.requestFocus() }
                         sounds.select()
                         onPlay()
                     },
                     onLongPress = {
+                        runCatching { focusRequester.requestFocus() }
                         sounds.select()
                         onLongPress()
                     }

@@ -44,6 +44,28 @@ class LiveContinueStoreTest {
     }
 
     @Test
+    fun backupAndRestoreRoundTrip() {
+        val store = LiveContinueStore(File(temp.root, "live_continue.json"))
+        store.save("ch-1", "Channel One", 1234L, 55L, "https://image.example/logo.png")
+        val backup = store.backupJson()
+        store.clear()
+        assertNull(store.load())
+        store.restoreBackup(backup)
+        assertEquals(
+            LiveContinueStore.Entry(
+                "ch-1",
+                "Channel One",
+                1234L,
+                55L,
+                "https://image.example/logo.png"
+            ),
+            store.load()
+        )
+        store.restoreBackup(null)
+        assertNull(store.load())
+    }
+
+    @Test
     fun blankIdIsIgnored() {
         val file = File(temp.root, "live_continue.json")
         file.writeText("{\"channelId\":\"\",\"channelName\":\"x\"}")

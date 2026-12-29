@@ -81,6 +81,7 @@ import com.streamline.cinema.data.DEAD_CHANNEL_FAILURES
 import com.streamline.cinema.data.DecoderType
 import com.streamline.cinema.data.DeviceProfile
 import com.streamline.cinema.data.DnsMode
+import com.streamline.cinema.data.FullBackup
 import com.streamline.cinema.data.InstallFailure
 import com.streamline.cinema.data.IptvSource
 import com.streamline.cinema.data.JsonBackup
@@ -117,6 +118,8 @@ import com.streamline.cinema.ui.PinPad
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.TvTextField
+import com.streamline.cinema.ui.countLabel
+import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.player.describeBuffer
 import com.streamline.cinema.ui.player.describeMemoryBudget
@@ -265,6 +268,11 @@ fun SettingsScreen(
 
     var backupNotice by remember { mutableStateOf<String?>(null) }
     var backupFailed by remember { mutableStateOf(false) }
+    var fullBackupNotice by remember { mutableStateOf<String?>(null) }
+    var fullBackupFailed by remember { mutableStateOf(false) }
+    var pendingFullBackup by remember { mutableStateOf<FullBackup.Document?>(null) }
+    var pendingBackupName by remember { mutableStateOf("") }
+    var fullBackupBusy by remember { mutableStateOf(false) }
     val screenState = LocalScreenState.current
     val view = LocalView.current
     // Section, rail scroll and pane scroll survive tab switches; the store keeps
@@ -376,6 +384,27 @@ fun SettingsScreen(
                 }.onFailure { error ->
                     backupFailed = true
                     backupNotice = "Import failed: ${error.message ?: "invalid settings JSON"}"
+                }
+            }
+        }
+    }
+
+    val fullBackupImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        FullBackup.parse(JsonBackup.readText(context, uri))
+                    }
+                }
+                result.onSuccess { document ->
+                    pendingFullBackup = document
+                    pendingBackupName = uri.lastPathSegment ?: "backup file"
+                    fullBackupNotice = null
+                    fullBackupFailed = false
+                }.onFailure { error ->
+                    fullBackupFailed = true
+                    fullBackupNotice = "Restore failed: ${error.message ?: "invalid backup file"}"
                 }
             }
         }
@@ -1610,10 +1639,79 @@ fun SettingsScreen(
                         )
                         }
 
+                        SettingsGroup("Full backup & restore", hint = "ALL APP DATA") {
+                        Text(
+                            "Export profiles, IPTV playlists, add-ons, settings, favorites, " +
+                                "watch history and live continue data in one JSON file. " +
+                                "Restore replaces all of this data on this TV.",
+                            color = Cinema.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "The backup contains API keys, the parental PIN hash and playlist links. " +
+                                "Keep the file private.",
+                            color = Cinema.TextMuted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            TvButton(
+                                label = "EXPORT FULL BACKUP .JSON",
+                                glyph = "⇩",
+                                style = TvButtonStyle.SECONDARY,
+                                enabled = !fullBackupBusy,
+                                onClick = {
+                                    fullBackupBusy = true
+                                    scope.launch {
+                                        val result = runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                JsonBackup.writeToDownloads(
+                                                    context,
+                                                    "cinema-backup-${JsonBackup.timestamp()}.json",
+                                                    vm.exportFullBackup()
+                                                )
+                                            }
+                                        }
+                                        fullBackupBusy = false
+                                        result.onSuccess {
+                                            fullBackupFailed = false
+                                            fullBackupNotice = "Full backup exported → $it"
+                                        }.onFailure {
+                                            fullBackupFailed = true
+                                            fullBackupNotice = "Export failed: ${it.message ?: "unknown error"}"
+                                        }
+                                    }
+                                }
+                            )
+                            TvButton(
+                                label = "RESTORE FULL BACKUP .JSON",
+                                glyph = "⇧",
+                                style = TvButtonStyle.PRIMARY,
+                                enabled = !fullBackupBusy,
+                                onClick = {
+                                    fullBackupImport.launch(
+                                        arrayOf("application/json", "text/plain", "*/*")
+                                    )
+                                }
+                            )
+                        }
+                        fullBackupNotice?.let { notice ->
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                notice,
+                                color = if (fullBackupFailed) Cinema.Offline else Cinema.Online,
+                                fontSize = 11.sp
+                            )
+                        }
+                        }
                         SettingsGroup("Settings transfer", hint = "JSON FILE") {
                         Text(
-                            "Export the full app configuration — access, appearance, playback, " +
-                                "network, decoder and addons — as a JSON file, or restore a previous export.",
+                            "Export only the app configuration — access, appearance, playback, " +
+                                "network, decoder and addons — as a JSON file, or restore a previous " +
+                                "settings export.",
                             color = Cinema.TextSecondary,
                             fontSize = 12.sp,
                             lineHeight = 17.sp
@@ -1668,17 +1766,17 @@ fun SettingsScreen(
                         }
                         SettingsGroup("Scope & restore") {
                         Text(
-                            "The export contains your TMDB key, proxy URL and addon list. " +
-                                "Keep the file private.",
+                            "The settings export contains your TMDB key, proxy URL, PIN hash and " +
+                                "addon list. Keep the file private.",
                             color = Cinema.TextMuted,
                             fontSize = 10.sp,
                             lineHeight = 15.sp
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            "Restoring replaces the current settings immediately. Favorites and " +
-                                "the library are not part of this file — use EXPORT .JSON / " +
-                                "IMPORT .JSON on the Favorites tab for those.",
+                            "Restoring settings replaces only the current settings immediately. " +
+                                "Profiles, playlists, favorites and history stay — use Full backup " +
+                                "above to move all app data.",
                             color = Cinema.TextMuted,
                             fontSize = 10.sp,
                             lineHeight = 15.sp
@@ -2553,6 +2651,91 @@ fun SettingsScreen(
         }
     }
 
+    pendingFullBackup?.let { document ->
+        Dialog(
+            onDismissRequest = { if (!fullBackupBusy) pendingFullBackup = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            val cancelFocus = remember { FocusRequester() }
+            LaunchedEffect(document) {
+                delay(100)
+                runCatching { cancelFocus.requestFocus() }
+            }
+            Column(
+                modifier = Modifier
+                    .width(540.dp)
+                    .glassSurface(
+                        shape = RoundedCornerShape(CinemaDimens.CardRadius),
+                        base = Glass.Sheet
+                    )
+                    .padding(24.dp)
+            ) {
+                Text(
+                    "Restore full backup?",
+                    color = Cinema.TextPrimary,
+                    style = CinemaType.SectionTitle
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "This replaces all profiles, IPTV playlists, add-ons, settings, favorites, " +
+                        "watch history and live continue data on this TV with the contents of " +
+                        "“$pendingBackupName”. The file contains API keys, the parental PIN hash " +
+                        "and playlist links. Keep it private.",
+                    color = Cinema.TextSecondary,
+                    style = CinemaType.Body
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "${countLabel(document.summary.profiles, "profile")} · " +
+                        "${countLabel(document.summary.favorites, "favorite")} · " +
+                        "${countLabel(document.summary.playlists, "playlist")} · " +
+                        "${countLabel(document.summary.addons, "add-on")}",
+                    color = Cinema.TextMuted,
+                    fontSize = 11.sp
+                )
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TvButton(
+                        "RESTORE",
+                        style = TvButtonStyle.DANGER,
+                        enabled = !fullBackupBusy,
+                        onClick = {
+                            fullBackupBusy = true
+                            scope.launch {
+                                val result = runCatching { vm.restoreFullBackup(document) }
+                                fullBackupBusy = false
+                                pendingFullBackup = null
+                                result.onSuccess { restored ->
+                                    val restoredSettings = vm.settings.value
+                                    keyDraft = restoredSettings.tmdbApiKey
+                                    keyHidden = restoredSettings.tmdbApiKey.isNotBlank()
+                                    proxyDraft = restoredSettings.proxyBaseUrl
+                                    badgeDraft = restoredSettings.badgeSourceUrl
+                                    confirmClearApproved = false
+                                    fullBackupFailed = false
+                                    fullBackupNotice = "Restored ${countLabel(restored.profiles, "profile")} · " +
+                                        "${countLabel(restored.favorites, "favorite")} · " +
+                                        "${countLabel(restored.playlists, "playlist")} · " +
+                                        "${countLabel(restored.addons, "add-on")}"
+                                }.onFailure { error ->
+                                    fullBackupFailed = true
+                                    fullBackupNotice = "Restore failed: ${error.message ?: "invalid backup file"}"
+                                }
+                            }
+                        }
+                    )
+                    TvButton(
+                        "CANCEL",
+                        style = TvButtonStyle.SECONDARY,
+                        enabled = !fullBackupBusy,
+                        focusRequester = cancelFocus,
+                        onClick = { pendingFullBackup = null }
+                    )
+                }
+            }
+        }
+    }
+
     iptvEditSource?.let { source ->
         IptvEditDialog(
             source = source,
@@ -2853,7 +3036,7 @@ private fun SettingsNavRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 22.dp)
-            .focusRequester(focusRequester)
+            .focusOnPointerPress(focusRequester)
             .glassSurface(
                 shape = shape,
                 focused = focused,
@@ -2869,6 +3052,7 @@ private fun SettingsNavRow(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {
+                    runCatching { focusRequester.requestFocus() }
                     sounds.select()
                     onClick()
                 }
@@ -2950,10 +3134,12 @@ private fun SettingsToggleRow(
     description: String? = null
 ) {
     var focused by remember { mutableStateOf(false) }
+    val rowFocus = remember { FocusRequester() }
     val sounds = LocalUiSounds.current
     SettingsRowFrame(
         focused = focused,
         modifier = Modifier
+            .focusOnPointerPress(rowFocus)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -2962,6 +3148,7 @@ private fun SettingsToggleRow(
                 value = checked,
                 role = Role.Switch,
                 onValueChange = {
+                    runCatching { rowFocus.requestFocus() }
                     sounds.select()
                     onChange(it)
                 }
@@ -3007,6 +3194,7 @@ private fun IptvSourceCard(
     onRemove: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val cardFocus = remember { FocusRequester() }
     val sounds = LocalUiSounds.current
     val effectiveShift = if (source.epgShiftAuto) autoShift ?: 0 else source.epgShiftMinutes
     val shiftLabel = if (source.epgShiftAuto) {
@@ -3018,6 +3206,7 @@ private fun IptvSourceCard(
         SettingsRowFrame(
             focused = focused,
             modifier = Modifier
+                .focusOnPointerPress(cardFocus)
                 .onFocusChanged {
                     focused = it.isFocused
                     if (it.isFocused) sounds.focus()
@@ -3037,6 +3226,7 @@ private fun IptvSourceCard(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {
+                    runCatching { cardFocus.requestFocus() }
                     sounds.select()
                     onToggle()
                 }
@@ -3233,7 +3423,7 @@ private fun <T> SettingsSelectRow(
         SettingsRowFrame(
             focused = focused,
             modifier = Modifier
-                .focusRequester(triggerFocus)
+                .focusOnPointerPress(triggerFocus)
                 .onFocusChanged {
                     focused = it.isFocused
                     if (it.isFocused) sounds.focus()
@@ -3242,6 +3432,7 @@ private fun <T> SettingsSelectRow(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
+                runCatching { triggerFocus.requestFocus() }
                 sounds.select()
                 expanded = !expanded
             }
@@ -3315,11 +3506,13 @@ private fun SettingsOptionRow(
 ) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
+    val fallbackFocus = remember { FocusRequester() }
+    val rowFocus = focusRequester ?: fallbackFocus
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 38.dp)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusOnPointerPress(rowFocus)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -3327,7 +3520,10 @@ private fun SettingsOptionRow(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    runCatching { rowFocus.requestFocus() }
+                    onClick()
+                }
             )
             .glassSurface(
                 shape = SettingsRowShape,
@@ -3391,6 +3587,7 @@ private fun SettingsGroup(
     val expanded = screenState.value(stateKey)?.toBooleanStrictOrNull()
         ?: (title in DEFAULT_OPEN_GROUPS)
     var focused by remember { mutableStateOf(false) }
+    val groupFocus = remember { FocusRequester() }
     val sounds = LocalUiSounds.current
     Column(
         Modifier
@@ -3406,6 +3603,7 @@ private fun SettingsGroup(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
+                .focusOnPointerPress(groupFocus)
                 .glassSurface(
                     shape = RoundedCornerShape(CinemaDimens.RowRadius),
                     focused = focused,
@@ -3429,6 +3627,7 @@ private fun SettingsGroup(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {
+                    runCatching { groupFocus.requestFocus() }
                     sounds.select()
                     screenState.setValue(stateKey, (!expanded).toString())
                 }

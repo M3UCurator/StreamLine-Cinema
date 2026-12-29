@@ -56,6 +56,7 @@ import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.PosterImage
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
+import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.glassFrame
 import com.streamline.cinema.ui.rememberScreenGridState
 import kotlinx.coroutines.delay
@@ -386,7 +387,7 @@ private fun CurationCard(
     Column(
         Modifier
             .fillMaxWidth()
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusOnPointerPress(focusRequester)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()

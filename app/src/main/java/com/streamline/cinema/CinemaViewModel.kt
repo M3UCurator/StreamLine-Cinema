@@ -16,6 +16,8 @@ import com.streamline.cinema.data.EpgGuide
 import com.streamline.cinema.data.EpgProgramHit
 import com.streamline.cinema.data.Episode
 import com.streamline.cinema.data.BROWSE_GENRES
+import com.streamline.cinema.data.FullBackup
+import com.streamline.cinema.data.FullBackupSummary
 import com.streamline.cinema.data.ExternalIntents
 import com.streamline.cinema.data.ExternalPlayerInfo
 import com.streamline.cinema.data.ChannelHealth
@@ -1967,6 +1969,19 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun saveSettings(transform: (AppSettings) -> AppSettings) {
         container.settingsStore.update(transform)
+    }
+
+    fun exportFullBackup(): String = container.exportFullBackup()
+
+    suspend fun restoreFullBackup(document: FullBackup.Document): FullBackupSummary {
+        val summary = withContext(Dispatchers.IO) { container.restoreFullBackup(document) }
+        onContentPreferencesChanged()
+        verifyTmdb()
+        refreshBadges()
+        refreshLive(force = true)
+        refreshEpg(force = true)
+        sniffFavoriteEpisodes(force = true)
+        return summary
     }
 
     /**

@@ -364,36 +364,56 @@ class LibraryStore(context: Context) {
         }
     }
 
-    private fun writeState() {
+    fun backupJson(): JSONObject = synchronized(lock) {
+        snapshotActive()
+        buildStateLocked()
+    }
+
+    /** Replaces the catalog, favorites, watch history and imports from a backup. */
+    fun restoreBackup(root: JSONObject) {
         synchronized(lock) {
-            runCatching {
-                snapshotActive()
-                val profiles = JSONObject().apply {
-                    profileData.forEach { (id, data) ->
-                        put(
-                            id,
-                            JSONObject().apply {
-                                put("progress", JSONArray(data.progress.values.map { it.toJson() }))
-                                put("favorites", JSONArray(data.favorites.map { it.toJson() }))
-                                put("watchedEpisodes", JSONArray(data.watchedEpisodes.toList()))
-                            }
-                        )
-                    }
-                }
-                val root = JSONObject().apply {
-                    put("version", 2)
-                    put("activeProfile", activeProfileId)
-                    put("items", JSONArray(_items.value.map { it.toJson() }))
-                    put("sources", JSONArray(_sources.value.map { it.toJson() }))
-                    put("profiles", profiles)
-                }
-                val tmp = File(stateFile.parentFile, "${stateFile.name}.tmp")
-                tmp.writeText(root.toString())
-                if (!tmp.renameTo(stateFile)) {
-                    stateFile.writeText(root.toString())
-                    tmp.delete()
-                }
+            saveJob?.cancel()
+            applyRoot(root)
+            writeStateLocked()
+        }
+    }
+
+    private fun writeState() {
+        synchronized(lock) { writeStateLocked() }
+    }
+
+    private fun writeStateLocked() {
+        runCatching {
+            snapshotActive()
+            val root = buildStateLocked()
+            val tmp = File(stateFile.parentFile, "${stateFile.name}.tmp")
+            tmp.writeText(root.toString())
+            if (!tmp.renameTo(stateFile)) {
+                stateFile.writeText(root.toString())
+                tmp.delete()
             }
+        }
+    }
+
+    private fun buildStateLocked(): JSONObject {
+        val profiles = JSONObject().apply {
+            profileData.forEach { (id, data) ->
+                put(
+                    id,
+                    JSONObject().apply {
+                        put("progress", JSONArray(data.progress.values.map { it.toJson() }))
+                        put("favorites", JSONArray(data.favorites.map { it.toJson() }))
+                        put("watchedEpisodes", JSONArray(data.watchedEpisodes.toList()))
+                    }
+                )
+            }
+        }
+        return JSONObject().apply {
+            put("version", 2)
+            put("activeProfile", activeProfileId)
+            put("items", JSONArray(_items.value.map { it.toJson() }))
+            put("sources", JSONArray(_sources.value.map { it.toJson() }))
+            put("profiles", profiles)
         }
     }
 
@@ -403,66 +423,68 @@ class LibraryStore(context: Context) {
                 profileData[CinemaProfile.DEFAULT_ID] = ProfileData()
                 return
             }
-            val root = JSONObject(stateFile.readText())
-            val items = root.optJSONArray("items")?.let { arr ->
-                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { CatalogItem.fromJson(it) } }
-            }.orEmpty()
-            val sources = root.optJSONArray("sources")?.let { arr ->
-                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { ImportSource.fromJson(it) } }
-            }.orEmpty()
-            _items.value = items
-            _sources.value = sources
-
-            val profilesJson = root.optJSONObject("profiles")
-            if (profilesJson != null) {
-                profilesJson.keys().forEach { id ->
-                    val entry = profilesJson.optJSONObject(id) ?: return@forEach
-                    profileData[id] = ProfileData(
-                        progress = entry.optJSONArray("progress")?.let { arr ->
-                            (0 until arr.length()).mapNotNull { i ->
-                                arr.optJSONObject(i)?.let { WatchProgress.fromJson(it) }
-                            }
-                        }.orEmpty().associateBy { it.playbackKey },
-                        favorites = entry.optJSONArray("favorites")?.let { arr ->
-                            (0 until arr.length()).mapNotNull { i ->
-                                arr.optJSONObject(i)?.let { CatalogItem.fromJson(it) }
-                            }
-                        }.orEmpty(),
-                        watchedEpisodes = entry.optJSONArray("watchedEpisodes")?.let { arr ->
-                            (0 until arr.length())
-                                .mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
-                        }.orEmpty().toSet()
-                    )
-                }
-                activeProfileId = root.optString("activeProfile")
-                    .takeIf { profileData.containsKey(it) }
-                    ?: profileData.keys.firstOrNull()
-                    ?: CinemaProfile.DEFAULT_ID
-            } else {
-                // Version 1 stores a single shared bucket; keep it as the default profile.
-                profileData[CinemaProfile.DEFAULT_ID] = ProfileData(
-                    progress = root.optJSONArray("progress")?.let { arr ->
-                        (0 until arr.length()).mapNotNull { i ->
-                            arr.optJSONObject(i)?.let { WatchProgress.fromJson(it) }
-                        }
-                    }.orEmpty().associateBy { it.playbackKey },
-                    favorites = root.optJSONArray("favorites")?.let { arr ->
-                        (0 until arr.length()).mapNotNull { i ->
-                            arr.optJSONObject(i)?.let { CatalogItem.fromJson(it) }
-                        }
-                    }.orEmpty(),
-                    watchedEpisodes = root.optJSONArray("watchedEpisodes")?.let { arr ->
-                        (0 until arr.length())
-                            .mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
-                    }.orEmpty().toSet()
-                )
-                activeProfileId = CinemaProfile.DEFAULT_ID
-            }
-            if (profileData.isEmpty()) profileData[CinemaProfile.DEFAULT_ID] = ProfileData()
-            if (profileData[activeProfileId] == null) {
-                activeProfileId = profileData.keys.first()
-            }
-            applyActive()
+            applyRoot(JSONObject(stateFile.readText()))
         }
     }
+
+    private fun applyRoot(root: JSONObject) {
+        val items = root.optJSONArray("items")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { CatalogItem.fromJson(it) } }
+        }.orEmpty()
+        val sources = root.optJSONArray("sources")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { ImportSource.fromJson(it) } }
+        }.orEmpty()
+
+        val nextData = mutableMapOf<String, ProfileData>()
+        val profilesJson = root.optJSONObject("profiles")
+        if (profilesJson != null) {
+            profilesJson.keys().forEach { id ->
+                val entry = profilesJson.optJSONObject(id) ?: return@forEach
+                nextData[id] = ProfileData(
+                    progress = parseProgress(entry.optJSONArray("progress")),
+                    favorites = parseFavorites(entry.optJSONArray("favorites")),
+                    watchedEpisodes = parseWatched(entry.optJSONArray("watchedEpisodes"))
+                )
+            }
+            if (nextData.isEmpty()) nextData[CinemaProfile.DEFAULT_ID] = ProfileData()
+        } else {
+            // Version 1 stores a single shared bucket; keep it as the default profile.
+            nextData[CinemaProfile.DEFAULT_ID] = ProfileData(
+                progress = parseProgress(root.optJSONArray("progress")),
+                favorites = parseFavorites(root.optJSONArray("favorites")),
+                watchedEpisodes = parseWatched(root.optJSONArray("watchedEpisodes"))
+            )
+        }
+        val nextActive = root.optString("activeProfile")
+            .takeIf { nextData.containsKey(it) }
+            ?: nextData.keys.firstOrNull()
+            ?: CinemaProfile.DEFAULT_ID
+
+        profileData.clear()
+        profileData.putAll(nextData)
+        activeProfileId = nextActive
+        _items.value = items
+        _sources.value = sources
+        applyActive()
+    }
+
+    private fun parseProgress(array: JSONArray?): Map<String, WatchProgress> =
+        array?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { WatchProgress.fromJson(it) }
+            }
+        }.orEmpty().associateBy { it.playbackKey }
+
+    private fun parseFavorites(array: JSONArray?): List<CatalogItem> =
+        array?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let { CatalogItem.fromJson(it) }
+            }
+        }.orEmpty()
+
+    private fun parseWatched(array: JSONArray?): Set<String> =
+        array?.let { arr ->
+            (0 until arr.length())
+                .mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+        }.orEmpty().toSet()
 }

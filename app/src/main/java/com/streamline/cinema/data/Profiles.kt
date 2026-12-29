@@ -243,6 +243,28 @@ class ProfileStore(context: Context) {
         return true
     }
 
+    fun backupJson(): JSONObject = JSONObject().apply {
+        put("activeProfile", activeId)
+        put("profiles", JSONArray(_profiles.value.map { it.toJson() }))
+    }
+
+    /** Replaces all profiles and the active profile from a full backup. */
+    fun restoreBackup(root: JSONObject): Int {
+        val array = root.optJSONArray("profiles")
+            ?: error("The backup profiles are damaged")
+        val loaded = (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let { runCatching { CinemaProfile.fromJson(it) }.getOrNull() }
+        }.distinctBy { it.id }
+        if (loaded.isEmpty()) error("The backup has no valid profiles")
+        _profiles.value = loaded
+        activeId = root.optString("activeProfile")
+            .takeIf { id -> loaded.any { it.id == id } }
+            ?: loaded.first().id
+        _active.value = loaded.first { it.id == activeId }
+        persist()
+        return loaded.size
+    }
+
     private fun persist() {
         runCatching {
             val root = JSONArray(_profiles.value.map { it.toJson() })

@@ -53,6 +53,26 @@ class IptvStore(context: Context) {
         runCatching { cacheFile(id).delete() }
     }
 
+    fun backupJson(): JSONObject = synchronized(lock) {
+        JSONObject().put("sources", JSONArray(_sources.value.map { it.toJson() }))
+    }
+
+    /** Replaces the playlist list from a backup and drops old channel caches. */
+    fun restoreBackup(root: JSONObject): Int {
+        val parsed = parseSources(root.toString())
+            ?: error("The backup playlists are damaged")
+        synchronized(lock) {
+            _sources.value = parsed
+            persistSources(parsed)
+        }
+        channelCache.clear()
+        appContext.filesDir
+            .listFiles { file -> file.name.startsWith("iptv_cache_") }
+            .orEmpty()
+            .forEach { runCatching { it.delete() } }
+        return parsed.size
+    }
+
     fun cachedChannels(id: String): List<LiveChannel>? {
         channelCache[id]?.let { return it }
         val loaded = loadChannelCache(id) ?: return null

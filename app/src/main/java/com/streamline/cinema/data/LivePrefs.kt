@@ -203,64 +203,76 @@ class LivePrefsStore(context: Context) {
             .map { it.value }
     }
 
+    fun backupJson(): JSONObject = synchronized(lock) { buildJson(_prefs.value) }
+
+    fun restoreBackup(root: JSONObject) {
+        synchronized(lock) {
+            _prefs.value = parsePrefs(root)
+            persist()
+        }
+    }
+
+    private fun buildJson(prefs: Prefs): JSONObject = JSONObject().apply {
+        put("version", 1)
+        put("favorites", JSONArray(prefs.favorites.toList()))
+        put("catalogOrder", JSONArray(prefs.catalogOrder))
+        put("channelOrder", JSONObject().apply {
+            prefs.channelOrder.forEach { (catalog, keys) -> put(catalog, JSONArray(keys)) }
+        })
+        put("groupOrder", JSONObject().apply {
+            prefs.groupOrder.forEach { (id, groups) -> put(id, JSONArray(groups)) }
+        })
+        put("hiddenCatalogs", JSONObject().apply {
+            prefs.hiddenCatalogs.forEach { (key, label) -> put(key, label) }
+        })
+        put("hiddenChannels", JSONObject().apply {
+            prefs.hiddenChannels.forEach { (key, label) -> put(key, label) }
+        })
+        put("hiddenGroups", JSONObject().apply {
+            prefs.hiddenGroups.forEach { (id, groups) -> put(id, JSONArray(groups)) }
+        })
+    }
+
     private fun persist() {
         runCatching {
-            val prefs = _prefs.value
-            val root = JSONObject().apply {
-                put("version", 1)
-                put("favorites", JSONArray(prefs.favorites.toList()))
-                put("catalogOrder", JSONArray(prefs.catalogOrder))
-                put("channelOrder", JSONObject().apply {
-                    prefs.channelOrder.forEach { (catalog, keys) -> put(catalog, JSONArray(keys)) }
-                })
-                put("groupOrder", JSONObject().apply {
-                    prefs.groupOrder.forEach { (id, groups) -> put(id, JSONArray(groups)) }
-                })
-                put("hiddenCatalogs", JSONObject().apply {
-                    prefs.hiddenCatalogs.forEach { (key, label) -> put(key, label) }
-                })
-                put("hiddenChannels", JSONObject().apply {
-                    prefs.hiddenChannels.forEach { (key, label) -> put(key, label) }
-                })
-                put("hiddenGroups", JSONObject().apply {
-                    prefs.hiddenGroups.forEach { (id, groups) -> put(id, JSONArray(groups)) }
-                })
-            }
-            AtomicStore.write(file, root.toString(), "live preferences")
+            AtomicStore.write(file, buildJson(_prefs.value).toString(), "live preferences")
         }
+    }
+
+    private fun parsePrefs(root: JSONObject): Prefs {
+        fun stringList(value: Any?): List<String> {
+            val array = value as? JSONArray ?: return emptyList()
+            return (0 until array.length()).mapNotNull { index ->
+                array.optString(index).takeIf { it.isNotBlank() }
+            }
+        }
+        fun orderMap(value: Any?): Map<String, List<String>> {
+            val objectValue = value as? JSONObject ?: return emptyMap()
+            return objectValue.keys().asSequence().associateWith { key ->
+                stringList(objectValue.optJSONArray(key))
+            }.filterValues { it.isNotEmpty() }
+        }
+        fun labelMap(value: Any?): Map<String, String> {
+            val objectValue = value as? JSONObject ?: return emptyMap()
+            return objectValue.keys().asSequence().mapNotNull { key ->
+                objectValue.optString(key).takeIf { it.isNotBlank() }?.let { key to it }
+            }.toMap()
+        }
+        return Prefs(
+            favorites = stringList(root.optJSONArray("favorites")).toSet(),
+            catalogOrder = stringList(root.optJSONArray("catalogOrder")),
+            channelOrder = orderMap(root.optJSONObject("channelOrder")),
+            groupOrder = orderMap(root.optJSONObject("groupOrder")),
+            hiddenCatalogs = labelMap(root.optJSONObject("hiddenCatalogs")),
+            hiddenChannels = labelMap(root.optJSONObject("hiddenChannels")),
+            hiddenGroups = orderMap(root.optJSONObject("hiddenGroups"))
+        )
     }
 
     private fun load() {
         runCatching {
             if (!file.exists()) return
-            val root = JSONObject(file.readText())
-            fun stringList(value: Any?): List<String> {
-                val array = value as? JSONArray ?: return emptyList()
-                return (0 until array.length()).mapNotNull { index ->
-                    array.optString(index).takeIf { it.isNotBlank() }
-                }
-            }
-            fun orderMap(value: Any?): Map<String, List<String>> {
-                val objectValue = value as? JSONObject ?: return emptyMap()
-                return objectValue.keys().asSequence().associateWith { key ->
-                    stringList(objectValue.optJSONArray(key))
-                }.filterValues { it.isNotEmpty() }
-            }
-            fun labelMap(value: Any?): Map<String, String> {
-                val objectValue = value as? JSONObject ?: return emptyMap()
-                return objectValue.keys().asSequence().mapNotNull { key ->
-                    objectValue.optString(key).takeIf { it.isNotBlank() }?.let { key to it }
-                }.toMap()
-            }
-            _prefs.value = Prefs(
-                favorites = stringList(root.optJSONArray("favorites")).toSet(),
-                catalogOrder = stringList(root.optJSONArray("catalogOrder")),
-                channelOrder = orderMap(root.optJSONObject("channelOrder")),
-                groupOrder = orderMap(root.optJSONObject("groupOrder")),
-                hiddenCatalogs = labelMap(root.optJSONObject("hiddenCatalogs")),
-                hiddenChannels = labelMap(root.optJSONObject("hiddenChannels")),
-                hiddenGroups = orderMap(root.optJSONObject("hiddenGroups"))
-            )
+            _prefs.value = parsePrefs(JSONObject(file.readText()))
         }
     }
 }

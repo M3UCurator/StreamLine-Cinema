@@ -324,7 +324,7 @@ fun TvTextField(
                         }
                     }
                     when (event.key) {
-                        Key.DirectionCenter, Key.Enter -> {
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                             editing = true
                             true
                         }
@@ -476,7 +476,15 @@ fun PinDisplay(
                     base = Glass.Control,
                     tint = if (active) Glass.AccentWash else Color.Transparent
                 )
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .then(
+                    if (onClick != null) {
+                        Modifier
+                            .focusOnPointerPress()
+                            .clickable(onClick = onClick)
+                    } else {
+                        Modifier
+                    }
+                )
                 .padding(horizontal = 16.dp, vertical = 15.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -792,7 +800,7 @@ fun PosterCard(
             .width(style.cardWidth)
             .zIndex(if (focused) 2f else 0f)
             .focusScale(focused, FocusScale.CARD)
-            .focusRequester(selfFocus)
+            .focusOnPointerPress(selfFocus)
             .then(
                 if (onToggleFavorite != null || leftFocus != null) {
                     // LEFT returns to the previous column whenever one exists; the star
@@ -819,11 +827,13 @@ fun PosterCard(
             }
             .combinedClickable(
                 onClick = {
+                    runCatching { selfFocus.requestFocus() }
                     sounds.select()
                     if (onRemove != null) onRemove() else onClick()
                 },
                 onLongClick = onToggleFavorite?.let { toggle ->
                     {
+                        runCatching { selfFocus.requestFocus() }
                         sounds.select()
                         toggle()
                     }
@@ -865,9 +875,12 @@ fun PosterCard(
                             scale = FocusScale.ICON
                         )
                         .focusProperties { right = selfFocus }
-                        .focusRequester(starFocus)
+                        .focusOnPointerPress(starFocus)
                         .onFocusChanged { starFocused = it.isFocused }
-                        .clickable(onClick = onToggleFavorite)
+                        .clickable {
+                            runCatching { starFocus.requestFocus() }
+                            onToggleFavorite()
+                        }
                         .semantics {
                             contentDescription =
                                 if (favorite) "Remove ${item.title} from favorites"
@@ -1007,6 +1020,7 @@ fun ContinueCard(
     val sounds = LocalUiSounds.current
     val focusMemory = LocalFocusMemory.current
     val cardFocus = remember { FocusRequester() }
+    val removeFocus = remember { FocusRequester() }
     val style = LocalPosterStyle.current
     val cardShape = RoundedCornerShape(CinemaDimens.CardRadius)
     val scope = rememberCoroutineScope()
@@ -1037,7 +1051,7 @@ fun ContinueCard(
             .width(style.continueWidth)
             .zIndex(if (focused || removeFocused) 2f else 0f)
             .focusScale(focused || removeFocused, FocusScale.CARD)
-            .focusRequester(cardFocus)
+            .focusOnPointerPress(cardFocus)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -1053,7 +1067,7 @@ fun ContinueCard(
             }
             .focusable()
             .onKeyEvent { event ->
-                if (event.key != Key.DirectionCenter && event.key != Key.Enter) return@onKeyEvent false
+                if (!isActivateKey(event.key)) return@onKeyEvent false
                 when (event.type) {
                     KeyEventType.KeyDown -> {
                         if (onLongPress != null && !consumed && !holding) {
@@ -1089,10 +1103,17 @@ fun ContinueCard(
             .pointerInput(onLongPress) {
                 detectTapGestures(
                     onTap = {
+                        runCatching { cardFocus.requestFocus() }
                         sounds.select()
                         onClick()
                     },
-                    onLongPress = onLongPress?.let { { sounds.select(); it() } }
+                    onLongPress = onLongPress?.let {
+                        {
+                            runCatching { cardFocus.requestFocus() }
+                            sounds.select()
+                            it()
+                        }
+                    }
                 )
             }
             .semantics {
@@ -1152,6 +1173,7 @@ fun ContinueCard(
                             base = if (removeFocused) Cinema.Gold else Color.Black.copy(alpha = 0.55f),
                             scale = FocusScale.ICON
                         )
+                        .focusOnPointerPress(removeFocus)
                         .onFocusChanged {
                             removeFocused = it.isFocused
                             if (it.isFocused) sounds.focus()
@@ -1161,6 +1183,7 @@ fun ContinueCard(
                             contentDescription = "Remove ${item.title} from Continue Watching"
                         }
                         .clickable {
+                            runCatching { removeFocus.requestFocus() }
                             sounds.select()
                             onRemove()
                         }
@@ -1261,7 +1284,7 @@ fun EpisodeActionsDialog(
             modifier = Modifier
                 .width(560.dp)
                 .onPreviewKeyEvent { event ->
-                    if (event.key != Key.DirectionCenter && event.key != Key.Enter) {
+                    if (!isActivateKey(event.key)) {
                         return@onPreviewKeyEvent false
                     }
                     when (event.type) {
@@ -1462,6 +1485,7 @@ fun PosterRow(
                     val titleBlock = with(LocalDensity.current) { (style.titleLineHeight * 2).toDp() }
                     val metaBlock = with(LocalDensity.current) { (style.metaSize * 1.3f).toDp() }
                     var seeAllFocused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                    val seeAllFocus = androidx.compose.runtime.remember { FocusRequester() }
                     val sounds = LocalUiSounds.current
                     Column(
                         modifier = Modifier
@@ -1478,12 +1502,14 @@ fun PosterRow(
                                     scale = FocusScale.CARD,
                                     sheen = 0.6f
                                 )
+                                .focusOnPointerPress(seeAllFocus)
                                 .focusable()
                                 .onFocusChanged {
                                     seeAllFocused = it.isFocused
                                     if (it.isFocused) sounds.focus()
                                 }
                                 .clickable {
+                                    runCatching { seeAllFocus.requestFocus() }
                                     sounds.select()
                                     onAction()
                                 },
@@ -1527,10 +1553,12 @@ fun Chip(
 ) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
+    val fallbackChipFocus = remember { FocusRequester() }
+    val chipFocus = focusRequester ?: fallbackChipFocus
     val shape = RoundedCornerShape(CinemaDimens.PillRadius)
     Box(
         modifier = modifier
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusOnPointerPress(chipFocus)
             .glassSurface(
                 shape = shape,
                 focused = focused,
@@ -1550,16 +1578,19 @@ fun Chip(
                 if (onLongClick != null) {
                     Modifier.combinedClickable(
                         onClick = {
+                            runCatching { chipFocus.requestFocus() }
                             sounds.select()
                             onClick()
                         },
                         onLongClick = {
+                            runCatching { chipFocus.requestFocus() }
                             sounds.select()
                             onLongClick()
                         }
                     )
                 } else {
                     Modifier.clickable {
+                        runCatching { chipFocus.requestFocus() }
                         sounds.select()
                         onClick()
                     }
@@ -1658,10 +1689,12 @@ fun ToggleRow(
 ) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
+    val rowFocus = remember { FocusRequester() }
     val shape = RoundedCornerShape(CinemaDimens.ControlRadius)
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .focusOnPointerPress(rowFocus)
             .glassSurface(
                 shape = shape,
                 focused = focused,
@@ -1676,6 +1709,7 @@ fun ToggleRow(
                 value = checked,
                 role = Role.Switch,
                 onValueChange = {
+                    runCatching { rowFocus.requestFocus() }
                     sounds.select()
                     onChange(it)
                 }
@@ -1980,8 +2014,8 @@ fun TopTabBar(
                         tab = tab,
                         selected = tab == selected,
                         tight = dense,
+                        focusRequester = tabRequesters.getValue(tab),
                         modifier = Modifier
-                            .focusRequester(tabRequesters.getValue(tab))
                             .focusProperties {
                                 if (left != null) this.left = tabRequesters.getValue(left)
                                 if (right != null) {
@@ -2060,7 +2094,7 @@ private fun ProfileChip(
     val shape = RoundedCornerShape(CinemaDimens.PillRadius)
     Row(
         modifier = Modifier
-            .focusRequester(focusRequester)
+            .focusOnPointerPress(focusRequester)
             .focusProperties {
                 if (leftFocusRequester != null) left = leftFocusRequester
             }
@@ -2076,6 +2110,7 @@ private fun ProfileChip(
                 if (it.isFocused) sounds.focus()
             }
             .clickable {
+                runCatching { focusRequester.requestFocus() }
                 sounds.select()
                 onClick()
             }
@@ -2099,6 +2134,7 @@ private fun ProfileChip(
 private fun TabItem(
     tab: AppTab,
     selected: Boolean,
+    focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
     tight: Boolean = false,
     onClick: () -> Unit
@@ -2110,6 +2146,7 @@ private fun TabItem(
     Column(
         modifier = modifier
             .padding(horizontal = 2.dp)
+            .focusOnPointerPress(focusRequester)
             .glassSurface(
                 shape = shape,
                 focused = focused,
@@ -2126,6 +2163,7 @@ private fun TabItem(
                 this.selected = selected
             }
             .clickable {
+                runCatching { focusRequester.requestFocus() }
                 sounds.select()
                 onClick()
             }

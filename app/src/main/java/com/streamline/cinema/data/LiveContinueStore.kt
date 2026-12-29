@@ -47,4 +47,34 @@ class LiveContinueStore(file: File) {
     }.getOrNull()
 
     fun clear() { runCatching { file.delete() } }
+
+    fun backupJson(): JSONObject? = load()?.let { entry ->
+        JSONObject().apply {
+            put("channelId", entry.channelId)
+            put("channelName", entry.channelName)
+            put("positionMs", entry.positionMs)
+            put("savedAtMs", entry.savedAtMs)
+            put("posterUrl", entry.posterUrl ?: JSONObject.NULL)
+        }
+    }
+
+    fun restoreBackup(o: JSONObject?) {
+        if (o == null) {
+            clear()
+            return
+        }
+        val id = o.optString("channelId")
+        if (id.isBlank()) {
+            clear()
+            return
+        }
+        save(
+            channelId = id,
+            channelName = o.optString("channelName").ifBlank { id },
+            positionMs = o.optLong("positionMs").coerceAtLeast(0L),
+            savedAtMs = o.optLong("savedAtMs"),
+            posterUrl = if (o.isNull("posterUrl")) null else
+                o.optString("posterUrl").takeIf { it.isNotBlank() }
+        )
+    }
 }

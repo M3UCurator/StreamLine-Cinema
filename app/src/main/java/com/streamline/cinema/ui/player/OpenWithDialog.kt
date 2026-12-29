@@ -54,6 +54,7 @@ import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
+import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.delay
 
@@ -299,7 +300,7 @@ private fun OpenWithRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusOnPointerPress(focusRequester)
             .glassSurface(
                 shape = RoundedCornerShape(CinemaDimens.ControlRadius),
                 focused = focused,

@@ -104,6 +104,7 @@ import com.streamline.cinema.ui.SectionHeader
 import com.streamline.cinema.ui.SkeletonRail
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
+import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.focusScale
 import com.streamline.cinema.ui.formatRuntime
 import com.streamline.cinema.ui.glassSurface
@@ -441,6 +442,7 @@ fun HomeScreen(
                         val titleBlock = with(LocalDensity.current) { (style.titleLineHeight * 2).toDp() }
                         val metaBlock = with(LocalDensity.current) { (style.metaSize * 1.3f).toDp() }
                         var seeAllFocused by remember { mutableStateOf(false) }
+                        val seeAllFocus = remember { FocusRequester() }
                         val sounds = LocalUiSounds.current
                         Column(
                             modifier = Modifier.width(style.continueWidth)
@@ -456,12 +458,14 @@ fun HomeScreen(
                                         scale = FocusScale.CARD,
                                         sheen = 0.6f
                                     )
+                                    .focusOnPointerPress(seeAllFocus)
                                     .focusable()
                                     .onFocusChanged {
                                         seeAllFocused = it.isFocused
                                         if (it.isFocused) sounds.focus()
                                     }
                                     .clickable {
+                                        runCatching { seeAllFocus.requestFocus() }
                                         sounds.select()
                                         onNavigate(AppTab.MOVIES)
                                     },
@@ -978,6 +982,7 @@ private fun LiveContinueCard(
     modifier: Modifier = Modifier
 ) {
     var focused by remember { mutableStateOf(false) }
+    val cardFocus = remember { FocusRequester() }
     val sounds = LocalUiSounds.current
     val style = LocalPosterStyle.current
     val cardShape = RoundedCornerShape(CinemaDimens.CardRadius)
@@ -986,11 +991,13 @@ private fun LiveContinueCard(
             .width(style.continueWidth)
             .zIndex(if (focused) 2f else 0f)
             .focusScale(focused, FocusScale.CARD)
+            .focusOnPointerPress(cardFocus)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
             }
             .clickable {
+                runCatching { cardFocus.requestFocus() }
                 sounds.select()
                 onClick()
             }

@@ -96,6 +96,7 @@ import com.streamline.cinema.ui.SkeletonBox
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.TvTextField
+import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.rememberScreenListState
 import com.streamline.cinema.ui.player.liveContinueAllowed
@@ -1298,11 +1299,13 @@ private fun LiveSidebarRow(
 ) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
+    val fallbackFocus = remember { FocusRequester() }
+    val rowFocus = focusRequester ?: fallbackFocus
     Box(
         Modifier
             .fillMaxWidth()
             .height(42.dp)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusOnPointerPress(rowFocus)
             .then(
                 if (onMove != null) {
                     Modifier.onKeyEvent { event ->
@@ -1344,11 +1347,13 @@ private fun LiveSidebarRow(
             }
             .combinedClickable(
                 onClick = {
+                    runCatching { rowFocus.requestFocus() }
                     sounds.select()
                     onClick()
                 },
                 onLongClick = onLongClick?.let {
                     {
+                        runCatching { rowFocus.requestFocus() }
                         sounds.select()
                         it()
                     }
@@ -1482,7 +1487,7 @@ private fun LiveChannelRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
-            .focusRequester(rowFocus)
+            .focusOnPointerPress(rowFocus)
             .onKeyEvent { event ->
                 if (!arranging || event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
@@ -1516,11 +1521,13 @@ private fun LiveChannelRow(
             .combinedClickable(
                 onClick = {
                     if (!arranging) {
+                        runCatching { rowFocus.requestFocus() }
                         sounds.select()
                         onClick()
                     }
                 },
                 onLongClick = {
+                    runCatching { rowFocus.requestFocus() }
                     sounds.select()
                     onShowActions()
                 }
@@ -1828,13 +1835,15 @@ private fun GuideRow(
 ) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
+    val fallbackFocus = remember { FocusRequester() }
+    val rowFocus = focusRequester ?: fallbackFocus
     val rowShape = RoundedCornerShape(CinemaDimens.RowRadius)
     val now = nowNext?.now
     val next = nowNext?.next
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .focusOnPointerPress(rowFocus)
             .glassSurface(
                 shape = rowShape,
                 focused = focused,
@@ -1859,6 +1868,7 @@ private fun GuideRow(
                 }
             }
             .clickable {
+                runCatching { rowFocus.requestFocus() }
                 sounds.select()
                 onClick()
             }

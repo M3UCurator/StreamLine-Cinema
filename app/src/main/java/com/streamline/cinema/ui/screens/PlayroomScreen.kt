@@ -696,7 +696,7 @@ private fun PlayroomModal(
                         url = detail.posterUrl ?: seed.posterUrl,
                         title = detail.title,
                         modifier = Modifier
-                            .width(posterStyle.featureWidth)
+                            .width(posterStyle.cardWidth)
                             .aspectRatio(posterStyle.aspectRatio)
                             .glassFrame(RoundedCornerShape(CinemaDimens.CardRadius))
                     )

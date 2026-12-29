@@ -568,7 +568,7 @@ fun DetailScreen(
                 ) {
                     Box(
                         Modifier
-                            .width(260.dp)
+                            .width(posterStyle.cardWidth)
                             .aspectRatio(posterStyle.aspectRatio)
                             .glassFrame(RoundedCornerShape(CinemaDimens.CardRadius))
                     ) {

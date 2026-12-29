@@ -969,10 +969,14 @@ fun List<CatalogItem>.sortedFor(mode: SortMode): List<CatalogItem> = when (mode)
     SortMode.YEAR -> sortedByDescending { it.year ?: "" }
 }
 
-/** Newest release first; undated titles fall below dated ones, newest imports break ties. */
-fun List<CatalogItem>.sortedByNewest(): List<CatalogItem> =
-    sortedWith(
-        compareByDescending<CatalogItem> { it.releaseDate.orEmpty() }
+/** Current-year titles first, then newest release first; undated titles fall
+ *  below dated ones, newest imports break ties. */
+fun List<CatalogItem>.sortedByNewest(): List<CatalogItem> {
+    val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
+    return sortedWith(
+        compareByDescending<CatalogItem> { it.releaseDate?.take(4) == currentYear }
+            .thenByDescending { it.releaseDate.orEmpty() }
             .thenByDescending { it.year.orEmpty() }
             .thenByDescending { it.addedAt }
     )
+}

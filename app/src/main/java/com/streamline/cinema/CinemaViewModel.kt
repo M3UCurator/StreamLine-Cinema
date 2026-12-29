@@ -9,6 +9,7 @@ import com.streamline.cinema.data.AddonSource
 import com.streamline.cinema.data.AppSettings
 import com.streamline.cinema.data.CatalogExtra
 import com.streamline.cinema.data.CatalogItem
+import com.streamline.cinema.data.sortedByNewest
 import com.streamline.cinema.data.CinemaDns
 import com.streamline.cinema.data.CinemaProfile
 import com.streamline.cinema.data.DnsMode
@@ -605,6 +606,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
 
         val localFallback = storeItems
             .filter { item -> item.key != anchor.key && item.genres.any { it in anchor.genres } }
+            .sortedByNewest()
             .take(14)
         if (!settings.value.hasTmdbAccess) {
             _home.update { it.copy(becauseTitle = anchor.title, because = localFallback) }
@@ -616,6 +618,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                 .onSuccess { remote ->
                     val filtered = rankByLanguage(remote, settings.value.effectiveRankingLanguage())
                         .filter { it.visibleTo(profile, kidsMode.approved.value) }
+                        .sortedByNewest()
                         .take(14)
                     _home.update {
                         it.copy(

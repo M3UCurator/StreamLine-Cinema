@@ -72,6 +72,7 @@ import com.streamline.cinema.data.EpgGuide
 import com.streamline.cinema.data.EpgNowNext
 import com.streamline.cinema.data.EpgProgram
 import com.streamline.cinema.data.LiveCatalog
+import com.streamline.cinema.data.DEAD_CHANNEL_FAILURES
 import com.streamline.cinema.data.LiveChannel
 import com.streamline.cinema.data.LiveSourceKind
 import com.streamline.cinema.data.PlaybackOption
@@ -97,6 +98,8 @@ import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.TvTextField
 import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.rememberScreenListState
+import com.streamline.cinema.ui.player.liveContinueAllowed
+import com.streamline.cinema.ui.player.liveContinueResumePosition
 import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -126,7 +129,7 @@ private data class LiveSidebarEntry(
 @Composable
 fun LiveScreen(
     vm: CinemaViewModel,
-    onPlay: (PlaybackOption, String, List<LiveChannel>, Int) -> Unit,
+    onPlay: (PlaybackOption, String, List<LiveChannel>, Int, Long) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val live by vm.live.collectAsState()
@@ -197,8 +200,14 @@ fun LiveScreen(
         (context.applicationContext as StreamLineApp).container.liveContinue
     }
     val liveContinueEntry = remember(liveContinueStore) { liveContinueStore.load() }
-    val liveContinueChannel = remember(liveContinueEntry, live.channels) {
-        liveContinueEntry?.let { entry -> live.channels.firstOrNull { it.key == entry.channelId } }
+    val liveContinueChannel = remember(
+        liveContinueEntry, live.channels, live.allChannels, profile.isKids, approvedIds
+    ) {
+        liveContinueEntry?.let { entry ->
+            if (!liveContinueAllowed(profile.isKids, approvedIds, entry.channelId)) return@let null
+            live.channels.firstOrNull { it.key == entry.channelId }
+                ?: live.allChannels.firstOrNull { it.key == entry.channelId }
+        }
     }
     // Full playlist (minus hidden/kids-restricted) handed to the player so the
     // sidebar can jump across every category, not just the filtered view.
@@ -503,13 +512,14 @@ fun LiveScreen(
                 onTune = { channel ->
                     vm.resolveLive(channel) { option ->
                         if (option != null) {
-                            liveContinueStore.save(channel.key, channel.name)
+                            liveContinueStore.save(channel.key, channel.name, posterUrl = channel.poster)
                             showGuide = false
                             onPlay(
                                 option,
                                 channel.name,
                                 playerChannels,
-                                playerChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0)
+                                playerChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0),
+                                -1L
                             )
                         }
                     }
@@ -738,12 +748,20 @@ fun LiveScreen(
                                         onClick = {
                                             vm.resolveLive(liveContinueChannel) { option ->
                                                 if (option != null) {
-                                                    liveContinueStore.save(liveContinueChannel.key, liveContinueChannel.name)
+                                                    val entry = liveContinueEntry
+                                                    val resumeMs = if (entry != null && entry.channelId == liveContinueChannel.key) {
+                                                        liveContinueResumePosition(
+                                                            entry.savedAtMs,
+                                                            System.currentTimeMillis(),
+                                                            entry.positionMs
+                                                        )
+                                                    } else -1L
                                                     onPlay(
                                                         option,
                                                         liveContinueChannel.name,
                                                         playerChannels,
-                                                        playerChannels.indexOfFirst { it.key == liveContinueChannel.key }.coerceAtLeast(0)
+                                                        playerChannels.indexOfFirst { it.key == liveContinueChannel.key }.coerceAtLeast(0),
+                                                        resumeMs
                                                     )
                                                 }
                                             }
@@ -882,6 +900,7 @@ fun LiveScreen(
                                                     channel = channel,
                                                     busy = live.resolving == channel.key,
                                                     dead = channel.key in deadKeys,
+                                                    deadFailures = health[channel.key]?.failures ?: 0,
                                                     now = epg.guide.nowNext(channel.epgId, channel.name, nowMs)?.now,
                                                     nowMs = nowMs,
                                                     favorite = channel.key in livePrefs.favorites,
@@ -900,13 +919,18 @@ fun LiveScreen(
                                                     onClick = {
                                                         vm.resolveLive(channel) { option ->
                                                             if (option != null) {
-                                                                liveContinueStore.save(channel.key, channel.name)
+                                                                liveContinueStore.save(
+                                                                    channel.key,
+                                                                    channel.name,
+                                                                    posterUrl = channel.poster
+                                                                )
                                                                 // Hand the whole list to the player so arrows can surf channels.
                                                                 onPlay(
                                                                     option,
                                                                     channel.name,
                                                                     playerChannels,
-                                                                    playerChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0)
+                                                                    playerChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0),
+                                                                    -1L
                                                                 )
                                                             }
                                                         }
@@ -1429,6 +1453,7 @@ private fun LiveChannelRow(
     channel: LiveChannel,
     busy: Boolean,
     dead: Boolean,
+    deadFailures: Int,
     now: EpgProgram?,
     nowMs: Long,
     favorite: Boolean,
@@ -1482,7 +1507,7 @@ private fun LiveChannelRow(
                 contentDescription = buildString {
                     append("$number, ${channel.name}")
                     if (favorite) append(", saved")
-                    if (dead) append(", marked dead")
+                    if (dead) append(", marked dead after $deadFailures failed tries")
                     now?.let { append(", now ${it.title}") }
                     if (arranging) append(", arranging, use up and down to move")
                     append(", hold OK for actions")
@@ -1543,7 +1568,7 @@ private fun LiveChannelRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            if (dead) LiveRowTag("DEAD", Cinema.Offline)
+            if (dead) LiveRowTag("DEAD $deadFailures/$DEAD_CHANNEL_FAILURES", Cinema.Offline)
             if (busy) LiveRowTag("TUNING", Cinema.Pinging)
             if (favorite) {
                 AppIconGlyph(

@@ -77,6 +77,7 @@ import com.streamline.cinema.data.CacheCleaner
 import com.streamline.cinema.data.CinemaDns
 import com.streamline.cinema.data.ContentCountry
 import com.streamline.cinema.data.ContentLanguage
+import com.streamline.cinema.data.DEAD_CHANNEL_FAILURES
 import com.streamline.cinema.data.DecoderType
 import com.streamline.cinema.data.DeviceProfile
 import com.streamline.cinema.data.DnsMode
@@ -192,9 +193,12 @@ fun SettingsScreen(
     val syncState by vm.sync.collectAsState()
     val importSources by vm.sources.collectAsState()
     val channelHealth by vm.channelHealth.collectAsState()
-    val deadChannels = remember(channelHealth) {
-        channelHealth.filterValues { it.dead }.keys
+    val deadEntries = remember(channelHealth) {
+        channelHealth.filterValues { it.dead }.entries
+            .map { it.key to it.value }
+            .sortedByDescending { it.second.lastFailureAt }
     }
+    val deadChannels = remember(deadEntries) { deadEntries.map { it.first } }
     var confirmClearApproved by remember { mutableStateOf(false) }
     var iptvUrl by remember { mutableStateOf("") }
     var iptvName by remember { mutableStateOf("") }
@@ -1406,21 +1410,43 @@ fun SettingsScreen(
                         ) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
-                                Text(
-                                    if (deadChannels.isEmpty()) {
-                                        "Every cached channel answered its last probe. Failed channels " +
-                                            "stay listed until you forget them."
-                                    } else {
-                                        "${deadChannels.size} channel(s) failed repeated probes and are hidden " +
-                                            "from Live. Forgetting them drops their entries and logos."
-                                    },
-                                    color = Cinema.TextSecondary,
-                                    fontSize = 11.sp,
-                                    lineHeight = 16.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        if (deadChannels.isEmpty()) {
+                                            "Every cached channel answered its last probe. Failed channels " +
+                                                "stay listed until you forget them."
+                                        } else {
+                                            "${deadChannels.size} channel(s) failed repeated probes and are hidden " +
+                                                "from Live. Forgetting them drops their entries and logos."
+                                        },
+                                        color = Cinema.TextSecondary,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    if (deadEntries.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        deadEntries.take(12).forEach { (key, entry) ->
+                                            Text(
+                                                "•  ${entry.label.ifBlank { key }} · " +
+                                                    "${entry.failures}/$DEAD_CHANNEL_FAILURES failed tries",
+                                                color = Cinema.Offline,
+                                                fontSize = 11.sp,
+                                                lineHeight = 15.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (deadEntries.size > 12) {
+                                            Text(
+                                                "+ ${deadEntries.size - 12} more",
+                                                color = Cinema.TextMuted,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                    }
+                                }
                                 TvButton(
                                     label = "FORGET DEAD",
                                     glyph = "⌫",

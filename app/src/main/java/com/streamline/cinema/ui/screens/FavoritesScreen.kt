@@ -21,8 +21,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,17 +40,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.streamline.cinema.CinemaViewModel
+import com.streamline.cinema.data.AddonFilters
+import com.streamline.cinema.data.BROWSE_GENRES
 import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.JsonBackup
 import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.Season
+import com.streamline.cinema.data.SortMode
 import com.streamline.cinema.data.newEpisodeCount
+import com.streamline.cinema.data.sortedFor
 import com.streamline.cinema.data.trackedSeasons
 import com.streamline.cinema.data.watchedEpisodesFor
 import com.streamline.cinema.ui.AppIcon
@@ -104,6 +105,9 @@ fun FavoritesScreen(
     val watchedMarks by vm.watchedEpisodes.collectAsState()
 
     var filter by rememberSaveable { mutableStateOf(FavoriteFilter.ALL) }
+    var sortMode by rememberSaveable { mutableStateOf(SortMode.RECENT) }
+    var selectedGenre by rememberSaveable { mutableStateOf("") }
+    var selectedYear by rememberSaveable { mutableStateOf("") }
     var managing by rememberSaveable { mutableStateOf(false) }
     // Title waiting on the confirm-remove dialog; null keeps the dialog hidden.
     var pendingRemove by remember { mutableStateOf<CatalogItem?>(null) }
@@ -134,12 +138,21 @@ fun FavoritesScreen(
     LaunchedEffect(Unit) { vm.sniffFavoriteEpisodes() }
     RestoreSurfaceFocus(FavoritesGridKey)
 
-    val filtered = remember(saved, filter) {
-        when (filter) {
-            FavoriteFilter.ALL -> saved
-            FavoriteFilter.MOVIES -> saved.filter { it.type == MediaType.MOVIE }
-            FavoriteFilter.SHOWS -> saved.filter { it.type == MediaType.TV }
-        }
+    val filterActive = selectedGenre.isNotBlank() || selectedYear.isNotBlank()
+    val filtered = remember(saved, filter, selectedGenre, selectedYear, sortMode) {
+        saved
+            .filter {
+                when (filter) {
+                    FavoriteFilter.ALL -> true
+                    FavoriteFilter.MOVIES -> it.type == MediaType.MOVIE
+                    FavoriteFilter.SHOWS -> it.type == MediaType.TV
+                }
+            }
+            .filter { item ->
+                AddonFilters.genreMatches(item.genres, selectedGenre, item.type) &&
+                    AddonFilters.yearMatches(item.year, selectedYear)
+            }
+            .sortedFor(sortMode)
     }
     val progressByKey = remember(progress) {
         progress.values.groupBy { it.groupKey }.mapValues { (_, entries) ->
@@ -342,23 +355,21 @@ fun FavoritesScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("FILTER", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-                Spacer(Modifier.width(12.dp))
-                val filterRowState = rememberScreenListState("$FavoritesGridKey.filter")
-                val filterSnap = rememberSnapFlingBehavior(lazyListState = filterRowState)
-                // Chips scroll and snap with 8 dp gaps, so PILL growth never
-                // overlaps a neighbour and the row cannot clip at large text.
-                LazyRow(
-                    state = filterRowState,
-                    flingBehavior = filterSnap,
-                    modifier = Modifier
-                        .weight(1f)
-                        .selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    items(FavoriteFilter.entries, key = { it.name }) { option ->
+            val filterRowState = rememberScreenListState("$FavoritesGridKey.filter")
+            val filterSnap = rememberSnapFlingBehavior(lazyListState = filterRowState)
+            // One row for the whole screen: type, sort, genre and year. Chips
+            // scroll and snap with 8 dp gaps, so PILL growth never overlaps a
+            // neighbour and the row cannot clip at large text.
+            LazyRow(
+                state = filterRowState,
+                flingBehavior = filterSnap,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                item(key = "filterLabelType") { FilterGroupLabel("TYPE") }
+                FavoriteFilter.entries.forEach { option ->
+                    item(key = option.name) {
                         Chip(
                             label = option.label,
                             selected = filter == option,
@@ -367,6 +378,55 @@ fun FavoritesScreen(
                                 filterFirstFocus
                             } else {
                                 null
+                            }
+                        )
+                    }
+                }
+                item(key = "filterLabelSort") { FilterGroupLabel("SORT", start = 12.dp) }
+                SortMode.entries.forEach { mode ->
+                    item(key = "sort-${mode.name}") {
+                        Chip(
+                            label = mode.label,
+                            selected = sortMode == mode,
+                            onClick = { sortMode = mode }
+                        )
+                    }
+                }
+                item(key = "filterLabelGenre") { FilterGroupLabel("GENRE", start = 12.dp) }
+                item(key = "genre-all") {
+                    Chip(
+                        label = "All",
+                        selected = selectedGenre.isBlank(),
+                        onClick = { selectedGenre = "" }
+                    )
+                }
+                BROWSE_GENRES.forEach { genre ->
+                    item(key = "genre-${genre.name}") {
+                        Chip(
+                            label = genre.name,
+                            selected = selectedGenre == genre.name,
+                            onClick = {
+                                selectedGenre = if (selectedGenre == genre.name) "" else genre.name
+                            }
+                        )
+                    }
+                }
+                item(key = "filterLabelYear") { FilterGroupLabel("YEAR", start = 12.dp) }
+                item(key = "year-all") {
+                    Chip(
+                        label = "All",
+                        selected = selectedYear.isBlank(),
+                        onClick = { selectedYear = "" }
+                    )
+                }
+                (2026 downTo 2020).forEach { year ->
+                    val value = year.toString()
+                    item(key = "year-$value") {
+                        Chip(
+                            label = value,
+                            selected = selectedYear == value,
+                            onClick = {
+                                selectedYear = if (selectedYear == value) "" else value
                             }
                         )
                     }
@@ -412,6 +472,8 @@ fun FavoritesScreen(
                         val (title, message) = when {
                             saved.isEmpty() -> "No favorites yet" to
                                 "Star a movie or TV show to collect it here."
+                            filterActive -> "No favorites match these filters" to
+                                "Change or clear the genre or year filter to see your favorites."
                             filter == FavoriteFilter.MOVIES -> "No favorite movies" to
                                 "Open Movies and add one to this list."
                             else -> "No favorite series" to
@@ -420,11 +482,23 @@ fun FavoritesScreen(
                         EmptyState(
                             title = title,
                             message = message,
-                            actionLabel = if (saved.isNotEmpty()) "SHOW ALL FAVORITES" else null,
-                            onAction = if (saved.isNotEmpty()) {
-                                { filter = FavoriteFilter.ALL }
-                            } else {
-                                null
+                            actionLabel = when {
+                                saved.isEmpty() -> null
+                                filterActive -> "CLEAR FILTERS"
+                                else -> "SHOW ALL FAVORITES"
+                            },
+                            onAction = when {
+                                saved.isEmpty() -> null
+                                filterActive -> {
+                                    {
+                                        selectedGenre = ""
+                                        selectedYear = ""
+                                        filter = FavoriteFilter.ALL
+                                    }
+                                }
+                                else -> {
+                                    { filter = FavoriteFilter.ALL }
+                                }
                             }
                         )
                     }

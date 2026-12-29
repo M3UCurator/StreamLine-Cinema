@@ -185,6 +185,7 @@ import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.PosterImage
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
+import com.streamline.cinema.ui.formatRuntime
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -284,6 +285,8 @@ private const val BUFFER_SETTLE_MS = 400L
 // How often the running playhead is written while a film plays. Pause, stop,
 // lifecycle leave and back save at once; this bounds loss on a force-kill.
 private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
+// How often the live channel and its playhead are saved while it plays.
+private const val LIVE_CONTINUE_SAVE_INTERVAL_MS = 10_000L
 
 // The three settings the load control is built from. They reach the player
 // only once the selection has settled, so one pick costs one rebuild.
@@ -650,6 +653,18 @@ fun PlayerScreen(
     // own resume point and is consumed once so reloads do not jump again.
     var startOverrideMs by remember(itemKey, directUrl) { mutableStateOf(startPositionOverrideMs) }
     var startOverrideApplied by remember(itemKey, directUrl) { mutableStateOf(false) }
+    // A live continue resumes behind the edge; keep the drift watcher from
+    // pulling it forward until the viewer seeks or picks Jump to live.
+    var liveResumeHeld by remember(itemKey, directUrl) { mutableStateOf(false) }
+    // The channel key this player was opened on with a saved live position.
+    var liveResumeChannelKey by remember(channels) {
+        mutableStateOf(
+            if (channels.isNotEmpty() && startPositionOverrideMs != null && startPositionOverrideMs > 0) {
+                channels.getOrNull(liveIndex)?.key
+            } else null
+        )
+    }
+    var lastLiveContinueSaveAt by remember { mutableLongStateOf(0L) }
 
     var brightness by remember { mutableFloatStateOf(1f) }
     var contrast by remember { mutableFloatStateOf(1f) }
@@ -1144,12 +1159,24 @@ fun PlayerScreen(
         if (!progressSaveThrottle.shouldSave(force)) return
         persistProgress(repository, activePlan, progressEpisodeTitle.value, target)
     }
+    fun saveLiveContinue(force: Boolean = false) {
+        if (!isLive) return
+        val ch = channels.getOrNull(liveIndex) ?: return
+        if (!shouldSaveLiveContinue(isLive, liveIndex, tunedIndex)) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastLiveContinueSaveAt < LIVE_CONTINUE_SAVE_INTERVAL_MS) return
+        lastLiveContinueSaveAt = now
+        val livePosition = runCatching { playerOrNull?.currentPosition ?: 0L }.getOrDefault(0L)
+        val position = maxOf(lastKnownPositionMs, livePosition).coerceAtLeast(0L)
+        app?.container?.liveContinue?.save(ch.key, ch.name, position, now, ch.poster)
+    }
     // Save before leaving so the player is still alive when its position and
     // duration are read. Waiting for composition disposal can read them after
     // the instance has already been released.
     fun leavePlayer() {
         if (exitRequested) return
         saveProgressThrottled(force = true)
+        saveLiveContinue(force = true)
         requestExit()
     }
     LaunchedEffect(exitRequested) {
@@ -1450,7 +1477,20 @@ fun PlayerScreen(
     // Surface it like a failed tune; RELOAD keeps the VOD playhead.
     fun recordLiveFailure() {
         if (!isLive) return
-        channels.getOrNull(liveIndex)?.let { app?.container?.channelHealth?.recordFailure(it.key) }
+        channels.getOrNull(liveIndex)?.let {
+            app?.container?.channelHealth?.recordFailure(it.key, it.name)
+        }
+    }
+
+    fun deadChannelsBetween(from: Int, to: Int): Int {
+        if (from == to) return 0
+        val health = app?.container?.channelHealth ?: return 0
+        val lo = minOf(from, to) + 1
+        val hi = maxOf(from, to) - 1
+        if (lo > hi) return 0
+        return (lo..hi).count { index ->
+            channels.getOrNull(index)?.let { health.isDead(it.key) } == true
+        }
     }
 
     /**
@@ -1653,7 +1693,7 @@ fun PlayerScreen(
             nativeError = null
             failoverNote = null
         } else {
-            app?.container?.channelHealth?.recordFailure(channel.key)
+            app?.container?.channelHealth?.recordFailure(channel.key, channel.name)
             failoverNote = when {
                 resolved?.externalOnly == true ->
                     "${channel.name} only plays in an external player (UDP/RTP/RTSP) · " +
@@ -1671,8 +1711,10 @@ fun PlayerScreen(
             // stall the viewer on the previous channel.
             val nextIndex = liveIndexAfter(tunedIndex, 1)
             if (nextIndex in channels.indices && nextIndex != tunedIndex) {
+                val skipped = deadChannelsBetween(tunedIndex, nextIndex)
                 liveIndex = nextIndex
-                failoverNote = "${channel.name} failed · trying ${channels[nextIndex].name}"
+                failoverNote = "${channel.name} failed · trying ${channels[nextIndex].name}" +
+                    if (skipped > 0) " · skipped $skipped dead" else ""
             }
         }
     }
@@ -1924,6 +1966,7 @@ fun PlayerScreen(
                 // in the same app session, even while buffering.
                 if (!playing && target.playbackState != Player.STATE_IDLE) {
                     saveProgressThrottled(force = true)
+                    if (isLive && lastKnownPositionMs > 0) saveLiveContinue(force = true)
                 }
             }
 
@@ -2279,7 +2322,7 @@ fun PlayerScreen(
         onDispose { target.removeListener(listener) }
     }
 
-    LiveDriftWatcher(playerOrNull, isLive, isPlaying, lastUserSeekAt) {
+    LiveDriftWatcher(playerOrNull, isLive, isPlaying, lastUserSeekAt, liveResumeHeld) {
         healthResetToken++
         externalMessage = "Jumped to live"
     }
@@ -2323,7 +2366,9 @@ fun PlayerScreen(
         delay(CHANNEL_HEALTH_SUCCESS_MS)
         val target = playerOrNull ?: return@LaunchedEffect
         if (!target.isPlaying || target.playbackState != Player.STATE_READY) return@LaunchedEffect
-        channels.getOrNull(liveIndex)?.let { app?.container?.channelHealth?.recordSuccess(it.key) }
+        channels.getOrNull(liveIndex)?.let {
+            app?.container?.channelHealth?.recordSuccess(it.key, it.name)
+        }
     }
 
     // Lifecycle guard: stop releasing playback when the activity leaves the screen
@@ -2355,6 +2400,7 @@ fun PlayerScreen(
                     handoffProof.leaveForeground(SystemClock.elapsedRealtime())
                     resumeOnStart = target.playWhenReady
                     if (isLive || target.isCurrentMediaItemLive) {
+                        saveLiveContinue(force = true)
                         runCatching { target.stop() }
                     } else {
                         saveProgressThrottled(force = true)
@@ -2673,7 +2719,13 @@ fun PlayerScreen(
             // An explicit resume point (retry, failover, native fallback,
             // manual reload) is honoured even a few seconds in; only a plan
             // start or a carried playhead skips the sub-5 s floor.
-            if (pending != null || override != null || seek > 5_000) target.seekTo(seek)
+            if (pending != null || override != null || seek > 5_000) {
+                target.seekTo(seek)
+                if (isLive) {
+                    lastUserSeekAt = SystemClock.elapsedRealtime()
+                    if (override != null) liveResumeHeld = override > 0
+                }
+            }
             target.playWhenReady = true
             preparedReloadToken = reloadToken
         }.onFailure {
@@ -2902,7 +2954,17 @@ fun PlayerScreen(
     LaunchedEffect(liveChannel?.key, isLive, tunedIndex) {
         val ch = liveChannel ?: return@LaunchedEffect
         if (!shouldSaveLiveContinue(isLive, liveIndex, tunedIndex)) return@LaunchedEffect
-        app?.container?.liveContinue?.save(ch.key, ch.name, lastKnownPositionMs, System.currentTimeMillis())
+        // A resume already carries a playhead; do not replace it with zero
+        // while the first seek is still on its way.
+        if (ch.key == liveResumeChannelKey) return@LaunchedEffect
+        app?.container?.liveContinue?.save(ch.key, ch.name, 0L, System.currentTimeMillis(), ch.poster)
+    }
+    LaunchedEffect(isLive, tunedIndex) {
+        if (!isLive) return@LaunchedEffect
+        while (true) {
+            delay(LIVE_CONTINUE_SAVE_INTERVAL_MS)
+            saveLiveContinue(force = true)
+        }
     }
     // The live row owns its 1 s clock. Resolve the guide at the timestamp the
     // row passes so the root does not recompose every second.
@@ -2957,6 +3019,7 @@ fun PlayerScreen(
                 val limit = if (active.duration > 0) active.duration else Long.MAX_VALUE
                 active.seekTo((active.currentPosition + 10_000).coerceAtMost(limit))
                 lastUserSeekAt = SystemClock.elapsedRealtime()
+                liveResumeHeld = false
                 healthResetToken++
                 interaction++
                 true
@@ -2964,6 +3027,7 @@ fun PlayerScreen(
             KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> {
                 active.seekTo((active.currentPosition - 10_000).coerceAtLeast(0))
                 lastUserSeekAt = SystemClock.elapsedRealtime()
+                liveResumeHeld = false
                 healthResetToken++
                 interaction++
                 true
@@ -3130,6 +3194,7 @@ fun PlayerScreen(
         positionMs = target
         notePlayhead(target)
         lastUserSeekAt = SystemClock.elapsedRealtime()
+        liveResumeHeld = false
         healthResetToken++
         saveProgressThrottled()
         interaction++
@@ -3166,10 +3231,14 @@ fun PlayerScreen(
             interaction++
             return
         }
+        val skippedDead = deadChannelsBetween(liveIndex, target)
+        saveLiveContinue(force = true)
+        liveResumeChannelKey = null
         skipNotice = null
         numberBuffer = ""
         numberBufferJob?.cancel()
         numberBufferJob = null
+        liveResumeHeld = false
         liveIndex = target
         optionIndex = 0
         failedIndices = emptySet()
@@ -3179,13 +3248,16 @@ fun PlayerScreen(
         lastKnownPositionMs = 0L
         interaction++
         channels.getOrNull(target)?.let { channel ->
-            trickplayText = "CH ${target + 1}/${channels.size}  ·  ${channel.name}"
+            val skippedLabel = if (skippedDead > 0) "  ·  skipped $skippedDead dead" else ""
+            trickplayText = "CH ${target + 1}/${channels.size}  ·  ${channel.name}$skippedLabel"
             trickplayTick++
         }
     }
 
     fun tuneTo(index: Int) {
         if (!isLive || index !in channels.indices || index == liveIndex) return
+        saveLiveContinue(force = true)
+        liveResumeChannelKey = null
         // A new tune cancels the previous prefetch. The tuned channel is not
         // prefetched here: the tune effect resolves it through liveStream,
         // which shares an in-flight prefetch for the same channel. This keeps
@@ -3196,6 +3268,7 @@ fun PlayerScreen(
         numberBuffer = ""
         numberBufferJob?.cancel()
         numberBufferJob = null
+        liveResumeHeld = false
         liveIndex = index
         optionIndex = 0
         failedIndices = emptySet()
@@ -4832,6 +4905,7 @@ fun PlayerScreen(
                     }
                     isScrubbing = false
                     lastUserSeekAt = SystemClock.elapsedRealtime()
+                    liveResumeHeld = false
                     if (wasPlayingBeforeScrub) active?.play()
                     interaction++
                 },
@@ -4910,6 +4984,7 @@ fun PlayerScreen(
                             value = "Live edge",
                             closesMenu = true
                         ) {
+                            liveResumeHeld = false
                             if (jumpToLiveEdge(playerOrNull, isLive, userRequested = true)) {
                                 healthResetToken++
                                 externalMessage = "Jumped to live"
@@ -6331,12 +6406,13 @@ private fun LiveDriftWatcher(
     isLive: Boolean,
     isPlaying: Boolean,
     lastUserSeekAt: Long,
+    autoJumpPaused: Boolean,
     onJumped: () -> Unit
 ) {
     val jump by rememberUpdatedState(onJumped)
     val lastSeek by rememberUpdatedState(lastUserSeekAt)
-    LaunchedEffect(player, isLive, isPlaying) {
-        if (!isLive || !isPlaying) return@LaunchedEffect
+    LaunchedEffect(player, isLive, isPlaying, autoJumpPaused) {
+        if (!isLive || !isPlaying || autoJumpPaused) return@LaunchedEffect
         while (isActive) {
             delay(LIVE_DRIFT_CHECK_MS)
             if (SystemClock.elapsedRealtime() - lastSeek < LIVE_AUTO_JUMP_QUIET_MS) continue
@@ -6965,7 +7041,9 @@ private data class EpisodeSlot(
     val season: Int,
     val number: Int,
     val title: String?,
-    val stillUrl: String? = null
+    val stillUrl: String? = null,
+    val runtimeMinutes: Int? = null,
+    val overview: String? = null
 )
 
 private const val NEXT_UP_SECONDS = 8
@@ -7118,12 +7196,23 @@ private fun NextUpCard(
             }
         }
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(
-                "S${slot.season} E${slot.number}",
-                color = Cinema.Gold,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "S${slot.season} E${slot.number}",
+                    color = Cinema.Gold,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                formatRuntime(slot.runtimeMinutes)?.let { runtime ->
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        runtime,
+                        color = Cinema.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
             Text(
                 slot.title?.takeIf { it.isNotBlank() } ?: "Next episode",
                 color = Cinema.TextPrimary,
@@ -7132,6 +7221,17 @@ private fun NextUpCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            slot.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    overview,
+                    color = Cinema.TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 "Playing next in ${state.remainingSeconds}s",
@@ -7311,7 +7411,9 @@ private fun buildEpisodeSlots(item: CatalogItem): List<EpisodeSlot> =
                     season = season.number,
                     number = episode.number,
                     title = episode.title.takeIf { it.isNotBlank() },
-                    stillUrl = episode.stillUrl
+                    stillUrl = episode.stillUrl,
+                    runtimeMinutes = episode.runtimeMinutes,
+                    overview = episode.overview.takeIf { it.isNotBlank() }
                 )
             }
         }

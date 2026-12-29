@@ -1958,10 +1958,10 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Returns true when this failure just pushed the channel over the dead threshold. */
     fun recordChannelFailure(channel: LiveChannel): Boolean =
-        container.channelHealth.recordFailure(channel.key)
+        container.channelHealth.recordFailure(channel.key, channel.name)
 
     fun recordChannelSuccess(channel: LiveChannel) =
-        container.channelHealth.recordSuccess(channel.key)
+        container.channelHealth.recordSuccess(channel.key, channel.name)
 
     fun forgetDeadChannels(keys: Collection<String>) = container.channelHealth.forget(keys)
 

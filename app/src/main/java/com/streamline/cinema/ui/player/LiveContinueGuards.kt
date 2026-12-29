@@ -9,3 +9,7 @@ internal fun shouldWaitForLiveRefresh(loading: Boolean, nowMs: Long, deadlineMs:
 
 internal fun liveContinueResumePosition(savedAtMs: Long, nowMs: Long, positionMs: Long): Long =
     if (savedAtMs > 0 && nowMs - savedAtMs <= 5 * 60 * 1000) positionMs else -1L
+
+/** Kids profiles may continue only a channel a parent approved. */
+internal fun liveContinueAllowed(isKids: Boolean, approved: Set<String>, channelKey: String): Boolean =
+    !isKids || channelKey in approved

@@ -1,6 +1,7 @@
 package com.streamline.cinema.data
 
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -10,6 +11,48 @@ fun trackedSeasons(item: CatalogItem, sniffed: List<Season>?): List<Season> =
 
 fun todayStamp(now: Date = Date()): String =
     SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now)
+
+private fun shiftStamp(stamp: String, days: Int): String? {
+    val date = runCatching {
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(stamp)
+    }.getOrNull() ?: return null
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(
+        Calendar.getInstance().apply {
+            time = date
+            add(Calendar.DAY_OF_YEAR, days)
+        }.time
+    )
+}
+
+/** True when an episode row carries anything beyond its number. */
+fun Episode.hasDetails(): Boolean =
+    stillUrl != null || overview.isNotBlank() || runtimeMinutes != null ||
+        (title.isNotBlank() && title != "Episode $number")
+
+/**
+ * True while a cached season can stand in for a fresh fetch. A cache goes
+ * stale when a published episode is missing and a week has passed since the
+ * newest cached air date, or when a newly aired episode still has no details.
+ */
+fun Season.episodesAreFresh(today: String): Boolean {
+    val cached = episodes
+    if (cached.isEmpty() || cached.none { it.hasDetails() }) return false
+    if (episodeCount > cached.size) {
+        val lastAir = cached.mapNotNull { it.airDate?.takeIf { date -> date.length >= 10 } }
+            .filter { it <= today }
+            .maxOrNull() ?: return false
+        val staleAfter = shiftStamp(lastAir, 7) ?: return false
+        if (today >= staleAfter) return false
+    }
+    val recentStart = shiftStamp(today, -14)
+    val newlyAiredWithoutDetails = cached.any { episode ->
+        val air = episode.airDate?.takeIf { it.length >= 10 } ?: return@any false
+        if (air > today) return@any false
+        if (recentStart != null && air < recentStart) return@any false
+        !episode.hasDetails()
+    }
+    return !newlyAiredWithoutDetails
+}
 
 /** Blank air dates count as aired; specials are not part of tracking. */
 fun Season.airedEpisodes(today: String): List<Episode> =

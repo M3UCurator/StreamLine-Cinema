@@ -591,7 +591,7 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun FilterGroupLabel(text: String, start: Dp = 0.dp) {
+internal fun FilterGroupLabel(text: String, start: Dp = 0.dp) {
     Text(
         text = text,
         color = Cinema.TextMuted,

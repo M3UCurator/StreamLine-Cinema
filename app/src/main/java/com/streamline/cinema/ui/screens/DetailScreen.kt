@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import coil.imageLoader
 import coil.request.ImageRequest
 import androidx.compose.ui.platform.LocalContext
 import com.streamline.cinema.CinemaViewModel
@@ -78,6 +79,7 @@ import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.Season
 import com.streamline.cinema.data.SubtitleLanguageOption
 import com.streamline.cinema.data.WatchProgress
+import com.streamline.cinema.data.episodesAreFresh
 import com.streamline.cinema.data.isSeasonWatched
 import com.streamline.cinema.data.newEpisodeCount
 import com.streamline.cinema.data.nextUpEpisode
@@ -364,7 +366,7 @@ fun DetailScreen(
     }
     LaunchedEffect(selectedSeason, item.key, episodeRetry) {
         val season = item.seasons.firstOrNull { it.number == selectedSeason }
-        if (season != null && season.episodes.isNotEmpty() && season.episodes.any { it.stillUrl != null || it.overview.isNotBlank() || it.runtimeMinutes != null || (it.title.isNotBlank() && it.title != "Episode ${it.number}") }) {
+        if (season != null && season.episodesAreFresh(today)) {
             episodes = season.episodes
             episodesError = null
             return@LaunchedEffect
@@ -391,6 +393,60 @@ fun DetailScreen(
                 episodesError = t.message
             }
             episodesLoading = false
+        }
+    }
+
+    // Warm the next season in the background so a season change does not wait
+    // on the network, then keep its stills in Coil's disk cache.
+    LaunchedEffect(item.key, selectedSeason, item.isSeries, settings.hasTmdbAccess) {
+        if (!item.isSeries) return@LaunchedEffect
+        val next = item.seasons.filter { it.number > selectedSeason }.minByOrNull { it.number }
+            ?: return@LaunchedEffect
+        if (settings.hasTmdbAccess && !next.episodesAreFresh(today)) {
+            val loaded = try {
+                vm.loadSeasonEpisodes(item, next.number)
+            } catch (t: CancellationException) {
+                throw t
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            if (loaded.isNotEmpty()) {
+                item = item.copy(
+                    seasons = item.seasons.map { season ->
+                        if (season.number == next.number) {
+                            season.copy(
+                                episodes = loaded,
+                                episodeCount = if (season.episodeCount > 0) season.episodeCount else loaded.size
+                            )
+                        } else season
+                    }
+                )
+            }
+        }
+    }
+
+    val stillPrefetchUrls = remember(episodes, item.seasons, selectedSeason) {
+        val next = item.seasons.filter { it.number > selectedSeason }.minByOrNull { it.number }
+        ((episodes.ifEmpty { item.seasons.firstOrNull { it.number == selectedSeason }?.episodes.orEmpty() }) +
+            next?.episodes.orEmpty())
+            .mapNotNull { it.stillUrl?.takeIf { url -> url.isNotBlank() } }
+            .distinct()
+            .take(24)
+    }
+    val imageContext = LocalContext.current
+    val imageDensity = LocalDensity.current
+    LaunchedEffect(stillPrefetchUrls) {
+        if (stillPrefetchUrls.isEmpty()) return@LaunchedEffect
+        val width = with(imageDensity) { 148.dp.roundToPx() }
+        val height = with(imageDensity) { 84.dp.roundToPx() }
+        val loader = imageContext.imageLoader
+        stillPrefetchUrls.forEach { url ->
+            loader.enqueue(
+                ImageRequest.Builder(imageContext)
+                    .data(url)
+                    .size(width, height)
+                    .build()
+            )
         }
     }
 

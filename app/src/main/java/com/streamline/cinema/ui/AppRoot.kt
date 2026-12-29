@@ -60,6 +60,7 @@ import com.streamline.cinema.ui.screens.ProfilePinDialog
 import com.streamline.cinema.ui.screens.SettingsScreen
 import com.streamline.cinema.StreamLineApp
 import com.streamline.cinema.ui.player.shouldWaitForLiveRefresh
+import com.streamline.cinema.ui.player.liveContinueAllowed
 import com.streamline.cinema.ui.player.liveContinueResumePosition
 import kotlinx.coroutines.launch
 
@@ -68,6 +69,7 @@ fun AppRoot(vm: CinemaViewModel) {
     val settings by vm.settings.collectAsState()
     val updateState by vm.update.collectAsState()
     val profile by vm.activeProfile.collectAsState()
+    val approvedLiveIds by vm.kidsMode.approved.collectAsState()
     val context = LocalContext.current
     val view = LocalView.current
     var tab by rememberSaveable { mutableStateOf(AppTab.HOME) }
@@ -191,8 +193,8 @@ fun AppRoot(vm: CinemaViewModel) {
         }
     }
 
-    val launchLive: (PlaybackOption, String, List<LiveChannel>, Int) -> Unit =
-        { option, title, channels, index ->
+    val launchLive: (PlaybackOption, String, List<LiveChannel>, Int, Long) -> Unit =
+        { option, title, channels, index, startMs ->
             PlayerActivity.launchUrl(
                 context = context,
                 url = option.url,
@@ -201,7 +203,8 @@ fun AppRoot(vm: CinemaViewModel) {
                 channels = channels,
                 channelIndex = index,
                 drm = option.drm,
-                meta = option.meta
+                meta = option.meta,
+                startPositionMs = startMs
             )
         }
 
@@ -250,8 +253,10 @@ fun AppRoot(vm: CinemaViewModel) {
                                     while (shouldWaitForLiveRefresh(vm.live.value.loading, System.currentTimeMillis(), deadline)) {
                                         kotlinx.coroutines.delay(50)
                                     }
-                                    val channel = vm.live.value.channels.firstOrNull { it.key == channelId }
+                                    val channel = vm.live.value.allChannels.firstOrNull { it.key == channelId }
+                                        ?: vm.live.value.channels.firstOrNull { it.key == channelId }
                                         ?: return@launch
+                                    if (!liveContinueAllowed(profile.isKids, approvedLiveIds, channel.key)) return@launch
                                     val entry = (context.applicationContext as StreamLineApp).container.liveContinue.load()
                                     val resumePosition = if (entry != null && entry.channelId == channelId) liveContinueResumePosition(entry.savedAtMs, System.currentTimeMillis(), entry.positionMs) else -1L
                                     vm.resolveLive(channel) { option ->

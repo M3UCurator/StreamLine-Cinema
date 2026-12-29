@@ -10,7 +10,13 @@ class LiveContinueStore(file: File) {
 
     private val file: File = file
 
-    fun save(channelId: String, channelName: String, positionMs: Long = 0L, savedAtMs: Long = System.currentTimeMillis()) {
+    fun save(
+        channelId: String,
+        channelName: String,
+        positionMs: Long = 0L,
+        savedAtMs: Long = System.currentTimeMillis(),
+        posterUrl: String? = null
+    ) {
         runCatching {
             file.parentFile?.mkdirs()
             file.writeText(JSONObject().apply {
@@ -18,18 +24,26 @@ class LiveContinueStore(file: File) {
                 put("channelName", channelName)
                 put("positionMs", positionMs)
                 put("savedAtMs", savedAtMs)
+                put("posterUrl", posterUrl ?: JSONObject.NULL)
             }.toString())
         }
     }
 
-    data class Entry(val channelId: String, val channelName: String, val positionMs: Long, val savedAtMs: Long = 0L)
+    data class Entry(
+        val channelId: String,
+        val channelName: String,
+        val positionMs: Long,
+        val savedAtMs: Long = 0L,
+        val posterUrl: String? = null
+    )
 
     fun load(): Entry? = runCatching {
         if (!file.exists()) return null
         val o = JSONObject(file.readText())
         val id = o.optString("channelId")
         val name = o.optString("channelName")
-        if (id.isBlank()) null else Entry(id, name, o.optLong("positionMs"), o.optLong("savedAtMs"))
+        val poster = if (o.isNull("posterUrl")) null else o.optString("posterUrl").takeIf { it.isNotBlank() }
+        if (id.isBlank()) null else Entry(id, name, o.optLong("positionMs"), o.optLong("savedAtMs"), poster)
     }.getOrNull()
 
     fun clear() { runCatching { file.delete() } }

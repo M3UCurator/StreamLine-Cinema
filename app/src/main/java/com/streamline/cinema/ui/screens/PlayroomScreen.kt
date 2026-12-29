@@ -60,6 +60,8 @@ import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.ContentLanguage
 import com.streamline.cinema.data.EpgProgramHit
 import com.streamline.cinema.data.Episode
+import com.streamline.cinema.data.episodesAreFresh
+import com.streamline.cinema.data.todayStamp
 import com.streamline.cinema.data.ImportPresets
 import com.streamline.cinema.data.GenreSort
 import com.streamline.cinema.data.LanguageRule
@@ -107,7 +109,7 @@ fun PlayroomScreen(
     onOpenDetail: (CatalogItem) -> Unit,
     onPlay: (CatalogItem, Int?, Int?, String?) -> Unit,
     onOpenSettings: () -> Unit,
-    onPlayLive: (PlaybackOption, String, List<LiveChannel>, Int) -> Unit = { _, _, _, _ -> }
+    onPlayLive: (PlaybackOption, String, List<LiveChannel>, Int, Long) -> Unit = { _, _, _, _, _ -> }
 ) {
     val settings by vm.settings.collectAsState()
     val profile by vm.activeProfile.collectAsState()
@@ -451,7 +453,8 @@ fun PlayroomScreen(
                                                 option,
                                                 channel.name,
                                                 search.channels,
-                                                search.channels.indexOf(channel)
+                                                search.channels.indexOf(channel),
+                                                -1L
                                             )
                                         }
                                     }
@@ -473,7 +476,8 @@ fun PlayroomScreen(
                                                 option,
                                                 channel.name,
                                                 lineup,
-                                                lineup.indexOf(channel)
+                                                lineup.indexOf(channel),
+                                                -1L
                                             )
                                         }
                                     }
@@ -635,9 +639,9 @@ private fun PlayroomModal(
     LaunchedEffect(detail.key, seasonNumber) {
         val current = detail
         if (!current.isSeries) return@LaunchedEffect
-        val cached = current.seasons.firstOrNull { it.number == seasonNumber }?.episodes.orEmpty()
-        if (cached.isNotEmpty()) {
-            episodes = cached
+        val season = current.seasons.firstOrNull { it.number == seasonNumber }
+        if (season != null && season.episodesAreFresh(todayStamp())) {
+            episodes = season.episodes
             return@LaunchedEffect
         }
         episodes = emptyList()

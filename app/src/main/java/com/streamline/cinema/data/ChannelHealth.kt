@@ -1,6 +1,7 @@
 package com.streamline.cinema.data
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +16,8 @@ private const val FORGET_AFTER_MS = 7L * 24 * 60 * 60 * 1000
 data class ChannelHealth(
     val failures: Int = 0,
     val lastFailureAt: Long = 0L,
-    val lastSuccessAt: Long = 0L
+    val lastSuccessAt: Long = 0L,
+    val label: String = ""
 ) {
     val dead: Boolean get() = failures >= DEAD_CHANNEL_FAILURES
 }
@@ -36,36 +38,57 @@ class ChannelHealthStore(context: Context) {
     fun isDead(key: String): Boolean = _health.value[key]?.dead == true
 
     /** Records a failure; returns true when this failure marked the channel dead. */
-    fun recordFailure(key: String, atMs: Long = System.currentTimeMillis()): Boolean {
+    fun recordFailure(
+        key: String,
+        label: String = "",
+        atMs: Long = System.currentTimeMillis()
+    ): Boolean {
         if (key.isBlank()) return false
         var becameDead = false
+        var failures = 0
         synchronized(lock) {
             val current = _health.value[key]
-            val failures = (current?.failures ?: 0) + 1
+            failures = ((current?.failures ?: 0) + 1).coerceAtMost(DEAD_CHANNEL_FAILURES)
             becameDead = failures == DEAD_CHANNEL_FAILURES
             _health.value = _health.value + (key to ChannelHealth(
-                failures = failures.coerceAtMost(DEAD_CHANNEL_FAILURES),
+                failures = failures,
                 lastFailureAt = atMs,
-                lastSuccessAt = current?.lastSuccessAt ?: 0L
+                lastSuccessAt = current?.lastSuccessAt ?: 0L,
+                label = label.ifBlank { current?.label.orEmpty() }
             ))
             persist(_health.value)
+        }
+        val name = label.ifBlank { key }
+        if (becameDead) {
+            Log.w(
+                "StreamLine:live",
+                "dead channel · $name failed $failures/$DEAD_CHANNEL_FAILURES · $key"
+            )
+        } else {
+            Log.i("StreamLine:live", "channel failure · $name $failures/$DEAD_CHANNEL_FAILURES · $key")
         }
         return becameDead
     }
 
-    fun recordSuccess(key: String, atMs: Long = System.currentTimeMillis()) {
+    fun recordSuccess(key: String, label: String = "", atMs: Long = System.currentTimeMillis()) {
         if (key.isBlank()) return
+        var cleared = 0
         synchronized(lock) {
             val current = _health.value[key] ?: return
             // Only a channel with a failure record needs clearing. Writing a
             // success for a healthy channel grew the map and rewrote the file
             // on every single tune; the mark is never persisted anyway.
             if (current.failures == 0) return
+            cleared = current.failures
             val next = _health.value.toMutableMap()
             next.remove(key)
             _health.value = next
             persist(next)
         }
+        Log.i(
+            "StreamLine:live",
+            "channel recovered · ${label.ifBlank { key }} cleared after $cleared failed tries"
+        )
     }
 
     fun clear() {
@@ -100,7 +123,8 @@ class ChannelHealthStore(context: Context) {
             result[key] = ChannelHealth(
                 failures = failures,
                 lastFailureAt = lastFailure,
-                lastSuccessAt = entry.optLong("ls")
+                lastSuccessAt = entry.optLong("ls"),
+                label = entry.optString("n")
             )
         }
         result
@@ -114,7 +138,8 @@ class ChannelHealthStore(context: Context) {
                 root.put(key, JSONObject()
                     .put("f", value.failures)
                     .put("lf", value.lastFailureAt)
-                    .put("ls", value.lastSuccessAt))
+                    .put("ls", value.lastSuccessAt)
+                    .put("n", value.label))
             }
             if (entries.isEmpty()) {
                 file.delete()

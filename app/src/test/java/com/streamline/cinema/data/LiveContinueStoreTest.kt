@@ -26,6 +26,16 @@ class LiveContinueStoreTest {
     }
 
     @Test
+    fun posterSurvivesRoundTrip() {
+        val store = LiveContinueStore(File(temp.root, "live_continue.json"))
+        store.save("ch-1", "Channel One", 1234L, 0L, "https://image.example/logo.png")
+        assertEquals(
+            LiveContinueStore.Entry("ch-1", "Channel One", 1234L, 0L, "https://image.example/logo.png"),
+            store.load()
+        )
+    }
+
+    @Test
     fun clearRemovesEntry() {
         val store = LiveContinueStore(File(temp.root, "live_continue.json"))
         store.save("ch-1", "Channel One")

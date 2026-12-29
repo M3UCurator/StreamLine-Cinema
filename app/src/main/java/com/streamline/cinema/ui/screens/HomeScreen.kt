@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -74,6 +75,7 @@ import com.streamline.cinema.StreamLineApp
 import com.streamline.cinema.data.LiveContinueStore
 import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.WatchProgress
+import com.streamline.cinema.ui.player.liveContinueAllowed
 import com.streamline.cinema.data.sortedByNewest
 import com.streamline.cinema.ui.AppTab
 import com.streamline.cinema.ui.AppIcon
@@ -95,11 +97,14 @@ import com.streamline.cinema.ui.rememberScreenGridState
 import com.streamline.cinema.ui.rememberScreenListState
 import com.streamline.cinema.ui.LocalPosterStyle
 import com.streamline.cinema.ui.PosterCard
+import com.streamline.cinema.ui.PosterImage
 import com.streamline.cinema.ui.PosterRow
+import com.streamline.cinema.ui.ResumeBadge
 import com.streamline.cinema.ui.SectionHeader
 import com.streamline.cinema.ui.SkeletonRail
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
+import com.streamline.cinema.ui.focusScale
 import com.streamline.cinema.ui.formatRuntime
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.delay
@@ -123,17 +128,13 @@ fun HomeScreen(
     val liveContinueStore = remember { (context.applicationContext as StreamLineApp).container.liveContinue }
     var liveContinueFocusTick by remember { mutableIntStateOf(0) }
     val liveContinueEntry = remember(liveContinueFocusTick, liveContinueStore) { liveContinueStore.load() }
-    val addonMovies by vm.addonMovies.collectAsState()
-    val addonShows by vm.addonShows.collectAsState()
-    val favorites by vm.favorites.collectAsState()
     val settings by vm.settings.collectAsState()
     val profile by vm.activeProfile.collectAsState()
+    val approvedIds by vm.kidsMode.approved.collectAsState()
+    val live by vm.live.collectAsState()
     val enriching by vm.enrichingTitle.collectAsState()
 
     val gridState = rememberScreenGridState("home.grid")
-    val favoriteItems = favorites.map { favorite ->
-        library.firstOrNull { it.key == favorite.key } ?: favorite
-    }
 
     // The library is ordered newest release first; the hero picks the newest five from it.
     val newest = remember(library) { library.sortedByNewest() }
@@ -215,6 +216,14 @@ fun HomeScreen(
                     posterUrl = entry.posterUrl
                 ))
             }
+    }
+
+    val liveContinueActive = liveContinueEntry?.takeIf {
+        liveContinueAllowed(profile.isKids, approvedIds, it.channelId)
+    }
+    val liveContinueChannel = remember(liveContinueEntry, live.channels, live.allChannels) {
+        val id = liveContinueEntry?.channelId ?: return@remember null
+        live.channels.firstOrNull { it.key == id } ?: live.allChannels.firstOrNull { it.key == id }
     }
 
     var continueMenu by remember { mutableStateOf<Pair<WatchProgress, CatalogItem>?>(null) }
@@ -377,11 +386,12 @@ fun HomeScreen(
             }
         }
 
-        if (continueWatching.isNotEmpty()) {
+        if (continueWatching.isNotEmpty() || liveContinueActive != null) {
+            val continueCount = continueWatching.size + if (liveContinueActive != null) 1 else 0
             item(key = "continueHeader", span = { GridItemSpan(maxLineSpan) }) {
                 SectionHeader(
                     title = "Continue Watching",
-                    subtitle = "${continueWatching.size} in progress"
+                    subtitle = "$continueCount in progress"
                 )
             }
             item(key = "continueRow", span = { GridItemSpan(maxLineSpan) }) {
@@ -416,11 +426,11 @@ fun HomeScreen(
                         )
                                         }
 
-                    liveContinueEntry?.let { entry ->
+                    liveContinueActive?.let { entry ->
                         item(key = "continue-live") {
-                            TvButton(
-                                label = "Continue: ${entry.channelName}",
-                                style = TvButtonStyle.SECONDARY,
+                            LiveContinueCard(
+                                entry = entry,
+                                posterUrl = liveContinueChannel?.poster ?: entry.posterUrl,
                                 onClick = { onContinueLive(entry.channelId) }
                             )
                         }
@@ -491,19 +501,6 @@ fun HomeScreen(
             }
         }
 
-        if (home.becauseTitle != null && home.because.isNotEmpty()) {
-            item(key = "because", span = { GridItemSpan(maxLineSpan) }) {
-                PosterRow(
-                    title = "Because you watched ${home.becauseTitle}",
-                    subtitle = "Picked for this profile",
-                    items = home.because,
-                    onItemClick = onOpenDetail,
-                    onAction = { onNavigate(AppTab.MOVIES) },
-                    focusSurface = "home.because"
-                )
-            }
-        }
-
         if (home.newReleases.isNotEmpty()) {
             item(key = "newReleases", span = { GridItemSpan(maxLineSpan) }) {
                 PosterRow(
@@ -513,19 +510,6 @@ fun HomeScreen(
                     onItemClick = onOpenDetail,
                     onAction = { onNavigate(AppTab.MOVIES) },
                     focusSurface = "home.new"
-                )
-            }
-        }
-
-        home.genreRows.forEach { rail ->
-            item(key = "genreRail-${rail.name}", span = { GridItemSpan(maxLineSpan) }) {
-                PosterRow(
-                    title = rail.name,
-                    subtitle = "From your library",
-                    items = rail.items,
-                    onItemClick = onOpenDetail,
-                    onAction = { onNavigate(AppTab.MOVIES) },
-                    focusSurface = "home.genre-${rail.name}"
                 )
             }
         }
@@ -540,63 +524,15 @@ fun HomeScreen(
             }
         }
 
-        if (favoriteItems.isNotEmpty()) {
-            item(key = "favorites", span = { GridItemSpan(maxLineSpan) }) {
+        if (home.becauseTitle != null && home.because.isNotEmpty()) {
+            item(key = "because", span = { GridItemSpan(maxLineSpan) }) {
                 PosterRow(
-                    title = "Favorites",
-                    subtitle = "${favoriteItems.size} saved",
-                    items = favoriteItems,
-                    onItemClick = onOpenDetail,
-                    modifier = Modifier.padding(top = 8.dp),
-                    onAction = { onNavigate(AppTab.FAVORITES) },
-                    focusSurface = "home.fav"
-                )
-            }
-        }
-
-        if (home.popularMovies.isNotEmpty()) {
-            item(key = "popularMovies", span = { GridItemSpan(maxLineSpan) }) {
-                PosterRow(
-                    title = "Popular Movies",
-                    items = home.popularMovies,
+                    title = "Because you watched ${home.becauseTitle}",
+                    subtitle = "Picked for this profile",
+                    items = home.because,
                     onItemClick = onOpenDetail,
                     onAction = { onNavigate(AppTab.MOVIES) },
-                    focusSurface = "home.popularMovies"
-                )
-            }
-        }
-        if (home.popularShows.isNotEmpty()) {
-            item(key = "popularShows", span = { GridItemSpan(maxLineSpan) }) {
-                PosterRow(
-                    title = "Popular TV Shows",
-                    items = home.popularShows,
-                    onItemClick = onOpenDetail,
-                    onAction = { onNavigate(AppTab.SHOWS) },
-                    focusSurface = "home.popularShows"
-                )
-            }
-        }
-        if (addonMovies.isNotEmpty()) {
-            item(key = "addonMovies", span = { GridItemSpan(maxLineSpan) }) {
-                PosterRow(
-                    title = "Addon Movies",
-                    items = addonMovies,
-                    onItemClick = onOpenDetail,
-                    actionLabel = "LOAD MORE",
-                    onAction = { vm.loadMoreAddonMovies() },
-                    focusSurface = "home.addonMovies"
-                )
-            }
-        }
-        if (addonShows.isNotEmpty()) {
-            item(key = "addonShows", span = { GridItemSpan(maxLineSpan) }) {
-                PosterRow(
-                    title = "Addon TV Shows",
-                    items = addonShows,
-                    onItemClick = onOpenDetail,
-                    actionLabel = "LOAD MORE",
-                    onAction = { vm.loadMoreAddonShows() },
-                    focusSurface = "home.addonShows"
+                    focusSurface = "home.because"
                 )
             }
         }
@@ -1030,5 +966,124 @@ private fun HomeFooter(
         )
         Spacer(Modifier.weight(1f))
         TvButton("SETTINGS", onSettings, style = TvButtonStyle.GHOST, compact = true)
+    }
+}
+
+/** Continue Watching card for the last live channel: logo, live tag and resume badge. */
+@Composable
+private fun LiveContinueCard(
+    entry: LiveContinueStore.Entry,
+    posterUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    val sounds = LocalUiSounds.current
+    val style = LocalPosterStyle.current
+    val cardShape = RoundedCornerShape(CinemaDimens.CardRadius)
+    Column(
+        modifier = modifier
+            .width(style.continueWidth)
+            .zIndex(if (focused) 2f else 0f)
+            .focusScale(focused, FocusScale.CARD)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) sounds.focus()
+            }
+            .clickable {
+                sounds.select()
+                onClick()
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .glassSurface(
+                    shape = cardShape,
+                    focused = focused,
+                    base = if (focused) Cinema.PanelRaised.copy(alpha = 0.92f) else Glass.Frame,
+                    sheen = if (focused) 0.8f else 0.45f
+                )
+        ) {
+            PosterImage(
+                url = posterUrl,
+                title = entry.channelName,
+                description = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(20.dp)
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.78f)
+                        )
+                    )
+                )
+            )
+            Text(
+                text = "LIVE",
+                color = Cinema.Ink,
+                fontSize = 9.sp,
+                lineHeight = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(CinemaDimens.PillRadius))
+                    .background(Cinema.Offline)
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
+            )
+            ResumeBadge(
+                label = "RESUME",
+                compact = true,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+            )
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = entry.channelName,
+                    color = Cinema.TextPrimary,
+                    fontSize = style.titleSize,
+                    lineHeight = style.titleLineHeight,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val resumeDetail = if (entry.positionMs > 0) {
+                    "Resume from ${formatSavedLivePosition(entry.positionMs)}"
+                } else {
+                    "Press OK to resume"
+                }
+                Text(
+                    text = resumeDetail,
+                    color = Cinema.TextSecondary,
+                    fontSize = style.metaSize,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+private fun formatSavedLivePosition(ms: Long): String {
+    val total = (ms / 1000L).coerceAtLeast(0L)
+    val hours = total / 3600L
+    val minutes = (total % 3600L) / 60L
+    val seconds = total % 60L
+    val tail = seconds.toString().padStart(2, '0')
+    return if (hours > 0) {
+        "$hours:${minutes.toString().padStart(2, '0')}:$tail"
+    } else {
+        "$minutes:$tail"
     }
 }

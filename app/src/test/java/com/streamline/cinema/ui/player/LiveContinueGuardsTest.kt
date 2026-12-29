@@ -32,4 +32,12 @@ class LiveContinueGuardsTest {
         val now = 1_000_000L
         assertEquals(-1L, liveContinueResumePosition(now - 6 * 60 * 1000, now, 1234L))
     }
+
+    @Test
+    fun kidsProfileCanContinueOnlyApprovedChannels() {
+        assertTrue(liveContinueAllowed(false, emptySet(), "adult-channel"))
+        assertTrue(liveContinueAllowed(true, setOf("kids-channel"), "kids-channel"))
+        assertFalse(liveContinueAllowed(true, setOf("kids-channel"), "adult-channel"))
+        assertFalse(liveContinueAllowed(true, emptySet(), "adult-channel"))
+    }
 }

@@ -120,6 +120,7 @@ function contentTypeFor(target, upstreamType) {
   // manifest or other real type unchanged.
   if (path.split('/').some((segment) => segment.includes('mpegts'))) {
     if (offered.includes('mpegurl')) return 'application/vnd.apple.mpegurl';
+    if (offered.includes('dash')) return 'application/dash+xml';
     if (!offered || GENERIC_TYPES.has(offered) || offered === 'video/mpeg') {
       return 'video/mp2t';
     }

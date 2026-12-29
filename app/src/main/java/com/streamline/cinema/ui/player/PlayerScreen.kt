@@ -6863,9 +6863,13 @@ internal fun isRawMpegTs(
     resolvedKind: StreamKind?
 ): Boolean {
     if (resolvedKind != null) return false
-    val type = contentType?.substringBefore(';')?.trim()?.lowercase()
-    if (type == "video/mpeg" || type == "video/mp2t") return true
+    val type = contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+    // Never treat an HLS or DASH manifest as a raw MPEG-TS feed, even when a
+    // provider mislabels the Content-Type.
+    if (type.contains("mpegurl") || type.contains("dash") || type.contains("xml")) return false
     val path = url?.substringBefore('?')?.substringBefore('#')?.lowercase().orEmpty()
+    if (path.contains(".m3u") || path.contains(".mpd") || path.contains("mpegurl")) return false
+    if (type == "video/mpeg" || type == "video/mp2t") return true
     val extension = path.substringAfterLast('.')
     return path.endsWith("mpegts") ||
         extension == "ts" || extension == "m2ts" || extension == "mts"

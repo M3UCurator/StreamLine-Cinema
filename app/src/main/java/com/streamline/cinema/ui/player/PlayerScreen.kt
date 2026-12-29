@@ -2640,7 +2640,12 @@ fun PlayerScreen(
         builtPlayer?.liveHeaders?.update(profile.userAgent, profile.headers)
         runCatching {
             val builder = MediaItem.Builder().setUri(sourceUrl)
-            val mime = resolvedKind?.media3Mime() ?: adaptiveMimeType(sourceUrl)
+            // A raw MPEG-TS endpoint has no manifest and no file extension for
+            // Media3 to sniff, so name it explicitly and treat a live channel as
+            // live instead of a bounded VOD file.
+            val rawTs = isRawMpegTs(sourceUrl, discovered?.contentType, resolvedKind)
+            val mime = if (rawTs) MimeTypes.VIDEO_MP2T
+            else resolvedKind?.media3Mime() ?: adaptiveMimeType(sourceUrl)
             mime?.let { builder.setMimeType(it) }
             // Live HLS and DASH keep an explicit target offset: Media3's default
             // of three target durations lands on the oldest edge of a
@@ -2648,7 +2653,7 @@ fun PlayerScreen(
             // of it.
             val liveAdaptive = mime == MimeTypes.APPLICATION_M3U8 ||
                 mime == MimeTypes.APPLICATION_MPD
-            if (isLive && liveAdaptive) {
+            if (isLive && (liveAdaptive || rawTs)) {
                 builder.setLiveConfiguration(LIVE_ITEM_CONFIGURATION)
             }
             val subtitleTarget = item?.let { catalogItem ->
@@ -6850,6 +6855,20 @@ private fun isHlsUrl(url: String?, kind: StreamKind? = null): Boolean {
     if (kind != null) return kind == StreamKind.HLS
     if (url.isNullOrBlank()) return false
     return StreamUrls.kindOf(url) == StreamKind.HLS
+}
+
+internal fun isRawMpegTs(
+    url: String?,
+    contentType: String?,
+    resolvedKind: StreamKind?
+): Boolean {
+    if (resolvedKind != null) return false
+    val type = contentType?.substringBefore(';')?.trim()?.lowercase()
+    if (type == "video/mpeg" || type == "video/mp2t") return true
+    val path = url?.substringBefore('?')?.substringBefore('#')?.lowercase().orEmpty()
+    val extension = path.substringAfterLast('.')
+    return path.endsWith("mpegts") ||
+        extension == "ts" || extension == "m2ts" || extension == "mts"
 }
 
 private fun mediaFileName(url: String?, fallback: String): String {

@@ -17,11 +17,11 @@
         android:fillColor="#E94560"
         android:pathData="M0,0h320v6h-320z" />
     <path
-        android:fillColor="#1C2233"
+        android:fillColor="#F4B942"
         android:pathData="M36,32h248v84h-248z" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#F4B942"
+        android:strokeColor="#000000"
         android:strokeWidth="2"
         android:pathData="M36,32h248v84h-248z" />
     <path
@@ -31,7 +31,7 @@
         android:fillColor="#F4B942"
         android:pathData="M216,44h12v8h-12zM216,60h12v8h-12zM216,76h12v8h-12zM216,92h12v8h-12z" />
     <path
-        android:fillColor="#F4B942"
+        android:fillColor="#000000"
         android:pathData="M128,52L184,74L128,96z" />
     <path
         android:fillColor="#FFFFFF"

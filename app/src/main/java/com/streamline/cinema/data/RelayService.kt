@@ -50,7 +50,7 @@ class RelayService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Streaming in another player")
             .setContentText("Keeping the on-device relay running. It stops when you return to StreamLine.")
             .setContentIntent(open)

@@ -39,7 +39,7 @@ class PlayingTodayCache(private val file: File) {
     }.getOrNull()
 
     fun write(today: String, profileId: String, items: List<CatalogItem>) = runCatching {
-        if (items.isEmpty()) return
+        if (items.isEmpty()) return@runCatching
         val root = JSONObject()
             .put("date", today)
             .put("profileId", profileId)

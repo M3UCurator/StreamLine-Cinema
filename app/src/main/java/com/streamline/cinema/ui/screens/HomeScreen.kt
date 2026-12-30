@@ -29,12 +29,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -94,8 +92,8 @@ import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.InfoBadge
 import com.streamline.cinema.ui.InfoPill
 import com.streamline.cinema.ui.LocalFocusMemory
-import com.streamline.cinema.ui.rememberScreenGridState
 import com.streamline.cinema.ui.rememberScreenListState
+import com.streamline.cinema.ui.rememberScreenScrollState
 import com.streamline.cinema.ui.LocalPosterStyle
 import com.streamline.cinema.ui.PosterCard
 import com.streamline.cinema.ui.PosterImage
@@ -136,7 +134,7 @@ fun HomeScreen(
     val live by vm.live.collectAsState()
     val enriching by vm.enrichingTitle.collectAsState()
 
-    val gridState = rememberScreenGridState("home.grid")
+    val gridScroll = rememberScreenScrollState("home.scroll")
     val rowFocusRegistry = remember { mutableStateMapOf<String, List<FocusRequester>>() }
 
     // The library is ordered newest release first; the hero picks the newest five from it.
@@ -163,7 +161,7 @@ fun HomeScreen(
             // Rotate only while the hero is on screen. A swap decodes a new
             // full-screen backdrop, and doing that while the viewer scrolls the
             // rails below spends frame time on an image nobody is looking at.
-            if (gridState.firstVisibleItemIndex == 0) {
+            if (gridScroll.value == 0) {
                 val current = heroPickKeys.indexOf(heroPickKey).coerceAtLeast(0)
                 heroPickKey = heroPickKeys[(current + 1) % heroPickKeys.size]
             }
@@ -272,8 +270,6 @@ fun HomeScreen(
         if (!homeFocused && !focusMemory.appFocused) focusPlay()
     }
 
-    val posterStyle = LocalPosterStyle.current
-
     // Rails are rebuilt whenever the profile's library changes; the VM dedupes
     // the network-backed "Because you watched" rail by anchor and profile.
     LaunchedEffect(library.size, progress.size) { vm.refreshRecommendations() }
@@ -369,35 +365,28 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Adaptive(posterStyle.gridCellWidth),
-                contentPadding = PaddingValues(
-                    start = 48.dp,
-                    top = 12.dp,
-                    end = 48.dp,
-                    bottom = 56.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-                modifier = Modifier.fillMaxSize().weight(1f)
+            // Every rail stays composed so D-pad UP/DOWN can always reach the next
+            // row and bring it into view, even when a rail is taller than the viewport.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(gridScroll)
+                    .padding(start = 48.dp, top = 12.dp, end = 48.dp, bottom = 56.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
 
         if (home.error != null && settings.hasTmdbAccess && library.isNotEmpty()) {
-            item(key = "homeError", span = { GridItemSpan(maxLineSpan) }) {
-                ErrorBanner(home.error ?: "", onRetry = { vm.refreshHome(force = true) })
-            }
+            ErrorBanner(home.error ?: "", onRetry = { vm.refreshHome(force = true) })
         }
 
         if (continueWatching.isNotEmpty() || liveContinueActive != null) {
             val continueCount = continueWatching.size + if (liveContinueActive != null) 1 else 0
-            item(key = "continueHeader", span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
                 SectionHeader(
                     title = "Continue Watching",
                     subtitle = "$continueCount in progress"
                 )
-            }
-            item(key = "continueRow", span = { GridItemSpan(maxLineSpan) }) {
                 val rowState = rememberScreenListState("home.continue.row")
                 val snap = rememberSnapFlingBehavior(lazyListState = rowState)
                 val continueWidth = LocalPosterStyle.current.continueWidth
@@ -494,87 +483,75 @@ fun HomeScreen(
         }
 
         if (home.top10.isNotEmpty()) {
-            item(key = "top10", span = { GridItemSpan(maxLineSpan) }) {
-                PosterRow(
-                    title = "Top 10 Today",
-                    subtitle = "Trending now · ranked",
-                    items = home.top10,
-                    onItemClick = onOpenDetail,
-                    ranked = true,
-                    onAction = { onNavigate(AppTab.MOVIES) },
-                    focusSurface = "home.top10",
-                    downFocusRow = "home.new",
-                    rowFocusRegistry = rowFocusRegistry
-                )
-            }
+            PosterRow(
+                title = "Top 10 Today",
+                subtitle = "Trending now · ranked",
+                items = home.top10,
+                onItemClick = onOpenDetail,
+                ranked = true,
+                onAction = { onNavigate(AppTab.MOVIES) },
+                focusSurface = "home.top10",
+                downFocusRow = "home.new",
+                rowFocusRegistry = rowFocusRegistry
+            )
         }
 
         val hasPlayingToday = home.playingToday.isNotEmpty()
         if (home.newReleases.isNotEmpty()) {
-            item(key = "newReleases", span = { GridItemSpan(maxLineSpan) }) {
-                PosterRow(
-                    title = "New Releases",
-                    subtitle = "Fresh in your catalog",
-                    items = home.newReleases,
-                    onItemClick = onOpenDetail,
-                    onAction = { onNavigate(AppTab.MOVIES) },
-                    focusSurface = "home.new",
-                    upFocusRow = "home.top10",
-                    downFocusRow = if (hasPlayingToday) "home.playingToday" else "home.because",
-                    rowFocusRegistry = rowFocusRegistry
-                )
-            }
+            PosterRow(
+                title = "New Releases",
+                subtitle = "Fresh in your catalog",
+                items = home.newReleases,
+                onItemClick = onOpenDetail,
+                onAction = { onNavigate(AppTab.MOVIES) },
+                focusSurface = "home.new",
+                upFocusRow = "home.top10",
+                downFocusRow = if (hasPlayingToday) "home.playingToday" else "home.because",
+                rowFocusRegistry = rowFocusRegistry
+            )
         }
 
         if (hasPlayingToday) {
-            item(key = "playingToday", span = { GridItemSpan(maxLineSpan) }) {
-                PosterRow(
-                    title = "Playing Today",
-                    subtitle = "On air today · popular",
-                    items = home.playingToday,
-                    onItemClick = onOpenDetail,
-                    onAction = { onNavigate(AppTab.MOVIES) },
-                    focusSurface = "home.playingToday",
-                    upFocusRow = "home.new",
-                    downFocusRow = "home.because",
-                    rowFocusRegistry = rowFocusRegistry
-                )
-            }
+            PosterRow(
+                title = "Playing Today",
+                subtitle = "On air today · popular",
+                items = home.playingToday,
+                onItemClick = onOpenDetail,
+                onAction = { onNavigate(AppTab.MOVIES) },
+                focusSurface = "home.playingToday",
+                upFocusRow = "home.new",
+                downFocusRow = "home.because",
+                rowFocusRegistry = rowFocusRegistry
+            )
         }
 
         if (library.isEmpty()) {
-            item(key = "emptyHint", span = { GridItemSpan(maxLineSpan) }) {
-                when {
-                    profile.isKids -> KidsLibraryHint(onOpenProfiles = onOpenProfiles)
-                    home.loading -> SkeletonRail(title = "Building your library")
-                    else -> LibraryHint(onImport = { onNavigate(AppTab.MOVIES) })
-                }
+            when {
+                profile.isKids -> KidsLibraryHint(onOpenProfiles = onOpenProfiles)
+                home.loading -> SkeletonRail(title = "Building your library")
+                else -> LibraryHint(onImport = { onNavigate(AppTab.MOVIES) })
             }
         }
 
         if (home.becauseTitle != null && home.because.isNotEmpty()) {
-            item(key = "because", span = { GridItemSpan(maxLineSpan) }) {
-                PosterRow(
-                    title = "Because you watched ${home.becauseTitle}",
-                    subtitle = "Picked for this profile",
-                    items = home.because,
-                    onItemClick = onOpenDetail,
-                    onAction = { onNavigate(AppTab.MOVIES) },
-                    focusSurface = "home.because",
-                    upFocusRow = if (hasPlayingToday) "home.playingToday" else "home.new",
-                    rowFocusRegistry = rowFocusRegistry
-                )
-            }
-        }
-
-        item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {
-            HomeFooter(
-                enriching = enriching,
-                pending = library.count { !it.tmdbLoaded },
-                total = library.size,
-                onSettings = { onNavigate(AppTab.SETTINGS) }
+            PosterRow(
+                title = "Because you watched ${home.becauseTitle}",
+                subtitle = "Picked for this profile",
+                items = home.because,
+                onItemClick = onOpenDetail,
+                onAction = { onNavigate(AppTab.MOVIES) },
+                focusSurface = "home.because",
+                upFocusRow = if (hasPlayingToday) "home.playingToday" else "home.new",
+                rowFocusRegistry = rowFocusRegistry
             )
         }
+
+        HomeFooter(
+            enriching = enriching,
+            pending = library.count { !it.tmdbLoaded },
+            total = library.size,
+            onSettings = { onNavigate(AppTab.SETTINGS) }
+        )
         }
 
         } // Column

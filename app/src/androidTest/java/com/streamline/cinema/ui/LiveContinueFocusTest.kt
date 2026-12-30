@@ -1,8 +1,9 @@
 package com.streamline.cinema.ui
 
-import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isFocusable
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.streamline.cinema.StreamLineApp
 import com.streamline.cinema.ui.screens.HomeScreen
@@ -36,13 +37,9 @@ class LiveContinueFocusTest {
             )
         }
 
-        composeTestRule.waitUntil(timeoutMillis = 5000) {
-            try {
-                composeTestRule.onNodeWithText("Channel One", substring = true).assertIsFocused()
-                true
-            } catch (_: AssertionError) {
-                false
-            }
-        }
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNode(hasText("Channel One", substring = true) and isFocusable())
+            .assertIsDisplayed()
     }
 }

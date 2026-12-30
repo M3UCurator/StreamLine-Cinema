@@ -451,4 +451,33 @@ class PlaybackProfileTest {
         val deeperTail = mpv.copy(window = mpv.window.copy(backBufferMs = 30_000))
         assertNotEquals(mpv.rebuildKey, deeperTail.rebuildKey)
     }
+
+    @Test
+    fun liveLowRamKeepsTheLiveWindowWhenAbrIsPinned() {
+        val live = playbackProfile(
+            settings = settings.copy(abrEnabled = true),
+            decoder = settings.decoderType,
+            adaptive = true,
+            lowRam = true,
+            maxMemoryBytes = 256L * 1024 * 1024,
+            totalRamBytes = ROOMY_TOTAL_RAM_BYTES,
+            live = true
+        )
+        // The low-RAM byte budget binds, and the live gates stay unchanged.
+        assertTrue(live.byteBudget != null)
+        assertFalse(live.window.prioritizeTimeOverSizeThresholds)
+        assertEquals(LIVE_IPTV_WINDOW.minBufferMs, live.window.minBufferMs)
+        assertEquals(LIVE_IPTV_WINDOW.maxBufferMs, live.window.maxBufferMs)
+        assertEquals(LIVE_IPTV_WINDOW.bufferForPlaybackMs, live.window.bufferForPlaybackMs)
+        assertEquals(
+            LIVE_IPTV_WINDOW.bufferForPlaybackAfterRebufferMs,
+            live.window.bufferForPlaybackAfterRebufferMs
+        )
+        assertFalse(effectiveVideoCeiling(StreamQualityPreset.AUTO, live).forceHighest)
+
+        // Turning ABR off pins the highest rendition without changing the buffer.
+        val pinned = live.copy(abr = false)
+        assertTrue(effectiveVideoCeiling(StreamQualityPreset.AUTO, pinned).forceHighest)
+        assertEquals(loadControlSettings(live), loadControlSettings(pinned))
+    }
 }

@@ -133,6 +133,35 @@ internal fun nextQualityPreset(
     return available[nextIndex]
 }
 
+/** What one OK press on the OSD Quality pill does. */
+internal enum class QualityPillAction {
+    /** Switch to the next source that carries another resolution. */
+    CYCLE_SOURCE,
+    /** Apply the next stream quality limit preset. */
+    CYCLE_PRESET,
+    /** Nothing to change: keep the empty panel closed. */
+    NONE
+}
+
+/**
+ * The OSD Quality pill press action. A selected stream limit (a fixed preset)
+ * keeps the pill on the preset cycle even on a VOD title with several sources,
+ * so the next press changes the stream quality instead of the source. Live and
+ * adaptive single-source streams cycle presets. A multi-source VOD title with
+ * no selected limit keeps cycling source quality.
+ */
+internal fun qualityPillAction(
+    isLive: Boolean,
+    sourceChoiceCount: Int,
+    presetSupported: Boolean,
+    presetSelected: Boolean
+): QualityPillAction = when {
+    presetSupported && (presetSelected || isLive || sourceChoiceCount < 2) ->
+        QualityPillAction.CYCLE_PRESET
+    !isLive && sourceChoiceCount >= 2 -> QualityPillAction.CYCLE_SOURCE
+    else -> QualityPillAction.NONE
+}
+
 /**
  * Applies a preset cap to the running ExoPlayer. AUTO restores the uncapped
  * ceiling; a fixed preset caps the video track and leaves ABR in control under

@@ -32,6 +32,20 @@ class ProxyRecoveryTest {
     }
 
     @Test
+    fun browserMaskedLiveOriginIsNotSwitchedToDirect() {
+        val action = proxyRecoveryAction(
+            hasError = false,
+            directRoute = false,
+            transportMode = TransportMode.AUTO,
+            retryPending = false,
+            directFailed = false,
+            canBypassProxy = true,
+            requiresBrowserMask = true
+        )
+        assertEquals(ProxyRecoveryAction.NONE, action)
+    }
+
+    @Test
     fun proxyTripIsIgnoredWhenRecoveryCannotSwitch() {
         val base = ProxyRecoveryActionInput(
             hasError = false,

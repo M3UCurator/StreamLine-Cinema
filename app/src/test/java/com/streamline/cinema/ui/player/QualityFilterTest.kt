@@ -212,6 +212,95 @@ class QualityFilterTest {
     }
 
     @Test
+    fun selectedStreamLimitKeepsThePillOnThePresetCycle() {
+        // A selected stream limit keeps changing stream quality even on a VOD
+        // title with several sources.
+        assertEquals(
+            QualityPillAction.CYCLE_PRESET,
+            qualityPillAction(
+                isLive = false,
+                sourceChoiceCount = 3,
+                presetSupported = true,
+                presetSelected = true
+            )
+        )
+        // With no limit selected, a multi-source VOD title cycles source quality.
+        assertEquals(
+            QualityPillAction.CYCLE_SOURCE,
+            qualityPillAction(
+                isLive = false,
+                sourceChoiceCount = 3,
+                presetSupported = true,
+                presetSelected = false
+            )
+        )
+        // Live and single-source adaptive streams cycle presets.
+        assertEquals(
+            QualityPillAction.CYCLE_PRESET,
+            qualityPillAction(
+                isLive = true,
+                sourceChoiceCount = 0,
+                presetSupported = true,
+                presetSelected = false
+            )
+        )
+        assertEquals(
+            QualityPillAction.CYCLE_PRESET,
+            qualityPillAction(
+                isLive = false,
+                sourceChoiceCount = 1,
+                presetSupported = true,
+                presetSelected = false
+            )
+        )
+        // Nothing to change: do not open an empty quality panel.
+        assertEquals(
+            QualityPillAction.NONE,
+            qualityPillAction(
+                isLive = false,
+                sourceChoiceCount = 0,
+                presetSupported = false,
+                presetSelected = false
+            )
+        )
+    }
+
+    @Test
+    fun presetCycleUnderAStreamLimitSkipsExcludedPresetsAndWraps() {
+        val choices = availableQualityPresets(listOf(1080, 720, 480), QualityLimit.Q720)
+        assertEquals(
+            listOf(StreamQualityPreset.AUTO, StreamQualityPreset.HD, StreamQualityPreset.SD),
+            choices
+        )
+        assertEquals(StreamQualityPreset.HD, nextQualityPreset(choices, StreamQualityPreset.AUTO))
+        assertEquals(StreamQualityPreset.SD, nextQualityPreset(choices, StreamQualityPreset.HD))
+        assertEquals(StreamQualityPreset.AUTO, nextQualityPreset(choices, StreamQualityPreset.SD))
+        // A stale preset above the selected limit restarts from the top.
+        assertEquals(StreamQualityPreset.AUTO, nextQualityPreset(choices, StreamQualityPreset.FHD))
+        // Choosing a preset within the limit still applies its own cap.
+        val profile = playbackProfile(
+            settings = AppSettings(qualityLimit = QualityLimit.Q720, abrEnabled = true),
+            decoder = DecoderType.AUTO,
+            adaptive = true,
+            lowRam = false,
+            maxMemoryBytes = 4L * 1024 * 1024 * 1024,
+            totalRamBytes = 8L * 1024 * 1024 * 1024
+        )
+        assertEquals(
+            VideoCeiling(1280, 720, Int.MAX_VALUE, forceHighest = false),
+            effectiveVideoCeiling(StreamQualityPreset.HD, profile)
+        )
+        assertEquals(
+            VideoCeiling(854, 480, Int.MAX_VALUE, forceHighest = false),
+            effectiveVideoCeiling(StreamQualityPreset.SD, profile)
+        )
+        assertEquals(
+            VideoCeiling(1920, 720, Int.MAX_VALUE, forceHighest = false),
+            effectiveVideoCeiling(StreamQualityPreset.AUTO, profile)
+        )
+    }
+
+    @Test
     fun nativeEnginePresetsOfferTheFullLadderUnderTheConfiguredLimit() {
         assertEquals(
             listOf(

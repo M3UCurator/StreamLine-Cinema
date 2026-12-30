@@ -1296,22 +1296,28 @@ fun PlayerScreen(
     // during playback. It is per source for the same reason as the decoder
     // probe; the monitor and the last issue restart with every new source.
     val healthProbe = remember(playbackUrl) { PlaybackHealthProbe() }
+    // Classifies each rebuffer from the events Media3 reports, so a log line
+    // can say whether a stall came from a load error, an ABR switch or a
+    // decoder drop.
+    val rebufferProbe = remember(playbackUrl) { RebufferCauseProbe() }
     val healthMonitor = remember(playbackUrl) { PlaybackHealthMonitor() }
     var lastHealthIssue by remember(playbackUrl) { mutableStateOf<PlaybackHealthIssue?>(null) }
     // Bumped by every user seek, scrub, live jump and reload so the health
     // monitor restarts its baseline and never reports that jump as a fault.
     var healthResetToken by remember { mutableIntStateOf(0) }
-    DisposableEffect(playerOrNull, decoderProbe, healthProbe) {
+    DisposableEffect(playerOrNull, decoderProbe, healthProbe, rebufferProbe) {
         // Analytics counters only exist on the built-in engine; native engines
         // report what they can through the same Player state instead.
         val target = playerOrNull as? ExoPlayer ?: return@DisposableEffect onDispose { }
         target.addAnalyticsListener(playbackStatsListener)
         target.addAnalyticsListener(decoderProbe)
         target.addAnalyticsListener(healthProbe)
+        target.addAnalyticsListener(rebufferProbe)
         onDispose {
             target.removeAnalyticsListener(playbackStatsListener)
             target.removeAnalyticsListener(decoderProbe)
             target.removeAnalyticsListener(healthProbe)
+            target.removeAnalyticsListener(rebufferProbe)
         }
     }
     // Polled once a second while the panel is open, and refreshed with it so
@@ -3503,8 +3509,16 @@ fun PlayerScreen(
     // The built-in player always shows its quality badge. VLC and MPV show the
     // pill only when it has something to change: a source switch or a preset.
     val qualityShown = !nativePlayerActive || qualitySourceSwitchable || qualityPresetSupported
-    val showQualityPresets = qualityPresetSupported &&
-        (isLive || qualityChoices.isEmpty())
+    // The stream quality limit row shows whenever presets are supported, so a
+    // VOD title with several sources can still select a limit and keep it on
+    // the pill's preset cycle. Source quality stays as its own row below.
+    // If the ladder or quality limit changes so the selected preset is no
+    // longer offered, fall back to AUTO so the pill and panel match the player.
+    LaunchedEffect(qualityPresetChoices) {
+        if (qualityPreset != StreamQualityPreset.AUTO && qualityPreset !in qualityPresetChoices) {
+            qualityPreset = StreamQualityPreset.AUTO
+        }
+    }
     val qualityBadge = compactQualityBadge(qualityLabel, videoPixelSize)
     LaunchedEffect(qualityBadge) { osd.qualityBadge = qualityBadge }
 
@@ -4850,9 +4864,16 @@ fun PlayerScreen(
                 onBack = { leavePlayer() },
                 onQuality = {
                     val exo = playerOrNull as? ExoPlayer
-                    when {
+                    when (
+                        qualityPillAction(
+                            isLive = isLive,
+                            sourceChoiceCount = qualityChoices.size,
+                            presetSupported = qualityPresetSupported,
+                            presetSelected = qualityPreset != StreamQualityPreset.AUTO
+                        )
+                    ) {
                         // VOD with several sources cycles source quality.
-                        !isLive && qualityChoices.size >= 2 -> {
+                        QualityPillAction.CYCLE_SOURCE -> {
                             val currentIndex = qualityChoices.indexOfFirst {
                                 it.first == currentQuality
                             }
@@ -4868,10 +4889,10 @@ fun PlayerScreen(
                                 interaction++
                             }
                         }
-                        // Live and adaptive streams cycle the quality preset.
-                        // ExoPlayer applies the ceiling at once; VLC and MPV
-                        // rebuild with the new cap and resume the stream.
-                        profileAdaptive && qualityPresetChoices.size > 1 -> {
+                        // Live, adaptive and limit-pinned streams cycle the
+                        // quality preset. ExoPlayer applies the ceiling at once;
+                        // VLC and MPV rebuild with the new cap and resume.
+                        QualityPillAction.CYCLE_PRESET -> {
                             qualityPreset = if (exo != null) {
                                 cycleStreamQuality(
                                     exo,
@@ -4885,13 +4906,8 @@ fun PlayerScreen(
                             }
                             interaction++
                         }
-                        else -> {
-                            // Never open an empty quality panel.
-                            if (playerOrNull !is NativeEnginePlayer) {
-                                panel = OsdPanel.QUALITY
-                            }
-                            interaction++
-                        }
+                        // Never open an empty quality panel.
+                        QualityPillAction.NONE -> interaction++
                     }
                 },
                 onToggleSubtitles = {
@@ -5576,7 +5592,7 @@ fun PlayerScreen(
                     }
                 }
                 OsdPanel.QUALITY -> {
-                    if (showQualityPresets) {
+                    if (qualityPresetSupported) {
                         SectionRow(if (isLive) "Live quality limit" else "Stream quality")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             qualityPresetChoices.forEach { preset ->
@@ -5624,7 +5640,7 @@ fun PlayerScreen(
                         )
                     }
                     if (qualityChoices.isNotEmpty()) {
-                        SectionRow(if (showQualityPresets) "Source quality" else "Stream quality")
+                        SectionRow(if (qualityPresetSupported) "Source quality" else "Stream quality")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             qualityChoices.forEach { (label, index) ->
                                 Chip(

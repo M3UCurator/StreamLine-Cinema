@@ -51,6 +51,27 @@ class ProxyRoutingTest {
     }
 
     @Test
+    fun liveHlsRouteStaysOnTheRelayWhenDirectIsUnavailable() {
+        val url = "https://cdn.example/live/index.m3u8"
+        // A direct path opens the channel without the loopback relay.
+        assertEquals(
+            ProxyRoute.NONE,
+            proxyRouteFor(direct = true, canBypassProxy = true, url = url, kind = StreamKind.HLS)
+        )
+        // When the relay is required, a direct-capable engine still uses the
+        // HLS route so relative segment URLs are rewritten.
+        assertEquals(
+            ProxyRoute.HLS,
+            proxyRouteFor(direct = false, canBypassProxy = true, url = url, kind = StreamKind.HLS)
+        )
+        // A proxy-only engine must always relay live HLS.
+        assertEquals(
+            ProxyRoute.HLS,
+            proxyRouteFor(direct = false, canBypassProxy = false, url = url, kind = StreamKind.HLS)
+        )
+    }
+
+    @Test
     fun directCapableEngineAndInsecureMpvStreamsStayDirect() {
         assertEquals(
             ProxyRoute.NONE,

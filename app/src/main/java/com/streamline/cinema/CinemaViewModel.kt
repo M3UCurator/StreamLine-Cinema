@@ -1149,10 +1149,11 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             .filter { it.key != item.key && it.visibleTo(activeProfile.value, kidsMode.approved.value) }
             .take(14)
 
-    fun importUrl(url: String) {
+    fun importUrl(url: String, forKids: Boolean = false) {
         if (_importState.value.phase == ImportPhase.RUNNING) return
         // Fetch, JSON parsing and catalog merging are all CPU/IO heavy; keeping
         // them off the main dispatcher prevents an ANR on large manifests.
+        val existingKeys = container.libraryStore.items.value.map { it.key }.toSet()
         viewModelScope.launch(Dispatchers.IO) {
             _importState.value = ImportUiState(ImportPhase.RUNNING, "Starting import…")
             runCatching {
@@ -1160,10 +1161,18 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                     _importState.update { it.copy(phase = ImportPhase.RUNNING, message = message) }
                 }
             }.onSuccess { result ->
+                if (forKids) {
+                    val newKeys = container.libraryStore.items.value.map { it.key }.toSet() - existingKeys
+                    newKeys.forEach { container.kidsMode.setApproved(it, true) }
+                }
                 _importState.update {
                     it.copy(
                         phase = ImportPhase.SUCCESS,
-                        message = "${result.sourceName}: ${result.total} titles scanned, ${result.added} new"
+                        message = if (forKids) {
+                            "${result.sourceName}: ${result.total} titles scanned, ${result.added} new · added to Kids Library"
+                        } else {
+                            "${result.sourceName}: ${result.total} titles scanned, ${result.added} new"
+                        }
                     )
                 }
             }.onFailure { t ->

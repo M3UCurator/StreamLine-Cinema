@@ -999,6 +999,7 @@ private fun LiveContinueCard(
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
             }
+            .focusable()
             .clickable {
                 runCatching { cardFocus.requestFocus() }
                 sounds.select()

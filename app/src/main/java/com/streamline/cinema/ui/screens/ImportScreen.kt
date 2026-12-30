@@ -198,6 +198,13 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
                     onClick = { vm.importUrl(url) }
                 )
                 TvButton(
+                    label = if (busy) "IMPORTING" else "IMPORT TO KIDS LIBRARY",
+                    icon = AppIcon.DOWNLOAD,
+                    style = TvButtonStyle.SECONDARY,
+                    enabled = !busy && url.isNotBlank(),
+                    onClick = { vm.importUrl(url, forKids = true) }
+                )
+                TvButton(
                     label = "SYNC ALL SOURCES",
                     icon = AppIcon.REFRESH,
                     style = TvButtonStyle.SECONDARY,
@@ -603,8 +610,12 @@ private fun SourceRow(
                     style = TvButtonStyle.SECONDARY,
                     compact = true,
                     onClick = {
-                        val selectedList = source
-                        vm.kidsLibraryRepository.addMdList(selectedList)
+                        vm.kidsLibraryRepository.addMdList(source)
+                        // Move this catalog's titles into the Kids library so they
+                        // stop showing up in the parent profile.
+                        vm.library.value
+                            .filter { it.source == source.name }
+                            .forEach { vm.kidsMode.setApproved(it.key, true) }
                         Toast.makeText(context, "Added to Kids Library", Toast.LENGTH_SHORT).show()
                     }
                 )

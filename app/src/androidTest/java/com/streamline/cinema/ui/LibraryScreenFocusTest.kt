@@ -1,4 +1,5 @@
 package com.streamline.cinema.ui
+import com.streamline.cinema.importJson
 
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule

@@ -25,11 +25,15 @@ internal class RateLimitedException(
  * through the content resolver (SAF `content://` URIs) or the file path, remote
  * sources through OkHttp with the pipe-syntax headers applied.
  */
-class IptvClient(context: Context) {
+class IptvClient(
+    context: Context,
+    private val lowRamOverride: () -> Boolean? = { null }
+) {
 
     private val appContext = context.applicationContext
     private val guideRateLimits = HashMap<String, Long>()
-    private val singleGuideCap = DeviceProfile.singleEpgProgramCap(DeviceProfile.isLowRam(appContext))
+    private val singleGuideCap: Int
+        get() = DeviceProfile.singleEpgProgramCap(lowRamOverride() ?: DeviceProfile.isLowRam(appContext))
 
     private class CachedGuide(val parse: GuideParse, val at: Long)
 

@@ -534,7 +534,12 @@ data class AppSettings(
     /** Sort addon sources tagged with [contentLanguage] ahead of untagged ones. */
     val preferLanguageSources: Boolean = true,
     /** Compare with the latest GitHub release at startup and offer the update. */
-    val autoUpdateCheck: Boolean = true
+    val autoUpdateCheck: Boolean = true,
+    /**
+     * Overrides the device's low-RAM detection for buffer sizing: null follows
+     * the hardware, true forces low-RAM buffers, false forces standard buffers.
+     */
+    val lowRamOverride: Boolean? = null
 ) {
     val hasTmdbAccess: Boolean get() = tmdbApiKey.isNotBlank() || proxyBaseUrl.isNotBlank()
 
@@ -652,6 +657,7 @@ data class AppSettings(
         put("languageRule", languageRule.name)
         put("preferLanguageSources", preferLanguageSources)
         put("autoUpdateCheck", autoUpdateCheck)
+        lowRamOverride?.let { put("lowRamOverride", it) }
     }
 
     companion object {
@@ -719,7 +725,8 @@ data class AppSettings(
                 contentCountry = o.optString("contentCountry"),
                 languageRule = LanguageRule.from(o.stringOrNull("languageRule")),
                 preferLanguageSources = o.optBoolean("preferLanguageSources", true),
-                autoUpdateCheck = o.optBoolean("autoUpdateCheck", true)
+                autoUpdateCheck = o.optBoolean("autoUpdateCheck", true),
+                lowRamOverride = if (o.has("lowRamOverride")) o.optBoolean("lowRamOverride") else null
             ).normalized()
         }
     }

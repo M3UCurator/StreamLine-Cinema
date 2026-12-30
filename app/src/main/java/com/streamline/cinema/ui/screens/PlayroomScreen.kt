@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.streamline.cinema.CinemaViewModel
+import com.streamline.cinema.importItem
 import com.streamline.cinema.data.BROWSE_GENRES
 import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.ContentLanguage
@@ -96,7 +97,6 @@ import com.streamline.cinema.ui.glassFrame
 import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.rememberScreenGridState
 import com.streamline.cinema.ui.rememberScreenListState
-import android.content.Context
 import android.widget.Toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -594,7 +594,7 @@ private fun PlayroomModal(
         }
     }
 
-    val inLibrary = saved.any { it.key == seed.key }
+    val inLibrary = remember(saved, seed.key) { saved.any { it.key == seed.key } }
     val importing = quickImport.busy && quickImport.key == detail.key
     val importStatus = quickImport.message?.takeIf { quickImport.key == detail.key }
     // Preview playback needs a loaded episode list; falling back to episode 1
@@ -970,8 +970,11 @@ private fun LiveChannelTile(channel: LiveChannel, busy: Boolean, onClick: () -> 
                 url = channel.poster,
                 title = channel.name,
                 description = null,
+                targetWidth = with(LocalDensity.current) { style.channelWidth.roundToPx() },
+                targetHeight = with(LocalDensity.current) { (style.channelWidth * 9f / 16f).roundToPx() },
                 modifier = Modifier.fillMaxSize()
             )
+
             Text(
                 text = if (busy) "TUNING…" else "LIVE",
                 color = Cinema.Ink,
@@ -1151,6 +1154,8 @@ private fun EpisodePreviewRow(episode: Episode, onClick: () -> Unit) {
             url = episode.stillUrl,
             title = episode.title,
             description = null,
+            targetWidth = with(LocalDensity.current) { 118.dp.roundToPx() },
+            targetHeight = with(LocalDensity.current) { (118.dp * 9f / 16f).roundToPx() },
             modifier = Modifier
                 .width(118.dp)
                 .aspectRatio(16f / 9f)

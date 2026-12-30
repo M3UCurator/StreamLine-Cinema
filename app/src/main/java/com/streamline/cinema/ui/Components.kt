@@ -628,19 +628,24 @@ fun PosterImage(
     targetHeight: Int = 0
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val posterStyle = LocalPosterStyle.current
+    // Default to the poster card's pixel size so Coil never decodes a full-size
+    // source for a small card. Rows recompose often; without an explicit size
+    // the first (unmeasured) pass decodes at the original resolution.
+    val resolvedWidth = if (targetWidth > 0) targetWidth else with(density) { posterStyle.cardWidth.roundToPx() }
+    val resolvedHeight = if (targetHeight > 0) targetHeight else with(density) {
+        (posterStyle.cardWidth / posterStyle.aspectRatio).roundToPx()
+    }
     // Coil restarts a request whenever it is handed a new instance, and every
     // focus change recomposes the card: one remembered request per URL keeps a
     // D-pad run through a rail from re-dispatching artwork already on screen.
-    val request = remember(url, context, targetWidth, targetHeight) {
+    val request = remember(url, context, resolvedWidth, resolvedHeight) {
         url?.takeIf { it.isNotBlank() }
             ?.let { data ->
                 ImageRequest.Builder(context)
                     .data(data)
-                    .apply {
-                        if (targetWidth > 0 && targetHeight > 0) {
-                            size(targetWidth, targetHeight)
-                        }
-                    }
+                    .size(resolvedWidth, resolvedHeight)
                     .build()
             }
     }
@@ -1150,6 +1155,8 @@ fun ContinueCard(
                 url = item.backdropUrl ?: item.posterUrl,
                 title = item.title,
                 description = null,
+                targetWidth = with(LocalDensity.current) { style.continueWidth.roundToPx() },
+                targetHeight = with(LocalDensity.current) { (style.continueWidth * 9f / 16f).roundToPx() },
                 modifier = Modifier.fillMaxSize()
             )
             Box(

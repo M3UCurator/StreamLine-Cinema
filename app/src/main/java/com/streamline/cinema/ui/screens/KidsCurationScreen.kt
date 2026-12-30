@@ -403,7 +403,15 @@ private fun CurationCard(
                 .aspectRatio(if (landscape) 16f / 9f else style.aspectRatio)
                 .glassFrame(shape, focused = focused, scale = FocusScale.CARD)
         ) {
-            PosterImage(url = poster, title = title, modifier = Modifier.fillMaxSize())
+            PosterImage(
+                url = poster,
+                title = title,
+                targetWidth = with(LocalDensity.current) { style.cardWidth.roundToPx() },
+                targetHeight = with(LocalDensity.current) {
+                    (style.cardWidth / (if (landscape) 16f / 9f else style.aspectRatio)).roundToPx()
+                },
+                modifier = Modifier.fillMaxSize()
+            )
             Text(
                 text = if (approved) "✓ KIDS" else "+ ADD",
                 color = if (approved) Cinema.Ink else Cinema.TextPrimary,

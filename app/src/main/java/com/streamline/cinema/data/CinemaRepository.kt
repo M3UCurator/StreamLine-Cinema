@@ -97,8 +97,9 @@ class CinemaRepository(
     private val tmdbApi = TmdbApiService(settingsStore)
     private val playingTodayCache = PlayingTodayCache(appContext)
     private val mdbList = MdbListClient()
-    private val iptvClient = IptvClient(appContext)
-    private val mergedEpgCap = DeviceProfile.mergedEpgProgramCap(DeviceProfile.isLowRam(appContext))
+    private val iptvClient = IptvClient(appContext) { settingsStore.settings.value.lowRamOverride }
+    private val mergedEpgCap: Int
+        get() = DeviceProfile.mergedEpgProgramCap(settingsStore.settings.value.lowRamOverride ?: DeviceProfile.isLowRam(appContext))
     private val failedItems: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
     // Title identity used for addon lookups, keyed by the item's own key plus its

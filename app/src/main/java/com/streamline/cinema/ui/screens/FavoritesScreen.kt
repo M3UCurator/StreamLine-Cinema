@@ -3,7 +3,6 @@ package com.streamline.cinema.ui.screens
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.streamline.cinema.CinemaViewModel
+import com.streamline.cinema.importFavorites
+import com.streamline.cinema.removeFromLibrary
 import com.streamline.cinema.data.AddonFilters
 import com.streamline.cinema.data.BROWSE_GENRES
 import com.streamline.cinema.data.CatalogItem

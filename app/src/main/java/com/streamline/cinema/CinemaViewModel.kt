@@ -13,8 +13,6 @@ import com.streamline.cinema.data.sortedByNewest
 import com.streamline.cinema.data.CinemaDns
 import com.streamline.cinema.data.CinemaProfile
 import com.streamline.cinema.data.DnsMode
-import com.streamline.cinema.data.EpgGuide
-import com.streamline.cinema.data.EpgProgramHit
 import com.streamline.cinema.data.Episode
 import com.streamline.cinema.data.BROWSE_GENRES
 import com.streamline.cinema.data.FullBackup
@@ -79,132 +77,10 @@ import java.io.IOException
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 
-data class GenreRail(val name: String, val items: List<CatalogItem>)
-
-data class HomeFeed(
-    val trending: List<CatalogItem> = emptyList(),
-    val popularMovies: List<CatalogItem> = emptyList(),
-    val popularShows: List<CatalogItem> = emptyList(),
-    val top10: List<CatalogItem> = emptyList(),
-    val newReleases: List<CatalogItem> = emptyList(),
-    val playingToday: List<CatalogItem> = emptyList(),
-    val becauseTitle: String? = null,
-    val because: List<CatalogItem> = emptyList(),
-    val genreRows: List<GenreRail> = emptyList(),
-    val loading: Boolean = false,
-    val error: String? = null
-)
-
-/** Drops every rail entry that a parent has not approved for the Kids profile. */
-private fun HomeFeed.kidsFiltered(approved: Set<String>): HomeFeed {
-    fun List<CatalogItem>.keep() = filter { it.key in approved }
-    val cleanBecause = because.keep()
-    return copy(
-        trending = trending.keep(),
-        popularMovies = popularMovies.keep(),
-        popularShows = popularShows.keep(),
-        top10 = top10.keep(),
-        newReleases = newReleases.keep(),
-        playingToday = playingToday.keep(),
-        becauseTitle = becauseTitle.takeIf { cleanBecause.isNotEmpty() },
-        because = cleanBecause,
-        genreRows = genreRows.mapNotNull { rail ->
-            rail.items.keep().takeIf { it.isNotEmpty() }?.let { GenreRail(rail.name, it) }
-        }
-    )
-}
-
-private fun epgShiftLabel(minutes: Int): String {
-    val sign = if (minutes > 0) "+" else "-"
-    val total = kotlin.math.abs(minutes)
-    val hours = total / 60
-    val rest = total % 60
-    return when {
-        hours == 0 -> "$sign${rest}m"
-        rest == 0 -> "$sign${hours}h"
-        else -> "$sign${hours}h${rest}m"
-    }
-}
-
-data class SearchUiState(
-    val query: String = "",
-    val filter: MediaType? = null,
-    val results: List<CatalogItem> = emptyList(),
-    /** Matching IPTV channels from every enabled playlist, searched in the same pass. */
-    val channels: List<LiveChannel> = emptyList(),
-    /** EPG programmes matching the query, currently airing first. */
-    val programs: List<EpgProgramHit> = emptyList(),
-    val loading: Boolean = false,
-    val error: String? = null,
-    /** Non-empty means the Playroom is browsing discover results for these genre chips. */
-    val browseGenres: Set<String> = emptySet(),
-    val genreSort: GenreSort = GenreSort.NEWEST
-)
-
-data class QuickImportState(
-    val key: String = "",
-    val busy: Boolean = false,
-    val message: String? = null,
-    val success: Boolean = false
-)
-
-data class TmdbTestState(val busy: Boolean = false, val message: String? = null, val success: Boolean = false)
-
-enum class TmdbVerifyStatus { NONE, VERIFYING, OK, FAILED }
-
-data class TmdbVerifyState(
-    val status: TmdbVerifyStatus = TmdbVerifyStatus.NONE,
-    val message: String? = null
-)
-
-data class DnsTestState(val busy: Boolean = false, val message: String? = null, val success: Boolean = false)
-
-data class LiveUiState(
-    val catalogs: List<LiveCatalog> = emptyList(),
-    val selected: LiveCatalog? = null,
-    /** Active selection groups of the catalog (`country-name` → `Nepal`, …). */
-    val filters: Map<String, String> = emptyMap(),
-    val channels: List<LiveChannel> = emptyList(),
-    /** Full playlist of the selected catalog (no IPTV group-title filter); used by the player sidebar. */
-    val allChannels: List<LiveChannel> = emptyList(),
-    val loading: Boolean = false,
-    val resolving: String? = null,
-    val message: String? = null
-)
-
-data class EpgUiState(
-    val guide: EpgGuide = EpgGuide.EMPTY,
-    val loading: Boolean = false,
-    val message: String? = null,
-    val loadedAt: Long = 0L,
-    /** Source id → shift detection applied on the last load. */
-    val autoShifts: Map<String, Int> = emptyMap(),
-    /** Human-readable "guide is +2h off — adjusted" lines for the Live tab. */
-    val shiftNotices: List<String> = emptyList(),
-    /** Kept/skipped/malformed counts from the last guide parse. */
-    val report: String? = null,
-    /** True when NOW/NEXT came from the persisted index before the live fetch. */
-    val fromCache: Boolean = false
-)
-
-enum class ImportPhase { IDLE, RUNNING, SUCCESS, ERROR }
-
-data class ImportUiState(
-    val phase: ImportPhase = ImportPhase.IDLE,
-    val message: String = "",
-    val pendingEnrichment: Int = 0
-)
-
-data class SyncUiState(
-    val running: Set<SyncTarget> = emptySet(),
-    val lastRun: Map<SyncTarget, Long> = emptyMap(),
-    val errors: Map<SyncTarget, String> = emptyMap()
-)
-
 class CinemaViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val container = (application as StreamLineApp).container
-    private val repository = container.repository
+    internal val container = (application as StreamLineApp).container
+    internal val repository = container.repository
 
     val settings: StateFlow<AppSettings> = container.settingsStore.settings
     val profiles: StateFlow<List<CinemaProfile>> = container.profileStore.profiles
@@ -301,10 +177,10 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
     val search: StateFlow<SearchUiState> = _search.asStateFlow()
 
 
-    private val _importState = MutableStateFlow(ImportUiState())
+    internal val _importState = MutableStateFlow(ImportUiState())
     val importState: StateFlow<ImportUiState> = _importState.asStateFlow()
 
-    private val _quickImport = MutableStateFlow(QuickImportState())
+    internal val _quickImport = MutableStateFlow(QuickImportState())
     val quickImport: StateFlow<QuickImportState> = _quickImport.asStateFlow()
 
     private val _tmdbTest = MutableStateFlow(TmdbTestState())
@@ -347,7 +223,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
     private var epgSearchJob: Job? = null
     private var genresJob: Job? = null
     private var genresLoadedFor: String? = null
-    private var quickImportDismissJob: Job? = null
+    internal var quickImportDismissJob: Job? = null
     private var homeLoaded = false
     private var railsJob: Job? = null
     private var becauseAnchorKey: String? = null
@@ -1149,100 +1025,6 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             .filter { it.key != item.key && it.visibleTo(activeProfile.value, kidsMode.approved.value) }
             .take(14)
 
-    private fun approveNewlyImported(existingKeys: Set<String>) {
-        (container.libraryStore.items.value.map { it.key }.toSet() - existingKeys)
-            .forEach { container.kidsMode.setApproved(it, true) }
-    }
-
-    /** Approves every title imported from [sourceName] for the Kids library. */
-    fun approveSourceForKids(sourceName: String) {
-        allLibrary.value
-            .filter { it.source == sourceName }
-            .forEach { kidsMode.setApproved(it.key, true) }
-    }
-
-    fun importUrl(url: String, forKids: Boolean = false) {
-        if (_importState.value.phase == ImportPhase.RUNNING) return
-        // Fetch, JSON parsing and catalog merging are all CPU/IO heavy; keeping
-        // them off the main dispatcher prevents an ANR on large manifests.
-        val existingKeys = container.libraryStore.items.value.map { it.key }.toSet()
-        viewModelScope.launch(Dispatchers.IO) {
-            _importState.value = ImportUiState(ImportPhase.RUNNING, "Starting import…")
-            runCatching {
-                repository.importUrl(url) { message ->
-                    _importState.update { it.copy(phase = ImportPhase.RUNNING, message = message) }
-                }
-            }.onSuccess { result ->
-                if (forKids) approveNewlyImported(existingKeys)
-                _importState.update {
-                    it.copy(
-                        phase = ImportPhase.SUCCESS,
-                        message = if (forKids) {
-                            "${result.sourceName}: ${result.total} titles scanned, ${result.added} new · added to Kids Library"
-                        } else {
-                            "${result.sourceName}: ${result.total} titles scanned, ${result.added} new"
-                        }
-                    )
-                }
-            }.onFailure { t ->
-                _importState.update {
-                    it.copy(phase = ImportPhase.ERROR, message = t.message ?: "Import failed")
-                }
-            }
-        }
-    }
-
-    fun importJson(text: String, forKids: Boolean = false) {
-        if (_importState.value.phase == ImportPhase.RUNNING) return
-        val existingKeys = container.libraryStore.items.value.map { it.key }.toSet()
-        viewModelScope.launch(Dispatchers.IO) {
-            _importState.value = ImportUiState(ImportPhase.RUNNING, "Parsing JSON manifest…")
-            runCatching { repository.importPastedJson(text) }
-                .onSuccess { result ->
-                    if (forKids) approveNewlyImported(existingKeys)
-                    _importState.update {
-                        it.copy(
-                            phase = ImportPhase.SUCCESS,
-                            message = if (forKids) {
-                                "JSON Manifest: ${result.total} titles, ${result.added} new · added to Kids Library"
-                            } else {
-                                "JSON Manifest: ${result.total} titles, ${result.added} new"
-                            }
-                        )
-                    }
-                }
-                .onFailure { t ->
-                    _importState.update {
-                        it.copy(phase = ImportPhase.ERROR, message = t.message ?: "JSON import failed")
-                    }
-                }
-        }
-    }
-
-    fun syncAllSources() {
-        if (_importState.value.phase == ImportPhase.RUNNING) return
-        viewModelScope.launch(Dispatchers.IO) {
-            _importState.value = ImportUiState(ImportPhase.RUNNING, "Syncing sources…")
-            runCatching {
-                repository.syncAllSources { message ->
-                    _importState.update { it.copy(phase = ImportPhase.RUNNING, message = message) }
-                }
-            }.onSuccess { result ->
-                _importState.update {
-                    it.copy(
-                        phase = ImportPhase.SUCCESS,
-                        message = "Sync complete · ${result.added} new titles" +
-                            if (result.failedSources > 0) " · ${result.failedSources} sources failed" else ""
-                    )
-                }
-            }.onFailure { t ->
-                _importState.update {
-                    it.copy(phase = ImportPhase.ERROR, message = t.message ?: "Sync failed")
-                }
-            }
-        }
-    }
-
     fun syncCadence(target: SyncTarget): SyncCadence = when (target) {
         SyncTarget.IMPORTS -> settings.value.importsSync
         SyncTarget.IPTV -> settings.value.iptvSync
@@ -1325,59 +1107,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun importItem(item: CatalogItem) {
-        if (_quickImport.value.busy) return
-        publishQuickImport(
-            QuickImportState(key = item.key, busy = true, message = "Importing ${item.title}…")
-        )
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val imported = repository.importSingle(item)
-                publishQuickImport(
-                    QuickImportState(
-                        key = item.key,
-                        busy = false,
-                        message = "${imported.title} added to your Cinema Hall",
-                        success = true
-                    )
-                )
-            } catch (t: CancellationException) {
-                throw t
-            } catch (t: Throwable) {
-                publishQuickImport(
-                    QuickImportState(
-                        key = item.key,
-                        busy = false,
-                        message = "Import failed: ${t.message ?: "unknown error"}",
-                        success = false
-                    )
-                )
-            }
-        }
-    }
-
-    private fun publishQuickImport(state: QuickImportState) {
-        quickImportDismissJob?.cancel()
-        _quickImport.value = state
-        if (!state.busy && state.message != null) {
-            quickImportDismissJob = viewModelScope.launch {
-                delay(6_000)
-                _quickImport.update { if (it.busy) it else it.copy(message = null) }
-            }
-        }
-    }
-
-    fun removeFromLibrary(item: CatalogItem) {
-        container.libraryStore.remove(item.key)
-    }
-
     fun toggleFavorite(item: CatalogItem): Boolean = container.libraryStore.toggleFavorite(item)
-
-    fun importFavorites(items: List<CatalogItem>): Int {
-        val added = container.libraryStore.addFavorites(items)
-        if (added > 0) sniffFavoriteEpisodes()
-        return added
-    }
 
     /**
      * Fetches aired-episode lists for favorited series only, so the Favorites page can
@@ -1575,9 +1305,6 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         const val SYNC_CHECK_INTERVAL_MS = 10 * 60 * 1000L
         const val IPTV_GROUP_EXTRA = "group-title"
     }
-
-    fun removeSource(source: ImportSource, deleteItems: Boolean = false): Int =
-        container.libraryStore.removeSource(source.id, deleteItems)
 
     private var liveJob: Job? = null
     private var epgJob: Job? = null

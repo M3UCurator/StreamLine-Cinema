@@ -1030,6 +1030,7 @@ fun PlayerScreen(
     val originVerdict = app?.container?.transportMemory?.verdict(transportOrigin)
     val lowRamDevice = remember { DeviceProfile.isLowRam(context) }
     val totalRamBytes = remember { DeviceProfile.totalRamBytes(context) }
+    val lowRamResolved = settings.lowRamOverride ?: lowRamDevice
     // Buffer settings are rebuild-class: the load control and the native
     // engine caches are fixed at construction. They enter the build only after
     // the selection has settled, so sweeping the tier row rebuilds once.
@@ -1058,7 +1059,7 @@ fun PlayerScreen(
         decoderMode,
         profileAdaptive,
         isLive,
-        lowRamDevice,
+        lowRamResolved,
         totalRamBytes,
         settledBuffer,
         playbackHeaders,
@@ -1069,7 +1070,7 @@ fun PlayerScreen(
             settings = settings,
             decoder = decoderMode,
             adaptive = profileAdaptive,
-            lowRam = lowRamDevice,
+            lowRam = lowRamResolved,
             totalRamBytes = totalRamBytes,
             tier = settledBuffer.tier,
             lowLatency = settledBuffer.lowLatency,

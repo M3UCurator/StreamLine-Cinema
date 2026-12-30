@@ -152,7 +152,7 @@ fun HomeScreen(
     // Rotation pauses while a hero control holds focus, so the artwork, copy and
     // PLAY target never change under the viewer's remote. Keying on the pick keys
     // (not the item data) keeps the timer running through enrichment writes.
-    val heroPickKeys = heroPicks.map { it.key }
+    val heroPickKeys = remember(heroPicks) { heroPicks.map { it.key } }
     var heroFocused by remember { mutableStateOf(false) }
     LaunchedEffect(heroPickKeys, heroFocused, reduceMotion) {
         if (reduceMotion || heroFocused || heroPickKeys.size <= 1) return@LaunchedEffect
@@ -546,9 +546,10 @@ fun HomeScreen(
             )
         }
 
+        val pendingEnrichment = remember(library) { library.count { !it.tmdbLoaded } }
         HomeFooter(
             enriching = enriching,
-            pending = library.count { !it.tmdbLoaded },
+            pending = pendingEnrichment,
             total = library.size,
             onSettings = { onNavigate(AppTab.SETTINGS) }
         )
@@ -1022,6 +1023,8 @@ private fun LiveContinueCard(
                 title = entry.channelName,
                 description = null,
                 contentScale = ContentScale.Fit,
+                targetWidth = with(LocalDensity.current) { style.continueWidth.roundToPx() },
+                targetHeight = with(LocalDensity.current) { (style.continueWidth * 9f / 16f).roundToPx() },
                 modifier = Modifier.fillMaxSize().padding(20.dp)
             )
             Box(

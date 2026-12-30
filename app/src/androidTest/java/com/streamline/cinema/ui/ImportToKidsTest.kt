@@ -1,4 +1,5 @@
 package com.streamline.cinema.ui
+import com.streamline.cinema.importJson
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

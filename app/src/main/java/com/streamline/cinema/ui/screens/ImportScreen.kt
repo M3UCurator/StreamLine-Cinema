@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -44,6 +43,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.streamline.cinema.CinemaViewModel
+import com.streamline.cinema.approveSourceForKids
+import com.streamline.cinema.removeSource
+import com.streamline.cinema.syncAllSources
+import com.streamline.cinema.importJson
+import com.streamline.cinema.importUrl
 import com.streamline.cinema.ImportPhase
 import com.streamline.cinema.data.ImportPreset
 import com.streamline.cinema.data.ImportPresets

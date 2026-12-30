@@ -1561,6 +1561,8 @@ private fun LiveChannelRow(
                 title = channel.name,
                 description = null,
                 contentScale = ContentScale.Fit,
+                targetWidth = with(LocalDensity.current) { 68.dp.roundToPx() },
+                targetHeight = with(LocalDensity.current) { 38.dp.roundToPx() },
                 modifier = Modifier.fillMaxSize()
             )
         }

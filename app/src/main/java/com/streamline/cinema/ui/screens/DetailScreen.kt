@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -46,7 +45,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -73,9 +71,10 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import androidx.compose.ui.platform.LocalContext
 import com.streamline.cinema.CinemaViewModel
+import com.streamline.cinema.removeFromLibrary
+import com.streamline.cinema.importItem
 import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.Episode
-import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.Season
 import com.streamline.cinema.data.SubtitleLanguageOption
 import com.streamline.cinema.data.WatchProgress
@@ -117,7 +116,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.streamline.cinema.data.formatEpisodeAirDate
@@ -169,8 +167,8 @@ fun DetailScreen(
     // The episode whose long-press menu is open; null keeps it hidden.
     var menuEpisode by remember(seed.key) { mutableStateOf<Episode?>(null) }
 
-    val savedItem = library.firstOrNull { it.key == item.key }
-    val isFavorite = favorites.any { it.key == item.key }
+    val savedItem = remember(library, item.key) { library.firstOrNull { it.key == item.key } }
+    val isFavorite = remember(favorites, item.key) { favorites.any { it.key == item.key } }
     val importingItem = quickImport.busy && quickImport.key == item.key
     val importStatus = quickImport.message?.takeIf { quickImport.key == item.key }
     val playFocus = remember { FocusRequester() }
@@ -1254,6 +1252,8 @@ private fun EpisodeRow(
                 url = episode.stillUrl,
                 title = episode.title,
                 description = null,
+                targetWidth = with(LocalDensity.current) { 148.dp.roundToPx() },
+                targetHeight = with(LocalDensity.current) { (148.dp * 9f / 16f).roundToPx() },
                 modifier = Modifier.fillMaxSize()
             )
             Box(

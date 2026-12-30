@@ -1154,6 +1154,13 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             .forEach { container.kidsMode.setApproved(it, true) }
     }
 
+    /** Approves every title imported from [sourceName] for the Kids library. */
+    fun approveSourceForKids(sourceName: String) {
+        allLibrary.value
+            .filter { it.source == sourceName }
+            .forEach { kidsMode.setApproved(it.key, true) }
+    }
+
     fun importUrl(url: String, forKids: Boolean = false) {
         if (_importState.value.phase == ImportPhase.RUNNING) return
         // Fetch, JSON parsing and catalog merging are all CPU/IO heavy; keeping

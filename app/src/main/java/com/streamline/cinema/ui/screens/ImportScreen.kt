@@ -604,18 +604,13 @@ private fun SourceRow(
         }
         Spacer(Modifier.width(8.dp))
         Box(Modifier.width(170.dp)) {
-            if (!profileIsKids && source.kind == "MDBList") {
+            if (!profileIsKids) {
                 TvButton(
                     label = "ADD TO KIDS LIBRARY",
                     style = TvButtonStyle.SECONDARY,
                     compact = true,
                     onClick = {
-                        vm.kidsLibraryRepository.addMdList(source)
-                        // Move this catalog's titles into the Kids library so they
-                        // stop showing up in the parent profile.
-                        vm.library.value
-                            .filter { it.source == source.name }
-                            .forEach { vm.kidsMode.setApproved(it.key, true) }
+                        vm.approveSourceForKids(source.name)
                         Toast.makeText(context, "Added to Kids Library", Toast.LENGTH_SHORT).show()
                     }
                 )

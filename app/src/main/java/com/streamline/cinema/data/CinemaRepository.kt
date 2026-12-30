@@ -95,6 +95,7 @@ class CinemaRepository(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val tmdb = TmdbClient(settingsStore)
     private val tmdbApi = TmdbApiService(settingsStore)
+    private val playingTodayCache = PlayingTodayCache(appContext)
     private val mdbList = MdbListClient()
     private val iptvClient = IptvClient(appContext)
     private val mergedEpgCap = DeviceProfile.mergedEpgProgramCap(DeviceProfile.isLowRam(appContext))
@@ -270,6 +271,21 @@ class CinemaRepository(
     suspend fun topShows(): List<CatalogItem> = tmdb.discoverLatest(MediaType.TV)
 
     suspend fun topRatedShows(): List<CatalogItem> = tmdb.discover("tv/top_rated", MediaType.TV)
+
+    /**
+     * TV shows airing today. The result is cached on disk by profile id and
+     * today's date (Africa/Johannesburg), so reopening Home makes no TMDB
+     * request until the next day; [force] skips the cache read.
+     */
+    suspend fun playingToday(profileId: String, force: Boolean = false): List<CatalogItem> {
+        val today = playingTodayDate()
+        if (!force) {
+            playingTodayCache.read(today, profileId)?.let { return tmdb.keepAvailable(it) }
+        }
+        val fetched = tmdb.keepAvailable(tmdbApi.playingToday(today))
+        if (fetched.isNotEmpty()) playingTodayCache.write(today, profileId, fetched)
+        return fetched
+    }
 
     suspend fun testTmdb(): String = tmdb.testConnection()
 
@@ -1065,6 +1081,7 @@ class CinemaRepository(
         iptvClient.clearGuideCache()
         liveStreams.clear()
         SessionUrlMemory.clear()
+        playingTodayCache.clear()
     }
 
     private suspend fun fetchAndStoreIptv(source: IptvSource): IptvSource {

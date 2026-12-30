@@ -509,6 +509,7 @@ fun HomeScreen(
             }
         }
 
+        val hasPlayingToday = home.playingToday.isNotEmpty()
         if (home.newReleases.isNotEmpty()) {
             item(key = "newReleases", span = { GridItemSpan(maxLineSpan) }) {
                 PosterRow(
@@ -519,6 +520,22 @@ fun HomeScreen(
                     onAction = { onNavigate(AppTab.MOVIES) },
                     focusSurface = "home.new",
                     upFocusRow = "home.top10",
+                    downFocusRow = if (hasPlayingToday) "home.playingToday" else "home.because",
+                    rowFocusRegistry = rowFocusRegistry
+                )
+            }
+        }
+
+        if (hasPlayingToday) {
+            item(key = "playingToday", span = { GridItemSpan(maxLineSpan) }) {
+                PosterRow(
+                    title = "Playing Today",
+                    subtitle = "On air today · popular",
+                    items = home.playingToday,
+                    onItemClick = onOpenDetail,
+                    onAction = { onNavigate(AppTab.MOVIES) },
+                    focusSurface = "home.playingToday",
+                    upFocusRow = "home.new",
                     downFocusRow = "home.because",
                     rowFocusRegistry = rowFocusRegistry
                 )
@@ -544,7 +561,7 @@ fun HomeScreen(
                     onItemClick = onOpenDetail,
                     onAction = { onNavigate(AppTab.MOVIES) },
                     focusSurface = "home.because",
-                    upFocusRow = "home.new",
+                    upFocusRow = if (hasPlayingToday) "home.playingToday" else "home.new",
                     rowFocusRegistry = rowFocusRegistry
                 )
             }

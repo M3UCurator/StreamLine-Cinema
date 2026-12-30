@@ -103,6 +103,22 @@ data class TmdbDiscoverPage(
     @SerializedName("total_results") val totalResults: Int? = null
 )
 
+data class TmdbPagedResponse(
+    @SerializedName("page") val page: Int? = null,
+    @SerializedName("results") val results: List<TmdbTvShow>? = null
+)
+
+data class TmdbTvShow(
+    @SerializedName("id") val id: Int? = null,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("overview") val overview: String? = null,
+    @SerializedName("poster_path") val posterPath: String? = null,
+    @SerializedName("backdrop_path") val backdropPath: String? = null,
+    @SerializedName("popularity") val popularity: Double? = null,
+    @SerializedName("vote_average") val voteAverage: Double? = null,
+    @SerializedName("first_air_date") val firstAirDate: String? = null
+)
+
 /** TMDB's standard genre-list and discover endpoints, one method each. */
 interface TmdbApi {
 
@@ -147,6 +163,19 @@ interface TmdbApi {
         @Query("with_origin_country") originCountry: String?,
         @Query("page") page: Int
     ): TmdbDiscoverPage
+
+    /** TV shows airing today in the given timezone, most popular first. */
+    @GET("discover/tv")
+    suspend fun getPlayingToday(
+        @Query("air_date.gte") startDate: String,
+        @Query("air_date.lte") endDate: String,
+        @Query("timezone") timezone: String = PLAYING_TODAY_TIMEZONE,
+        @Query("sort_by") sortBy: String = "popularity.desc",
+        @Query("include_adult") includeAdult: Boolean = false,
+        @Query("language") language: String = "en-US",
+        @Query("with_original_language") originalLanguage: String? = "en",
+        @Query("page") page: Int = 1
+    ): TmdbPagedResponse
 }
 
 /**
@@ -350,6 +379,35 @@ class TmdbApiService(private val settingsStore: SettingsStore) {
         val id = match.id ?: return null
         keywordIdCache[name] = id
         return id
+    }
+
+    /**
+     * Popular English-language TV shows airing today (Africa/Johannesburg
+     * air dates), one page in popularity order.
+     */
+    suspend fun playingToday(today: String): List<CatalogItem> =
+        request { api -> api.getPlayingToday(today, today) }
+            .results.orEmpty()
+            .mapNotNull { it.toCatalogItem() }
+            .distinctBy { it.key }
+
+    private fun TmdbTvShow.toCatalogItem(): CatalogItem? {
+        val tmdbId = id ?: return null
+        if (tmdbId <= 0) return null
+        val date = firstAirDate?.takeIf { it.isNotBlank() }
+        return CatalogItem(
+            tmdbId = tmdbId,
+            type = MediaType.TV,
+            title = name?.takeIf { it.isNotBlank() } ?: "Untitled",
+            year = date?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) },
+            releaseDate = date,
+            overview = overview.orEmpty(),
+            posterUrl = TmdbImages.poster(posterPath),
+            backdropUrl = TmdbImages.backdrop(backdropPath),
+            rating = voteAverage?.takeIf { it > 0 },
+            source = "TMDB Playing Today",
+            tmdbLoaded = false
+        )
     }
 
     private fun movieSort(sort: GenreSort): String = when (sort) {

@@ -87,6 +87,7 @@ data class HomeFeed(
     val popularShows: List<CatalogItem> = emptyList(),
     val top10: List<CatalogItem> = emptyList(),
     val newReleases: List<CatalogItem> = emptyList(),
+    val playingToday: List<CatalogItem> = emptyList(),
     val becauseTitle: String? = null,
     val because: List<CatalogItem> = emptyList(),
     val genreRows: List<GenreRail> = emptyList(),
@@ -104,6 +105,7 @@ private fun HomeFeed.kidsFiltered(approved: Set<String>): HomeFeed {
         popularShows = popularShows.keep(),
         top10 = top10.keep(),
         newReleases = newReleases.keep(),
+        playingToday = playingToday.keep(),
         becauseTitle = becauseTitle.takeIf { cleanBecause.isNotEmpty() },
         because = cleanBecause,
         genreRows = genreRows.mapNotNull { rail ->
@@ -367,6 +369,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             container.profileStore.active.drop(1).collect { profile ->
                 container.libraryStore.setActiveProfile(profile.id)
                 refreshRecommendations(force = true)
+                refreshPlayingToday(profile.id)
                 if (_search.value.query.isBlank() && _search.value.browseGenres.isEmpty()) {
                     loadPlayroomDefault()
                 }
@@ -425,6 +428,9 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         if (homeLoaded && !force) return
         viewModelScope.launch {
             _home.update { it.copy(loading = true, error = null) }
+            // Playing Today is cached by profile and day, and best effort: a
+            // failure there must not hide the rest of the home rails.
+            refreshPlayingToday()
             val result = runCatching {
                 coroutineScope {
                     val trending = async { repository.trending() }
@@ -454,6 +460,17 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                 refreshRecommendations()
                 refreshAddonCatalogs(force = true)
             }
+        }
+    }
+
+    /** Loads the Playing Today rail for [profileId]; a switch mid-flight drops the stale reply. */
+    private fun refreshPlayingToday(profileId: String = activeProfile.value.id) {
+        viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) {
+                runCatching { repository.playingToday(profileId) }.getOrDefault(emptyList())
+            }
+            if (activeProfile.value.id != profileId) return@launch
+            _home.update { it.copy(playingToday = items) }
         }
     }
 
@@ -1086,6 +1103,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                 popularShows = feed.popularShows.withoutGone(),
                 top10 = feed.top10.withoutGone(),
                 newReleases = feed.newReleases.withoutGone(),
+                playingToday = feed.playingToday.withoutGone(),
                 becauseTitle = feed.becauseTitle.takeIf { keptBecause.isNotEmpty() },
                 because = keptBecause,
                 genreRows = feed.genreRows.mapNotNull { rail ->

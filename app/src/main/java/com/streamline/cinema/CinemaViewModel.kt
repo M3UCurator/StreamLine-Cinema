@@ -1149,6 +1149,11 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
             .filter { it.key != item.key && it.visibleTo(activeProfile.value, kidsMode.approved.value) }
             .take(14)
 
+    private fun approveNewlyImported(existingKeys: Set<String>) {
+        (container.libraryStore.items.value.map { it.key }.toSet() - existingKeys)
+            .forEach { container.kidsMode.setApproved(it, true) }
+    }
+
     fun importUrl(url: String, forKids: Boolean = false) {
         if (_importState.value.phase == ImportPhase.RUNNING) return
         // Fetch, JSON parsing and catalog merging are all CPU/IO heavy; keeping
@@ -1161,10 +1166,7 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
                     _importState.update { it.copy(phase = ImportPhase.RUNNING, message = message) }
                 }
             }.onSuccess { result ->
-                if (forKids) {
-                    val newKeys = container.libraryStore.items.value.map { it.key }.toSet() - existingKeys
-                    newKeys.forEach { container.kidsMode.setApproved(it, true) }
-                }
+                if (forKids) approveNewlyImported(existingKeys)
                 _importState.update {
                     it.copy(
                         phase = ImportPhase.SUCCESS,
@@ -1183,16 +1185,22 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun importJson(text: String) {
+    fun importJson(text: String, forKids: Boolean = false) {
         if (_importState.value.phase == ImportPhase.RUNNING) return
+        val existingKeys = container.libraryStore.items.value.map { it.key }.toSet()
         viewModelScope.launch(Dispatchers.IO) {
             _importState.value = ImportUiState(ImportPhase.RUNNING, "Parsing JSON manifest…")
             runCatching { repository.importPastedJson(text) }
                 .onSuccess { result ->
+                    if (forKids) approveNewlyImported(existingKeys)
                     _importState.update {
                         it.copy(
                             phase = ImportPhase.SUCCESS,
-                            message = "JSON Manifest: ${result.total} titles, ${result.added} new"
+                            message = if (forKids) {
+                                "JSON Manifest: ${result.total} titles, ${result.added} new · added to Kids Library"
+                            } else {
+                                "JSON Manifest: ${result.total} titles, ${result.added} new"
+                            }
                         )
                     }
                 }

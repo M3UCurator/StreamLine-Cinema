@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,7 +48,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.streamline.cinema.CinemaViewModel
 import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.Chip
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.FocusScale
@@ -149,25 +149,25 @@ private fun KidsCurationContent(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Cinema.Ink)
+            .background(MaterialTheme.colorScheme.background)
             .padding(start = 48.dp, end = 48.dp, top = 28.dp, bottom = 24.dp)
     ) {
         val titleBlock: @Composable () -> Unit = {
             Column {
                 Text(
                     "KIDS LIBRARY",
-                    color = Cinema.Gold,
+                    color = MaterialTheme.colorScheme.primary,
                     style = CinemaType.Kicker
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Approve what the kids watch",
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = CinemaType.PageTitle
                 )
                 Text(
                     "${approved.size} approved · these titles and channels live only in Kids profiles",
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = CinemaType.BodySmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -216,7 +216,7 @@ private fun KidsCurationContent(
             if (tab == CurationTab.LIVE) {
                 Text(
                     "Press a card to approve or remove it",
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp
                 )
             }
@@ -228,7 +228,7 @@ private fun KidsCurationContent(
                 if (sortedItems.isEmpty()) {
                     Text(
                         "Your Cinema Hall is empty. Import titles first, then approve them here.",
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 8.dp)
                     )
@@ -237,7 +237,7 @@ private fun KidsCurationContent(
                 } else if (visibleItems.isEmpty()) {
                     Text(
                         "No movies or series in your Cinema Hall.",
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 8.dp)
                     )
@@ -304,11 +304,11 @@ private fun KidsCurationContent(
                     Spacer(Modifier.height(12.dp))
                 }
                 if (live.loading && channels.isEmpty()) {
-                    Text("Reading live channels…", color = Cinema.TextMuted, fontSize = 12.sp)
+                    Text("Reading live channels…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 } else if (channels.isEmpty()) {
                     Text(
                         "No live channels loaded. Add an IPTV playlist or a live addon in Settings first.",
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
                     )
                     Spacer(Modifier.height(8.dp))
@@ -349,12 +349,12 @@ private fun CurationSectionHeader(label: String, count: Int) {
             Modifier
                 .width(18.dp)
                 .height(2.dp)
-                .background(Cinema.Gold)
+                .background(MaterialTheme.colorScheme.primary)
         )
         Spacer(Modifier.width(8.dp))
         Text(
             label,
-            color = Cinema.Gold,
+            color = MaterialTheme.colorScheme.primary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.6.sp
@@ -362,7 +362,7 @@ private fun CurationSectionHeader(label: String, count: Int) {
         Spacer(Modifier.width(8.dp))
         Text(
             "$count",
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -414,7 +414,7 @@ private fun CurationCard(
             )
             Text(
                 text = if (approved) "✓ KIDS" else "+ ADD",
-                color = if (approved) Cinema.Ink else Cinema.TextPrimary,
+                color = if (approved) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 fontSize = 9.sp,
                 lineHeight = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -423,14 +423,14 @@ private fun CurationCard(
                     .align(Alignment.TopEnd)
                     .padding(7.dp)
                     .clip(RoundedCornerShape(CinemaDimens.PillRadius))
-                    .background(if (approved) Cinema.Gold else Color.Black.copy(alpha = 0.72f))
+                    .background(if (approved) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.72f))
                     .padding(horizontal = 7.dp, vertical = 4.dp)
             )
         }
         Spacer(Modifier.height(7.dp))
         Text(
             text = title,
-            color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+            color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             fontSize = style.titleSize,
             fontWeight = FontWeight.SemiBold,
             maxLines = 2,

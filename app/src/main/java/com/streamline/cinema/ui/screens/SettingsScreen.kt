@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -85,12 +86,10 @@ import com.streamline.cinema.data.StremioAddons
 import com.streamline.cinema.data.SyncCadence
 import com.streamline.cinema.data.SyncTarget
 import com.streamline.cinema.ui.AppIcon
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Divider
 import com.streamline.cinema.ui.FieldLabel
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.InfoPill
 import com.streamline.cinema.ui.LocalFocusMemory
 import com.streamline.cinema.ui.LocalScreenState
@@ -101,7 +100,6 @@ import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.TvTextField
 import com.streamline.cinema.ui.countLabel
-import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.player.describeBuffer
 import com.streamline.cinema.ui.player.describeMemoryBudget
 import com.streamline.cinema.ui.player.describeNativeCache
@@ -461,7 +459,7 @@ fun SettingsScreen(
         Column(Modifier.width(220.dp).fillMaxHeight()) {
             Text(
                 "Settings",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.2.sp,
@@ -472,7 +470,7 @@ fun SettingsScreen(
             Text(
                 if (profile.isKids) "Kids profile · parental controls apply" else
                     "Preferences for this TV",
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -501,7 +499,7 @@ fun SettingsScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     section.label,
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = CinemaType.PageTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -510,44 +508,44 @@ fun SettingsScreen(
                 Spacer(Modifier.width(16.dp))
                 val statusPills: List<Pair<String, Color>> = when (section) {
                     SettingsSection.PLAYBACK -> listOf(
-                        settings.playbackEngine.settingLabel() to Cinema.Gold,
+                        settings.playbackEngine.settingLabel() to MaterialTheme.colorScheme.primary,
                         (if (settings.qualityLimit == QualityLimit.OFF) "NO LIMIT"
-                        else settings.qualityLimit.label) to Cinema.TextSecondary
+                        else settings.qualityLimit.label) to MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     SettingsSection.APPEARANCE -> listOf(
-                        settings.posterOrientation.label.uppercase() to Cinema.Gold,
-                        settings.posterSize.label.uppercase() to Cinema.TextSecondary
+                        settings.posterOrientation.label.uppercase() to MaterialTheme.colorScheme.primary,
+                        settings.posterSize.label.uppercase() to MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     SettingsSection.LIBRARY -> listOf(
-                        if (settings.hasTmdbAccess) "ACCESS READY" to Cinema.Online
-                        else "NOT CONFIGURED" to Cinema.Pinging,
+                        if (settings.hasTmdbAccess) "ACCESS READY" to MaterialTheme.colorScheme.tertiary
+                        else "NOT CONFIGURED" to MaterialTheme.colorScheme.primary,
                         if (listOf(settings.importsSync, settings.iptvSync, settings.addonsSync)
                                 .all { it == SyncCadence.MANUAL }
-                        ) "MANUAL ONLY" to Cinema.Pinging else "AUTOMATIC" to Cinema.Online
+                        ) "MANUAL ONLY" to MaterialTheme.colorScheme.primary else "AUTOMATIC" to MaterialTheme.colorScheme.tertiary
                     )
                     SettingsSection.PARENTAL -> listOf(
-                        if (settings.hasParentalPin) "CUSTOM PIN" to Cinema.Online
-                        else "DEFAULT PIN" to Cinema.Pinging,
-                        if (profile.isKids) "KIDS ON" to Cinema.Gold
-                        else "KIDS OFF" to Cinema.TextSecondary
+                        if (settings.hasParentalPin) "CUSTOM PIN" to MaterialTheme.colorScheme.tertiary
+                        else "DEFAULT PIN" to MaterialTheme.colorScheme.primary,
+                        if (profile.isKids) "KIDS ON" to MaterialTheme.colorScheme.primary
+                        else "KIDS OFF" to MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     SettingsSection.NETWORK -> listOf(
-                        settings.dnsMode.label.uppercase() to Cinema.Gold,
-                        "${settings.addons.count { it.enabled }} ADDONS" to Cinema.TextSecondary
+                        settings.dnsMode.label.uppercase() to MaterialTheme.colorScheme.primary,
+                        "${settings.addons.count { it.enabled }} ADDONS" to MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    SettingsSection.ADVANCED -> listOf("EXTRA OPTIONS" to Cinema.TextSecondary)
-                    SettingsSection.ABOUT -> listOf("v${BuildConfig.VERSION_NAME}" to Cinema.Gold)
+                    SettingsSection.ADVANCED -> listOf("EXTRA OPTIONS" to MaterialTheme.colorScheme.onSurfaceVariant)
+                    SettingsSection.ABOUT -> listOf("v${BuildConfig.VERSION_NAME}" to MaterialTheme.colorScheme.primary)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     statusPills.forEach { (text, color) ->
-                        InfoPill(text, color, Cinema.PanelRaised)
+                        InfoPill(text, color, MaterialTheme.colorScheme.surfaceContainerHigh)
                     }
                 }
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 section.subtitle,
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
                 maxLines = 1,
@@ -974,7 +972,7 @@ fun SettingsScreen(
                                     Spacer(Modifier.height(8.dp))
                                     Text(
                                         "Routes TMDB requests through this proxy",
-                                        color = Cinema.TextMuted,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 10.sp,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
@@ -1020,8 +1018,8 @@ fun SettingsScreen(
                                 test.message?.let {
                                     InfoPill(
                                         it,
-                                        if (test.success) Cinema.Online else Cinema.Offline,
-                                        Cinema.PanelRaised
+                                        if (test.success) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
                                     )
                                 }
                             }
@@ -1029,7 +1027,7 @@ fun SettingsScreen(
                             Text(
                                 "The key is stored on this device and sent only to the configured proxy " +
                                     "or TMDB. 18+ filtering lives in the Parental section.",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp,
                                 lineHeight = 15.sp
                             )
@@ -1044,7 +1042,7 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     "Terms appear as one-tap chips under Playroom search",
-                                    color = Cinema.TextSecondary,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -1069,7 +1067,7 @@ fun SettingsScreen(
                             "Load remote M3U/M3U8 and XSPF playlists, local files or single UDP/RTP/RTSP streams. " +
                                 "tvg-id, tvg-name, tvg-logo, group-title and tvg-chno are read from extended M3U; " +
                                 "groups become the Live filter chips. XMLTV guides (.xml / .xml.gz) supply now/next.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -1077,7 +1075,7 @@ fun SettingsScreen(
                         if (iptvSources.isEmpty()) {
                             Text(
                                 "No IPTV sources yet. Paste a playlist URL, or open a local .m3u/.m3u8/.xspf file.",
-                                color = Cinema.TextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp
                             )
                         }
@@ -1216,15 +1214,15 @@ fun SettingsScreen(
                                 onClick = { vm.refreshEpg(force = true) }
                             )
                             iptvError?.let {
-                                Text(it, color = Cinema.Offline, fontSize = 11.sp)
+                                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
                             }
                             iptvNotice?.let {
-                                Text(it, color = Cinema.Online, fontSize = 11.sp)
+                                Text(it, color = MaterialTheme.colorScheme.tertiary, fontSize = 11.sp)
                             }
                         }
                         epgState.message?.let {
                             Spacer(Modifier.height(8.dp))
-                            Text(it, color = Cinema.TextMuted, fontSize = 10.sp, lineHeight = 15.sp)
+                            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -1235,7 +1233,7 @@ fun SettingsScreen(
                                 "with the wrong UTC offset and corrects it; the steppers make that correction " +
                                 "manual and AUTO hands the source back to detection. " +
                                 "UDP/RTP/RTSP channels open in an external player.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             lineHeight = 15.sp
                         )
@@ -1244,7 +1242,7 @@ fun SettingsScreen(
                         SettingsGroup("Refresh schedules", hint = "PER SOURCE TYPE") {
                         Text(
                             "Schedules run per source type at launch and every 10 minutes while open.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1288,7 +1286,7 @@ fun SettingsScreen(
                         Text(
                             "Timestamps are stored per type and survive restarts; a source that fails " +
                                 "keeps the titles and playlists it already cached.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             lineHeight = 15.sp
                         )
@@ -1310,7 +1308,7 @@ fun SettingsScreen(
                                 "Set a 4-digit PIN to guard Kids Mode, adult profiles and 18+ " +
                                     "titles. Until then the default PIN 1234 applies."
                             },
-                            color = Cinema.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
                         Spacer(Modifier.height(12.dp))
@@ -1422,8 +1420,8 @@ fun SettingsScreen(
                                 )
                             }
                             Spacer(Modifier.weight(1f))
-                            pinError?.let { InfoPill(it, Cinema.Offline, Cinema.PanelRaised) }
-                            pinNotice?.let { InfoPill(it, Cinema.Online, Cinema.PanelRaised) }
+                            pinError?.let { InfoPill(it, MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.surfaceContainerHigh) }
+                            pinNotice?.let { InfoPill(it, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.surfaceContainerHigh) }
                         }
                         }
                         SettingsGroup(
@@ -1455,13 +1453,13 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 "Whitelist shared by every Kids profile",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            InfoPill("${kidsApproved.size} APPROVED", Cinema.Gold, Cinema.PanelRaised)
+                            InfoPill("${kidsApproved.size} APPROVED", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surfaceContainerHigh)
                             TvButton(
                                 label = "MANAGE KIDS LIBRARY",
                                 icon = AppIcon.SHIELD,
@@ -1473,7 +1471,7 @@ fun SettingsScreen(
                         }
                         kidsNotice?.let {
                             Spacer(Modifier.height(10.dp))
-                            InfoPill(it, Cinema.Online, Cinema.PanelRaised)
+                            InfoPill(it, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.surfaceContainerHigh)
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(
@@ -1483,7 +1481,7 @@ fun SettingsScreen(
                             Text(
                                 if (kidsApproved.isEmpty()) "No titles approved yet"
                                 else "Clearing moves every approved title back to the adult library",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -1614,7 +1612,7 @@ fun SettingsScreen(
                             if (settings.customDnsServers.isEmpty()) {
                                 Text(
                                     "No custom servers yet. Add an IP for plain DNS/UDP or an https:// endpoint for DoH.",
-                                    color = Cinema.TextMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp
                                 )
                             }
@@ -1624,17 +1622,13 @@ fun SettingsScreen(
                                         Row(
                                             Modifier
                                                 .fillMaxWidth()
-                                                .glassSurface(
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    base = Glass.Control,
-                                                    sheen = 0.5f
-                                                )
+                                                .clip(RoundedCornerShape(CinemaDimens.RowRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
                                                 server,
-                                                color = Cinema.TextPrimary,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 fontSize = 12.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
@@ -1676,13 +1670,13 @@ fun SettingsScreen(
                             }
                             dnsError?.let {
                                 Spacer(Modifier.height(6.dp))
-                                Text(it, color = Cinema.Offline, fontSize = 11.sp)
+                                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
                             }
                         } else {
                             Text(
                                 "Pick CUSTOM above to add your own resolvers. Preset resolvers " +
                                     "already use DNS-over-HTTPS and need no extra setup.",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp,
                                 lineHeight = 16.sp
                             )
@@ -1701,7 +1695,7 @@ fun SettingsScreen(
                                 onClick = { vm.testDns() }
                             )
                             dnsTest.message?.let {
-                                InfoPill(it, if (dnsTest.success) Cinema.Online else Cinema.Offline, Cinema.PanelRaised)
+                                InfoPill(it, if (dnsTest.success) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.surfaceContainerHigh)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -1709,7 +1703,7 @@ fun SettingsScreen(
                             "DNS applies to TMDB and native playback. " +
                                 "Plain entries use UDP port 53 unless you add :port; https:// entries use DNS-over-HTTPS " +
                                 "to bypass ISP filtering. Falls back to the system resolver if a server fails.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             lineHeight = 15.sp
                         )
@@ -1723,7 +1717,7 @@ fun SettingsScreen(
                             "Addons publish direct streams through /stream/{type}/{id}.json. Enabled " +
                                 "addons are queried for every title and their links appear in the player " +
                                 "source picker.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -1732,7 +1726,7 @@ fun SettingsScreen(
                             Text(
                                 "No addons registered yet. Paste a manifest URL such as " +
                                     "https://addon.example/manifest.json to start.",
-                                color = Cinema.TextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp
                             )
                         }
@@ -1742,22 +1736,22 @@ fun SettingsScreen(
                                     Row(
                                         Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Cinema.Panel.copy(alpha = 0.55f))
+                                            .clip(RoundedCornerShape(CinemaDimens.RowRadius))
+                                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f))
                                             .padding(horizontal = 14.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         Text(
                                             text = "${index + 1}",
-                                            color = Cinema.Gold,
+                                            color = MaterialTheme.colorScheme.primary,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Column(Modifier.weight(1f)) {
                                             Text(
                                                 addon.name.ifBlank { "Unnamed addon" },
-                                                color = Cinema.TextPrimary,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
@@ -1765,7 +1759,7 @@ fun SettingsScreen(
                                             )
                                             Text(
                                                 addon.manifestUrl,
-                                                color = Cinema.TextMuted,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 fontSize = 10.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -1810,7 +1804,7 @@ fun SettingsScreen(
                         Text(
                             "Order is search priority: the addon at the top answers first when the player " +
                                 "builds its source list. Use ▲ / ▼ to move an addon.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             lineHeight = 15.sp
                         )
@@ -1888,10 +1882,10 @@ fun SettingsScreen(
                                 }
                             )
                             addonError?.let {
-                                Text(it, color = Cinema.Offline, fontSize = 11.sp)
+                                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
                             }
                             addonNotice?.let {
-                                Text(it, color = Cinema.Online, fontSize = 11.sp)
+                                Text(it, color = MaterialTheme.colorScheme.tertiary, fontSize = 11.sp)
                             }
                         }
                         Spacer(Modifier.height(6.dp))
@@ -1899,7 +1893,7 @@ fun SettingsScreen(
                             "The manifest answers with name, version, resources, types and idPrefixes. " +
                                 "Addon ids follow Stremio's convention (tmdb:550, tmdb:1399:1:1), so no extra " +
                                 "configuration is needed per title.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             lineHeight = 15.sp
                         )
@@ -2075,11 +2069,11 @@ fun SettingsScreen(
                             Text(
                                 cacheBreakdown?.let { "Cache ${formatCacheSize(it.totalBytes)}" }
                                     ?: "Measuring cache…",
-                                color = Cinema.TextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp
                             )
                             cacheNotice?.let {
-                                Text(it, color = Cinema.Online, fontSize = 11.sp)
+                                Text(it, color = MaterialTheme.colorScheme.tertiary, fontSize = 11.sp)
                             }
                         }
                         cacheBreakdown?.let { breakdown ->
@@ -2091,7 +2085,7 @@ fun SettingsScreen(
                                     "Health ${formatCacheSize(breakdown.channelHealthBytes)} · " +
                                     "Episodes ${formatCacheSize(breakdown.episodeBytes)} · " +
                                     "Logs ${formatCacheSize(breakdown.logBytes)}",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2211,7 +2205,7 @@ fun SettingsScreen(
                                             "${deadChannels.size} channel(s) failed repeated probes and are hidden " +
                                                 "from Live. Forgetting them drops their entries and logos."
                                         },
-                                        color = Cinema.TextSecondary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 11.sp,
                                         lineHeight = 16.sp
                                     )
@@ -2221,7 +2215,7 @@ fun SettingsScreen(
                                             Text(
                                                 "•  ${entry.label.ifBlank { key }} · " +
                                                     "${entry.failures}/$DEAD_CHANNEL_FAILURES failed tries",
-                                                color = Cinema.Offline,
+                                                color = MaterialTheme.colorScheme.error,
                                                 fontSize = 11.sp,
                                                 lineHeight = 15.sp,
                                                 maxLines = 1,
@@ -2231,7 +2225,7 @@ fun SettingsScreen(
                                         if (deadEntries.size > 12) {
                                             Text(
                                                 "+ ${deadEntries.size - 12} more",
-                                                color = Cinema.TextMuted,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 fontSize = 10.sp
                                             )
                                         }
@@ -2256,7 +2250,7 @@ fun SettingsScreen(
                             "Badges are the wide pill images pinned to each source card (WEB-DL, HDR, " +
                                 "Atmos…). Point the app at a JSON document listing a pattern and image " +
                                 "per badge; patterns are matched against the stream name and description.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -2322,20 +2316,20 @@ fun SettingsScreen(
                         if (badgeMessage != null) {
                             Text(
                                 badgeMessage,
-                                color = if (badgeError != null || badgeState.failed) Cinema.Offline
-                                else Cinema.Online,
+                                color = if (badgeError != null || badgeState.failed) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.tertiary,
                                 fontSize = 11.sp
                             )
                         } else if (badgeDraft.isNotBlank()) {
                             Text(
                                 "Press LOAD BADGES to fetch the document and preview its images.",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp
                             )
                         } else {
                             Text(
                                 "No badge source set. Source cards fall back to plain text.",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp
                             )
                         }
@@ -2348,7 +2342,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         group.name.uppercase(),
-                                        color = Cinema.TextSecondary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 9.sp,
                                         letterSpacing = 1.2.sp,
                                         maxLines = 1,
@@ -2375,7 +2369,7 @@ fun SettingsScreen(
                             Text(
                                 "Matched live against stream text; up to " +
                                     "${StreamBadgeCatalog.BADGES_PER_CARD} badges per card.",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp
                             )
                         }
@@ -2385,7 +2379,7 @@ fun SettingsScreen(
                             "Export profiles, IPTV playlists, add-ons, settings, favorites, " +
                                 "watch history and live continue data in one JSON file. " +
                                 "Restore replaces all of this data on this TV.",
-                            color = Cinema.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
                             lineHeight = 17.sp
                         )
@@ -2393,7 +2387,7 @@ fun SettingsScreen(
                         Text(
                             "The backup contains API keys, the parental PIN hash and playlist links. " +
                                 "Keep the file private.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             lineHeight = 15.sp
                         )
@@ -2443,7 +2437,7 @@ fun SettingsScreen(
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 notice,
-                                color = if (fullBackupFailed) Cinema.Offline else Cinema.Online,
+                                color = if (fullBackupFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
                                 fontSize = 11.sp
                             )
                         }
@@ -2453,7 +2447,7 @@ fun SettingsScreen(
                             "Export only the app configuration — access, appearance, playback, " +
                                 "network, decoder and addons — as a JSON file, or restore a previous " +
                                 "settings export.",
-                            color = Cinema.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
                             lineHeight = 17.sp
                         )
@@ -2500,7 +2494,7 @@ fun SettingsScreen(
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 notice,
-                                color = if (backupFailed) Cinema.Offline else Cinema.Online,
+                                color = if (backupFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
                                 fontSize = 11.sp
                             )
                         }
@@ -2509,7 +2503,7 @@ fun SettingsScreen(
                         Text(
                             "The settings export contains your TMDB key, proxy URL, PIN hash and " +
                                 "addon list. Keep the file private.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             lineHeight = 15.sp
                         )
@@ -2518,7 +2512,7 @@ fun SettingsScreen(
                             "Restoring settings replaces only the current settings immediately. " +
                                 "Profiles, playlists, favorites and history stay — use Full backup " +
                                 "above to move all app data.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             lineHeight = 15.sp
                         )
@@ -2540,7 +2534,7 @@ fun SettingsScreen(
                                     "come back. Streams carrying headers are relayed on-device so " +
                                     "players that ignore the header list still play them."
                             },
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -2602,14 +2596,14 @@ fun SettingsScreen(
                                     update.error != null -> update.error.orEmpty()
                                     else -> "Check now to compare with the latest GitHub release."
                                 },
-                                color = if (update.error != null) Cinema.Offline else Cinema.TextSecondary,
+                                color = if (update.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 lineHeight = 17.sp
                             )
                             if (update.installStarted) {
                                 Text(
                                     "Installer opened · confirm the update in the system dialog",
-                                    color = Cinema.Online,
+                                    color = MaterialTheme.colorScheme.tertiary,
                                     fontSize = 11.sp
                                 )
                             }
@@ -2646,7 +2640,7 @@ fun SettingsScreen(
                                         Modifier
                                             .fillMaxWidth(update.progress.coerceIn(0f, 1f))
                                             .height(3.dp)
-                                            .background(Cinema.Gold)
+                                            .background(MaterialTheme.colorScheme.primary)
                                     )
                                 }
                             }
@@ -2655,14 +2649,14 @@ fun SettingsScreen(
                             Text(
                                 "StreamLine Cinema · a leanback TV client for TMDB discovery, " +
                                     "Stremio addons and IPTV playlists.",
-                                color = Cinema.TextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 lineHeight = 17.sp
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 "Version ${BuildConfig.VERSION_NAME} · ${Build.SUPPORTED_ABIS.firstOrNull() ?: "android"}",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp
                             )
                         }
@@ -2672,7 +2666,7 @@ fun SettingsScreen(
                                     "with an FFmpeg decoder option and external player hand-off through " +
                                     "the system chooser. Every control is focusable for D-pad remotes; " +
                                     "the left rail switches settings sections.",
-                                color = Cinema.TextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 lineHeight = 17.sp
                             )
@@ -2698,15 +2692,12 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .width(540.dp)
-                    .glassSurface(
-                        shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                        base = Glass.Sheet
-                    )
+                    .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(24.dp)
             ) {
                 Text(
                     "Restore full backup?",
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = CinemaType.SectionTitle
                 )
                 Spacer(Modifier.height(8.dp))
@@ -2715,7 +2706,7 @@ fun SettingsScreen(
                         "watch history and live continue data on this TV with the contents of " +
                         "“$pendingBackupName”. The file contains API keys, the parental PIN hash " +
                         "and playlist links. Keep it private.",
-                    color = Cinema.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = CinemaType.Body
                 )
                 Spacer(Modifier.height(10.dp))
@@ -2724,7 +2715,7 @@ fun SettingsScreen(
                         "${countLabel(document.summary.favorites, "favorite")} · " +
                         "${countLabel(document.summary.playlists, "playlist")} · " +
                         "${countLabel(document.summary.addons, "add-on")}",
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp
                 )
                 Spacer(Modifier.height(20.dp))

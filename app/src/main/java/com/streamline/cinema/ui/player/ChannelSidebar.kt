@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -48,11 +50,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.streamline.cinema.data.LiveChannel
 import com.streamline.cinema.ui.Chip
-import com.streamline.cinema.ui.Cinema
+import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.TvTextField
-import com.streamline.cinema.ui.glassSurface
+import com.streamline.cinema.ui.solidSurface
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.launch
 
@@ -80,7 +81,7 @@ fun ChannelSidebar(
         ) {
             Text(
                 text = "No channels",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.align(Alignment.Center)
             )
         }
@@ -218,15 +219,12 @@ fun ChannelSidebar(
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
                 .width(360.dp)
-                .glassSurface(
-                    shape = RoundedCornerShape(12.dp),
-                    base = Glass.Sheet
-                )
+                .clip(RoundedCornerShape(CinemaDimens.ControlRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(12.dp)
         ) {
             Text(
                 text = "CHANNELS",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -304,7 +302,7 @@ fun ChannelSidebar(
                             } else {
                                 "No channels"
                             },
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(10.dp)
                         )
@@ -323,10 +321,10 @@ fun ChannelSidebar(
                             .testTag("channel-row-$originalIndex")
                             .fillMaxWidth()
                             .height(if (program.isNullOrBlank()) 44.dp else 60.dp)
-                            .glassSurface(
-                                shape = RoundedCornerShape(8.dp),
+                            .solidSurface(
+                                shape = RoundedCornerShape(CinemaDimens.RowRadius),
                                 focused = focused,
-                                base = if (isCurrent) Glass.Control else Glass.Sheet,
+                                base = if (isCurrent) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh,
                                 scale = FocusScale.NONE
                             )
                             .focusRequester(focusRequesters[originalIndex])
@@ -386,14 +384,14 @@ fun ChannelSidebar(
                         Text(
                             text = channel.channelNumber?.toString()
                                 ?: (originalIndex + 1).toString(),
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             modifier = Modifier.width(36.dp)
                         )
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = channel.name,
-                                color = if (isCurrent) Cinema.Gold else Cinema.TextPrimary,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 fontSize = 13.sp,
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                                 maxLines = 1,
@@ -402,7 +400,7 @@ fun ChannelSidebar(
                             if (!program.isNullOrBlank()) {
                                 Text(
                                     text = program,
-                                    color = Cinema.TextMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis

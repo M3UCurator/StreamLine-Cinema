@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import android.provider.Settings
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.isActivateKey
 import kotlinx.coroutines.delay
 
@@ -121,7 +121,7 @@ fun SplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(26.dp))
             Text(
                 text = "STREAMLINE",
-                color = Cinema.TextPrimary.copy(alpha = frame.wordmarkAlpha),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = frame.wordmarkAlpha),
                 fontSize = 36.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 8.sp,
@@ -131,7 +131,7 @@ fun SplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
             )
             Text(
                 text = "CINEMA",
-                color = Cinema.Gold.copy(alpha = frame.subtitleAlpha),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = frame.subtitleAlpha),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 13.sp,
@@ -150,7 +150,7 @@ fun SplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
                     Modifier
                         .width(220.dp * frame.rule)
                         .fillMaxHeight()
-                        .background(Cinema.Gold.copy(alpha = 0.9f))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f))
                 )
             }
         }
@@ -159,6 +159,8 @@ fun SplashScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
 
 @Composable
 private fun SplashTile(frame: SplashTimeline.Frame) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
     Canvas(
         Modifier
             .size(104.dp)
@@ -171,7 +173,7 @@ private fun SplashTile(frame: SplashTimeline.Frame) {
         val w = size.width
         val h = size.height
         val radius = CornerRadius(w * 0.2f)
-        drawRoundRect(color = Cinema.Gold, cornerRadius = radius)
+        drawRoundRect(color = primaryColor, cornerRadius = radius)
         clipPath(Path().apply { addRoundRect(RoundRect(Rect(0f, 0f, w, h), radius)) }) {
             if (frame.glyph > 0f) {
                 val glyphPath = Path().apply {
@@ -182,7 +184,7 @@ private fun SplashTile(frame: SplashTimeline.Frame) {
                 }
                 // The play mark is wiped in from its left edge instead of fading.
                 clipRect(right = w * lerp(0.36f, 0.72f, frame.glyph)) {
-                    drawPath(glyphPath, Cinema.Ink)
+                    drawPath(glyphPath, onPrimaryColor)
                 }
             }
             if (frame.sweep >= 0f) {

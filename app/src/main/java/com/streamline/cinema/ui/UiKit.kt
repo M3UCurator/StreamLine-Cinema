@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -54,19 +55,19 @@ fun BrandMark(
             Modifier
                 .size(tileSize)
                 .clip(RoundedCornerShape(tileSize * 0.2f))
-                .background(Cinema.Gold),
+                .background(MaterialTheme.colorScheme.primary),
             contentAlignment = Alignment.Center
         ) {
             AppIconGlyph(
                 icon = AppIcon.PLAY,
-                tint = Cinema.Ink,
+                tint = MaterialTheme.colorScheme.background,
                 size = tileSize * 0.44f
             )
         }
         Spacer(Modifier.width(10.dp))
         Column(verticalArrangement = Arrangement.Center) {
-            Text("STREAMLINE", color = Cinema.TextPrimary, style = wordmarkStyle)
-            Text(subtitle, color = Cinema.Gold, style = subtitleStyle)
+            Text("STREAMLINE", color = MaterialTheme.colorScheme.onSurface, style = wordmarkStyle)
+            Text(subtitle, color = MaterialTheme.colorScheme.primary, style = subtitleStyle)
         }
     }
 }

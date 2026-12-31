@@ -44,6 +44,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -176,12 +177,10 @@ import com.streamline.cinema.data.awaitText
 import com.streamline.cinema.data.rankSources
 import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.AppIconGlyph
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.PosterImage
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
@@ -235,8 +234,8 @@ private val NextUpScrimBrush = Brush.verticalGradient(
 private val OsdPillShape = RoundedCornerShape(CinemaDimens.PillRadius)
 private val OsdControlShape = RoundedCornerShape(CinemaDimens.ControlRadius)
 private val OsdCardShape = RoundedCornerShape(CinemaDimens.CardRadius)
-private val OsdSliderShape = RoundedCornerShape(4.dp)
-private val OsdTrackShape = RoundedCornerShape(2.dp)
+private val OsdSliderShape = RoundedCornerShape(CinemaDimens.RowRadius)
+private val OsdTrackShape = RoundedCornerShape(CinemaDimens.RowRadius)
 
 // Live edge policy for HLS and DASH. Keep a practical cushion (4.5 s target)
 // and only nudge speed gently around it. A forward jump happens only when the
@@ -4635,7 +4634,7 @@ fun PlayerScreen(
             // of a separate toast.
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = Cinema.Gold, strokeWidth = 3.dp)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp)
                     Spacer(Modifier.height(10.dp))
                     BufferingSpeedLabel()
                 }
@@ -4735,13 +4734,13 @@ fun PlayerScreen(
                 ) {
                     Text(
                         failure.title,
-                        color = Cinema.Offline,
+                        color = MaterialTheme.colorScheme.error,
                         style = CinemaType.SectionTitle
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         failure.detail,
-                        color = Cinema.TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
@@ -4749,7 +4748,7 @@ fun PlayerScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         failure.action,
-                        color = Cinema.Gold,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = 11.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -4758,7 +4757,7 @@ fun PlayerScreen(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             failoverNote!!,
-                            color = Cinema.Gold,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = 11.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -4892,7 +4891,7 @@ fun PlayerScreen(
             ) {
                 Text(
                     statusPill,
-                    color = Cinema.Gold,
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = 13.sp,
                     lineHeight = 16.sp,
                     modifier = Modifier
@@ -5207,48 +5206,48 @@ fun PlayerScreen(
                     Column(
                         modifier = Modifier
                             .widthIn(max = 480.dp)
-                            .glassSurface(shape = RoundedCornerShape(12.dp), focused = false)
+                            .glassSurface(shape = RoundedCornerShape(CinemaDimens.ControlRadius), focused = false)
                             .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = "Program guide",
-                            color = Cinema.TextPrimary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
                         val channel = liveChannel
                         if (channel == null || !isLive) {
-                            Text("No live channel", color = Cinema.TextMuted, fontSize = 13.sp)
+                            Text("No live channel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         } else {
-                            Text(channel.name, color = Cinema.Gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(channel.name, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             val nowNext = liveGuide.nowNext(channel.epgId, channel.name)
                             if (nowNext?.now == null && nowNext?.next == null) {
-                                Text("No program information", color = Cinema.TextMuted, fontSize = 13.sp)
+                                Text("No program information", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                             }
                             nowNext?.now?.let { p ->
-                                Text("Now: ${p.title}", color = Cinema.TextPrimary, fontSize = 13.sp)
+                                Text("Now: ${p.title}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
                                 Text(
                                     "${formatEpgTime(p.startMs)} – ${formatEpgTime(p.stopMs)}",
-                                    color = Cinema.TextMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )
                                 p.description?.takeIf { it.isNotBlank() }?.let {
-                                    Text(it, color = Cinema.TextMuted, fontSize = 12.sp, maxLines = 3)
+                                    Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 3)
                                 }
                             }
                             nowNext?.next?.let { p ->
-                                Text("Next: ${p.title}", color = Cinema.TextPrimary, fontSize = 13.sp)
+                                Text("Next: ${p.title}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
                                 Text(
                                     "${formatEpgTime(p.startMs)} – ${formatEpgTime(p.stopMs)}",
-                                    color = Cinema.TextMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )
                             }
                         }
                         Text(
                             text = "Close",
-                            color = Cinema.Gold,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
@@ -5265,7 +5264,7 @@ fun PlayerScreen(
         trickplayText?.takeIf { !osd.visible }?.let { hint ->
             Text(
                 text = hint,
-                color = Cinema.Gold,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = 17.sp,
                 lineHeight = 22.sp,
                 fontWeight = FontWeight.Bold,
@@ -5274,7 +5273,7 @@ fun PlayerScreen(
                     .padding(end = 48.dp, bottom = 56.dp)
                     .glassSurface(
                         shape = OsdPillShape,
-                        base = Glass.Sheet,
+                        base = MaterialTheme.colorScheme.surfaceContainerHigh,
                         sheen = 0.5f
                     )
                     .padding(horizontal = 18.dp, vertical = 10.dp)
@@ -5438,7 +5437,7 @@ fun PlayerScreen(
                             } else {
                                 "This stream carries no embedded subtitle tracks. Load a local file to overlay subtitles."
                             },
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
                     }
@@ -5478,7 +5477,7 @@ fun PlayerScreen(
                     }
                     Text(
                         "Positive values show subtitles later · 0.5 s per step",
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp
                     )
                     SectionRow("Caption size")
@@ -5542,7 +5541,7 @@ fun PlayerScreen(
                     )
                     Text(
                         "Gestures drive tap-to-show and drag-to-seek. Locking hides every control until you hold the unlock key.",
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp
                     )
                     SectionRow("Audio track")
@@ -5559,7 +5558,7 @@ fun PlayerScreen(
                         )
                     }
                     if (audioChoices.isEmpty()) {
-                        Text("No switchable audio tracks in this stream.", color = Cinema.TextMuted, fontSize = 12.sp)
+                        Text("No switchable audio tracks in this stream.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                     Chip(
                         label = "Stereo downmix " + if (settings.forceStereoDownmix) "ON" else "OFF",
@@ -5621,7 +5620,7 @@ fun PlayerScreen(
                         Text(
                             "Bands and boost shape the built-in player's audio; " +
                                 "VLC and MPV play the track untouched.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp
                         )
                     }
@@ -5634,7 +5633,7 @@ fun PlayerScreen(
                     Text(
                         "100% is unity gain. Below that the player output is attenuated; " +
                             "above it makeup gain lifts quiet film dialogue.",
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -5708,7 +5707,7 @@ fun PlayerScreen(
                                     "Caps the stream at this rendition. Auto lets the player use " +
                                         "the full ladder."
                             },
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
                     }
@@ -5729,7 +5728,7 @@ fun PlayerScreen(
                         Text(
                             "Switches to the best playable source carrying that resolution. " +
                                 "Playback resumes at the current position.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
                     }
@@ -5757,20 +5756,20 @@ fun PlayerScreen(
                                 "Always fetches through the on-device proxy, which re-sends every " +
                                     "playlist, key and segment with the configured browser profile."
                         },
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Playing ${if (proxyStreamId != null) "through the proxy" else "direct"}",
-                        color = Cinema.TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp
                     )
                     if (!engineCanDirect) {
                         Text(
                             "This engine cannot fetch HTTPS streams itself, so playback stays " +
                                 "on the proxy in every mode.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
                         )
                     }
@@ -5782,7 +5781,7 @@ fun PlayerScreen(
                                     TransportVerdict.PROXY -> "needs the proxy"
                                     null -> "nothing yet"
                                 },
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
                         )
                     }
@@ -5914,7 +5913,7 @@ fun PlayerScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "Media3 counters refresh every second. Proxy and recovery counters cover this app launch.",
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp
                     )
                 }
@@ -5927,12 +5926,12 @@ fun PlayerScreen(
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
-                                color = Cinema.Gold,
+                                color = MaterialTheme.colorScheme.primary,
                                 strokeWidth = 2.dp
                             )
                             Text(
                                 "Reading stream metadata…",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 13.sp
                             )
                         }
@@ -6041,7 +6040,7 @@ private fun compactQualityBadge(label: String?, size: IntSize): String {
 private fun SectionRow(label: String) {
     Text(
         text = label.uppercase(),
-        color = Cinema.TextMuted,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 10.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 6.dp)
@@ -6060,9 +6059,9 @@ private fun StepperRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(label, color = Cinema.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, modifier = Modifier.weight(1f))
         TvButton("–", onDecrease, style = TvButtonStyle.SECONDARY, compact = true)
-        Text(value, color = Cinema.Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         TvButton("+", onIncrease, style = TvButtonStyle.SECONDARY, compact = true)
     }
 }
@@ -6086,7 +6085,7 @@ private fun EqBandRow(label: String, level: Int, onAdjust: (Int) -> Unit) {
             .glassSurface(
                 shape = OsdControlShape,
                 focused = focused,
-                base = Glass.Control,
+                base = MaterialTheme.colorScheme.surfaceContainerHighest,
                 scale = FocusScale.ROW,
                 sheen = 0.45f
             )
@@ -6113,7 +6112,7 @@ private fun EqBandRow(label: String, level: Int, onAdjust: (Int) -> Unit) {
     ) {
         Text(
             text = label,
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 12.sp,
             modifier = Modifier.width(72.dp)
         )
@@ -6122,7 +6121,7 @@ private fun EqBandRow(label: String, level: Int, onAdjust: (Int) -> Unit) {
                 .weight(1f)
                 .height(8.dp)
                 .clip(OsdSliderShape)
-                .background(Cinema.PanelRaised)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
         ) {
             val half = maxWidth / 2
             Box(
@@ -6130,19 +6129,19 @@ private fun EqBandRow(label: String, level: Int, onAdjust: (Int) -> Unit) {
                     .offset(x = if (normalized >= 0f) half else half + half * normalized)
                     .width(half * abs(normalized).coerceAtLeast(0.02f))
                     .fillMaxHeight()
-                    .background(if (focused) Cinema.Gold else Cinema.GoldDim)
+                    .background(if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer)
             )
             Box(
                 Modifier
                     .offset(x = half)
                     .width(1.dp)
                     .fillMaxHeight()
-                    .background(Cinema.TextMuted)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant)
             )
         }
         Text(
             text = String.format(Locale.US, "%+.1f dB", db),
-            color = if (focused) Cinema.Gold else Cinema.TextSecondary,
+            color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.End,
@@ -6209,7 +6208,7 @@ private fun OsdPanelDialog(
                     .heightIn(max = minOf(640.dp, (LocalConfiguration.current.screenHeightDp * 0.8f).dp))
                     .glassSurface(
                         shape = OsdCardShape,
-                        base = Glass.Sheet
+                        base = MaterialTheme.colorScheme.surfaceContainerHigh
                     )
                     .padding(22.dp)
                     .verticalScroll(rememberScrollState())
@@ -6219,7 +6218,7 @@ private fun OsdPanelDialog(
                     .onFocusChanged { if (it.hasFocus) focusSettled = true },
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(title, color = Cinema.TextPrimary, style = CinemaType.SectionTitle)
+                Text(title, color = MaterialTheme.colorScheme.onSurface, style = CinemaType.SectionTitle)
                 content()
                 Spacer(Modifier.height(4.dp))
                 TvButton(
@@ -6289,15 +6288,15 @@ private fun UnlockButton(
                 shape = OsdPillShape,
                 focused = holding,
                 base = Color.Black.copy(alpha = 0.55f),
-                tint = if (holding) Glass.AccentWash else Color.Transparent
+                tint = if (holding) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent
             )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AppIconGlyph(icon = AppIcon.LOCK, tint = Cinema.Gold, size = 20.dp)
+        AppIconGlyph(icon = AppIcon.LOCK, tint = MaterialTheme.colorScheme.primary, size = 20.dp)
         Text(
             text = if (holding) "HOLD TO UNLOCK…" else "HOLD OK TO UNLOCK",
-            color = Cinema.TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 9.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
@@ -6314,7 +6313,7 @@ private fun UnlockButton(
                 Modifier
                     .fillMaxWidth(holdProgress)
                     .height(4.dp)
-                    .background(Cinema.Gold)
+                    .background(MaterialTheme.colorScheme.primary)
             )
         }
     }
@@ -7059,7 +7058,7 @@ private fun StreamSearchOverlay(
                 if (inProgress) {
                     CircularProgressIndicator(
                         Modifier.size(18.dp),
-                        color = Cinema.Gold,
+                        color = MaterialTheme.colorScheme.primary,
                         strokeWidth = 2.dp
                     )
                     Spacer(Modifier.width(12.dp))
@@ -7070,8 +7069,8 @@ private fun StreamSearchOverlay(
                         playableCount > 0 -> "Playable sources found"
                         else -> "No playable streams"
                     },
-                    color = if (!inProgress && playableCount == 0) Cinema.Offline
-                    else Cinema.TextPrimary,
+                    color = if (!inProgress && playableCount == 0) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurface,
                     style = CinemaType.SectionTitle
                 )
             }
@@ -7084,7 +7083,7 @@ private fun StreamSearchOverlay(
                     else -> "Searched ${steps.size} " +
                         "${if (steps.size == 1) "source" else "sources"} · $playableCount playable"
                 },
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = CinemaType.BodySmall
             )
             if (steps.isNotEmpty()) {
@@ -7101,7 +7100,7 @@ private fun StreamSearchOverlay(
                 Text(
                     if (needsEpisode) "Pick a season and episode for this series, then try again."
                     else "Import a catalog with direct links or register a Stremio addon in Settings.",
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
                 )
             }
@@ -7110,7 +7109,7 @@ private fun StreamSearchOverlay(
                 Text(
                     if (inProgress) "CANCEL stops the search and returns to the title."
                     else "CANCEL returns to the title without starting playback.",
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     modifier = Modifier.weight(1f)
                 )
@@ -7130,17 +7129,17 @@ private fun StreamSearchOverlay(
 @Composable
 private fun SourceSearchRow(step: StreamSearchStep, dense: Boolean = false) {
     val phaseColor = when (step.phase) {
-        StreamSearchPhase.FOUND -> Cinema.Online
-        StreamSearchPhase.SEARCHING -> Cinema.Gold
-        StreamSearchPhase.EMPTY -> Cinema.TextMuted
-        StreamSearchPhase.FAILED -> Cinema.Offline
+        StreamSearchPhase.FOUND -> MaterialTheme.colorScheme.tertiary
+        StreamSearchPhase.SEARCHING -> MaterialTheme.colorScheme.primary
+        StreamSearchPhase.EMPTY -> MaterialTheme.colorScheme.onSurfaceVariant
+        StreamSearchPhase.FAILED -> MaterialTheme.colorScheme.error
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
             if (step.phase == StreamSearchPhase.SEARCHING) {
                 CircularProgressIndicator(
                     Modifier.size(if (dense) 11.dp else 13.dp),
-                    color = Cinema.Gold,
+                    color = MaterialTheme.colorScheme.primary,
                     strokeWidth = 1.6.dp
                 )
             } else {
@@ -7154,7 +7153,7 @@ private fun SourceSearchRow(step: StreamSearchStep, dense: Boolean = false) {
         Spacer(Modifier.width(10.dp))
         Text(
             step.label,
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = if (dense) 11.sp else 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -7170,8 +7169,8 @@ private fun SourceSearchRow(step: StreamSearchStep, dense: Boolean = false) {
         }
         Text(
             detail,
-            color = if (step.phase == StreamSearchPhase.FOUND) Cinema.TextSecondary
-            else Cinema.TextMuted,
+            color = if (step.phase == StreamSearchPhase.FOUND) MaterialTheme.colorScheme.onSurfaceVariant
+            else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = if (dense) 10.sp else 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -7186,7 +7185,7 @@ private fun SearchProgressPill(done: Int, total: Int, modifier: Modifier = Modif
         modifier
             .glassSurface(
                 shape = OsdPillShape,
-                base = Glass.Sheet,
+                base = MaterialTheme.colorScheme.surfaceContainerHigh,
                 sheen = 0.5f
             )
             .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -7194,13 +7193,13 @@ private fun SearchProgressPill(done: Int, total: Int, modifier: Modifier = Modif
     ) {
         CircularProgressIndicator(
             Modifier.size(12.dp),
-            color = Cinema.Gold,
+            color = MaterialTheme.colorScheme.primary,
             strokeWidth = 1.5.dp
         )
         Spacer(Modifier.width(8.dp))
         Text(
             "SEARCHING SOURCES · $done/$total",
-            color = Cinema.TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -7249,7 +7248,7 @@ private fun BufferingSpeedLabel() {
     }
     Text(
         text = formatKbps(bps),
-        color = Cinema.TextSecondary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold
     )
@@ -7316,7 +7315,7 @@ private fun NextUpCard(
             .width(240.dp)
             .glassSurface(
                 shape = OsdControlShape,
-                base = Glass.Sheet,
+                base = MaterialTheme.colorScheme.surfaceContainerHigh,
                 sheen = 0.6f
             )
     ) {
@@ -7341,7 +7340,7 @@ private fun NextUpCard(
             )
             Text(
                 "UP NEXT",
-                color = Cinema.Gold,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = 9.sp,
                 lineHeight = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -7369,7 +7368,7 @@ private fun NextUpCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "S${slot.season} E${slot.number}",
-                    color = Cinema.Gold,
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -7377,7 +7376,7 @@ private fun NextUpCard(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         runtime,
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -7385,7 +7384,7 @@ private fun NextUpCard(
             }
             Text(
                 slot.title?.takeIf { it.isNotBlank() } ?: "Next episode",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
@@ -7395,7 +7394,7 @@ private fun NextUpCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     overview,
-                    color = Cinema.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     maxLines = 2,
@@ -7405,7 +7404,7 @@ private fun NextUpCard(
             Spacer(Modifier.height(4.dp))
             Text(
                 "Playing next in ${state.remainingSeconds}s",
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -7420,7 +7419,7 @@ private fun NextUpCard(
                     Modifier
                         .fillMaxWidth(state.progress)
                         .height(3.dp)
-                        .background(Cinema.Gold)
+                        .background(MaterialTheme.colorScheme.primary)
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -7434,7 +7433,7 @@ private fun NextUpCard(
             Spacer(Modifier.height(4.dp))
             Text(
                 "◀ ▶ or BACK to dismiss",
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 9.sp
             )
         }
@@ -7459,14 +7458,14 @@ private fun ResumeCard(
             .width(260.dp)
             .glassSurface(
                 shape = OsdControlShape,
-                base = Glass.Sheet,
+                base = MaterialTheme.colorScheme.surfaceContainerHigh,
                 sheen = 0.6f
             )
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(
             "BACK IN THE APP PLAYER",
-            color = Cinema.Gold,
+            color = MaterialTheme.colorScheme.primary,
             fontSize = 9.sp,
             lineHeight = 11.sp,
             fontWeight = FontWeight.Bold
@@ -7474,14 +7473,14 @@ private fun ResumeCard(
         Spacer(Modifier.height(2.dp))
         Text(
             "Paused at $clock",
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 15.sp,
             fontWeight = FontWeight.ExtraBold
         )
         Spacer(Modifier.height(2.dp))
         Text(
             "The other player may have played further.",
-            color = Cinema.TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium
         )
@@ -7504,7 +7503,7 @@ private fun ResumeCard(
         Spacer(Modifier.height(4.dp))
         Text(
             "OK to continue · BACK to stay paused",
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 9.sp
         )
     }

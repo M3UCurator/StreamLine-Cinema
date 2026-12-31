@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -53,14 +55,12 @@ import com.streamline.cinema.data.ImportPreset
 import com.streamline.cinema.data.ImportPresets
 import com.streamline.cinema.data.ImportSource
 import com.streamline.cinema.ui.AppIcon
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Divider
 import com.streamline.cinema.ui.ErrorBanner
 import com.streamline.cinema.ui.FieldLabel
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.InfoPill
 import com.streamline.cinema.ui.LocalFocusMemory
 import com.streamline.cinema.ui.LocalUiSounds
@@ -68,7 +68,7 @@ import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.TvTextField
 import com.streamline.cinema.ui.focusOnPointerPress
-import com.streamline.cinema.ui.glassSurface
+import com.streamline.cinema.ui.solidSurface
 import com.streamline.cinema.ui.rememberScreenScrollState
 import kotlinx.coroutines.delay
 
@@ -144,21 +144,21 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "IMPORT",
-                    color = Cinema.Gold,
+                    color = MaterialTheme.colorScheme.primary,
                     style = CinemaType.Kicker
                 )
             }
             Spacer(Modifier.height(8.dp))
             Text(
                 "Feed your Cinema Hall",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.PageTitle
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 "Add a TMDB list or a public MDBList collection. Artwork, ratings and " +
                     "episode structure come along for the ride.",
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = CinemaType.Body
             )
 
@@ -248,7 +248,7 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 Text(
                     "items[] · results[] · movies[] · shows[]",
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp
                 )
             }
@@ -279,7 +279,7 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
             }
             Text(
                 text = removeNotice ?: " ",
-                color = Cinema.Online,
+                color = MaterialTheme.colorScheme.tertiary,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(bottom = 6.dp)
             )
@@ -288,17 +288,13 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .glassSurface(
-                            shape = RoundedCornerShape(10.dp),
-                            base = Glass.Sheet,
-                            sheen = 0.6f
-                        )
+                        .clip(RoundedCornerShape(CinemaDimens.RowRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(18.dp)
                 ) {
                     Column {
                         Text(
                             "No sources yet",
-                            color = Cinema.TextPrimary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -306,7 +302,7 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
                         Text(
                             "Choose a TMDB or MDBList preset to build your first import, " +
                                 "then re-sync it from here any time.",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
@@ -341,7 +337,7 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             Text(
                 "Import progress",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -352,7 +348,7 @@ fun ImportScreen(vm: CinemaViewModel, onOpenPlayroom: () -> Unit) {
                 } else {
                     "All imported titles are up to date."
                 },
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 lineHeight = 16.sp
             )
@@ -398,22 +394,19 @@ private fun RemoveSourceDialog(
         Column(
             modifier = Modifier
                 .width(520.dp)
-                .glassSurface(
-                    shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                    base = Glass.Sheet
-                )
+                .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(24.dp)
         ) {
             Text(
                 "Delete “${source.name}”?",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.SectionTitle
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 "This removes the saved import feed. The ${source.itemCount} titles it brought in " +
                     "can stay in your library or be deleted with it.",
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = CinemaType.Body
             )
             Spacer(Modifier.height(20.dp))
@@ -446,11 +439,7 @@ private fun PresetPanel(selected: ImportPreset?, onPick: (ImportPreset) -> Unit)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glassSurface(
-                shape = RoundedCornerShape(10.dp),
-                base = Glass.Sheet,
-                sheen = 0.6f
-            )
+            .clip(RoundedCornerShape(CinemaDimens.RowRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(vertical = 8.dp)
     ) {
         listOf(
@@ -459,7 +448,7 @@ private fun PresetPanel(selected: ImportPreset?, onPick: (ImportPreset) -> Unit)
         ).forEach { (group, presets) ->
             Text(
                 group,
-                color = Cinema.Gold,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.4.sp,
@@ -476,17 +465,15 @@ private fun PresetPanel(selected: ImportPreset?, onPick: (ImportPreset) -> Unit)
 private fun PresetRow(preset: ImportPreset, selected: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(CinemaDimens.RowRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glassSurface(
+            .solidSurface(
                 shape = shape,
                 focused = focused,
-                base = if (selected) Glass.AccentWash else Color.Transparent,
-                scale = FocusScale.ROW,
-                sheen = 0.45f
-            )
+                base = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                scale = FocusScale.ROW)
             .focusOnPointerPress()
             .onFocusChanged {
                 focused = it.isFocused
@@ -501,7 +488,7 @@ private fun PresetRow(preset: ImportPreset, selected: Boolean, onClick: () -> Un
     ) {
         Text(
             preset.name,
-            color = if (selected) Cinema.Gold else if (focused) Cinema.TextPrimary else Cinema.TextSecondary,
+            color = if (selected) MaterialTheme.colorScheme.primary else if (focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
@@ -510,7 +497,7 @@ private fun PresetRow(preset: ImportPreset, selected: Boolean, onClick: () -> Un
         )
         Text(
             if (preset.kind.name == "TMDB_DISCOVER") "TMDB" else "MDBLIST",
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp
@@ -521,10 +508,10 @@ private fun PresetRow(preset: ImportPreset, selected: Boolean, onClick: () -> Un
 @Composable
 private fun ImportStatusCard(phase: ImportPhase, message: String, pending: Int) {
     val accent = when (phase) {
-        ImportPhase.IDLE -> Cinema.TextMuted
-        ImportPhase.RUNNING -> Cinema.Pinging
-        ImportPhase.SUCCESS -> Cinema.Online
-        ImportPhase.ERROR -> Cinema.Offline
+        ImportPhase.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
+        ImportPhase.RUNNING -> MaterialTheme.colorScheme.primary
+        ImportPhase.SUCCESS -> MaterialTheme.colorScheme.tertiary
+        ImportPhase.ERROR -> MaterialTheme.colorScheme.error
     }
     val title = when (phase) {
         ImportPhase.IDLE -> "Queue idle"
@@ -535,16 +522,11 @@ private fun ImportStatusCard(phase: ImportPhase, message: String, pending: Int) 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glassSurface(
-                shape = RoundedCornerShape(10.dp),
-                base = Glass.Sheet,
-                tint = accent.copy(alpha = 0.10f),
-                sheen = 0.6f
-            )
+            .clip(RoundedCornerShape(CinemaDimens.RowRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(3.dp).height(34.dp).background(accent, RoundedCornerShape(2.dp)))
+        Box(Modifier.width(3.dp).height(34.dp).background(accent, RoundedCornerShape(CinemaDimens.RowRadius)))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -553,14 +535,14 @@ private fun ImportStatusCard(phase: ImportPhase, message: String, pending: Int) 
                 message.ifBlank {
                     "Select a source or paste a URL to pull a catalog into the Cinema Hall."
                 },
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 17.sp
             )
         }
         if (pending > 0) {
             Spacer(Modifier.width(12.dp))
-            InfoPill("$pending enriching", Cinema.Gold, Glass.AccentWash)
+            InfoPill("$pending enriching", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
         }
     }
 }
@@ -577,18 +559,14 @@ private fun SourceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glassSurface(
-                shape = RoundedCornerShape(8.dp),
-                base = Glass.Control,
-                sheen = 0.5f
-            )
+            .clip(RoundedCornerShape(CinemaDimens.RowRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 source.name,
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -601,7 +579,7 @@ private fun SourceRow(
                         System.currentTimeMillis(),
                         DateUtils.MINUTE_IN_MILLIS
                     ),
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp,
                 maxLines = 2
             )

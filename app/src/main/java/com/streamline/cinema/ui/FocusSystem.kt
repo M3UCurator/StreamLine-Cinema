@@ -21,7 +21,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.composed
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.background
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -97,9 +100,6 @@ object FocusTokens {
     /** Monotonic ease-out: it approaches the target and settles, never overshoots. */
     val Easing = EaseOutCubic
 
-    /** Warm ring; 15.4:1 against Cinema.Ink, 13.1:1 against Cinema.Panel. */
-    val Ring = Color(0xFFFFDEA0)
-
     val RingWidth = 2.dp
 
     /** White lift applied to a control's fill while focused. */
@@ -149,7 +149,7 @@ internal fun DrawScope.shapeCorner(shape: RoundedCornerShape): CornerRadius {
  * 2 dp warm ring plus a 1 dp dark seam just inside it. The seam keeps the ring
  * legible on gold fills and bright artwork without adding a second focus style.
  */
-internal fun DrawScope.drawFocusRing(shape: RoundedCornerShape, amount: Float) {
+internal fun DrawScope.drawFocusRing(shape: RoundedCornerShape, amount: Float, color: Color) {
     if (amount <= 0.01f) return
     val stroke = FocusTokens.RingWidth.toPx()
     if (size.minDimension <= stroke * 3f) return
@@ -169,7 +169,7 @@ internal fun DrawScope.drawFocusRing(shape: RoundedCornerShape, amount: Float) {
         )
     }
     drawRoundRect(
-        color = FocusTokens.Ring.copy(alpha = amount),
+        color = color.copy(alpha = amount),
         topLeft = Offset(inset, inset),
         size = Size(size.width - stroke, size.height - stroke),
         cornerRadius = CornerRadius(
@@ -206,6 +206,8 @@ fun FocusableSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val amount = rememberFocusAmount(focused = focused && enabled)
+    val focusRingColor = MaterialTheme.colorScheme.primary
     val sounds = LocalUiSounds.current
     val fallbackFocus = remember { FocusRequester() }
     val surfaceFocus = focusRequester ?: fallbackFocus
@@ -247,14 +249,25 @@ fun FocusableSurface(
         modifier = modifier
             .focusOnPointerPress(surfaceFocus)
             .alpha(if (enabled) 1f else 0.4f)
-            .glassSurface(
-                shape = shape,
-                focused = focused,
-                base = base,
-                tint = tint,
-                scale = scale,
-                indicator = enabled
+            .then(
+                if (scale == FocusScale.NONE) Modifier else Modifier.graphicsLayer {
+                    val growth = 1f + (scale.factor - 1f) * amount.value
+                    scaleX = growth
+                    scaleY = growth
+                }
             )
+            .clip(shape)
+            .background(base)
+            .drawBehind {
+                if (tint.alpha > 0f) drawRect(tint)
+            }
+            .drawWithContent {
+                drawContent()
+                if (enabled && amount.value > 0.01f) {
+                    drawRect(Color.White.copy(alpha = FocusTokens.FillLift * amount.value))
+                    drawFocusRing(shape, amount.value, focusRingColor)
+                }
+            }
             .onFocusChanged {
                 focused = it.isFocused
                 onFocusChange(it.isFocused)

@@ -30,6 +30,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,11 +71,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.FocusScale
 import com.streamline.cinema.ui.focusOnPointerPress
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -86,8 +85,8 @@ private val OsdBottomScrim = Brush.verticalGradient(
     listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
 )
 private val OsdPillShape = RoundedCornerShape(CinemaDimens.PillRadius)
-private val OsdMenuRowShape = RoundedCornerShape(9.dp)
-private val OsdInfoRowShape = RoundedCornerShape(6.dp)
+private val OsdMenuRowShape = RoundedCornerShape(CinemaDimens.RowRadius)
+private val OsdInfoRowShape = RoundedCornerShape(CinemaDimens.RowRadius)
 private const val OSD_FOCUS_ATTEMPTS = 4
 private const val OSD_FOCUS_RETRY_MS = 80L
 
@@ -326,7 +325,7 @@ private fun OsdTopBar(
         Spacer(Modifier.width(16.dp))
         Text(
             text = title,
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -352,7 +351,7 @@ private fun OsdTopBar(
                 ) {
                     Text(
                         text = qualityBadge,
-                        color = Cinema.TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
@@ -436,7 +435,7 @@ private fun OsdTopButton(
             .glassSurface(
                 shape = CircleShape,
                 focused = focused,
-                base = if (active) Glass.AccentWash else Color.White.copy(alpha = 0.08f),
+                base = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.08f),
                 scale = FocusScale.ICON,
                 lift = 0.14f
             )
@@ -469,7 +468,7 @@ private fun OsdTopButton(
     ) {
         PlayerGlyphIcon(
             glyph = glyph,
-            tint = if (active) Cinema.Gold else Cinema.TextPrimary,
+            tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             size = 22.dp
         )
     }
@@ -495,7 +494,7 @@ private fun OsdQualityChip(
             .glassSurface(
                 shape = OsdPillShape,
                 focused = focused,
-                base = Glass.Control,
+                base = MaterialTheme.colorScheme.surfaceContainerHighest,
                 scale = FocusScale.PILL,
                 sheen = 0.45f
             )
@@ -517,7 +516,7 @@ private fun OsdQualityChip(
     ) {
         Text(
             text = text,
-            color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+            color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1
@@ -660,7 +659,7 @@ private fun OsdTransportButton(
 ) {
     var focused by remember { mutableStateOf(false) }
     val diameter = if (primary) 68.dp else 54.dp
-    val tint = if (active) Cinema.Gold else Cinema.TextPrimary
+    val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Box(
         modifier = Modifier
             .size(diameter)
@@ -673,7 +672,7 @@ private fun OsdTransportButton(
             .glassSurface(
                 shape = CircleShape,
                 focused = focused,
-                base = if (active) Glass.AccentWash else Color.Transparent,
+                base = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
                 scale = FocusScale.ICON,
                 lift = 0.12f
             )
@@ -806,7 +805,7 @@ private fun OsdVodProgressRow(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = formatTime(displayPosition),
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -831,7 +830,7 @@ private fun OsdVodProgressRow(
             // A VOD row with nothing loaded yet is not live; claiming so
             // reads as a channel when the search simply found no source.
             text = if (duration > 0) formatTime(duration) else "",
-            color = Cinema.TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -865,12 +864,12 @@ private fun OsdLiveRow(
             Box(
                 Modifier
                     .size(7.dp)
-                    .background(Cinema.Offline, CircleShape)
+                    .background(MaterialTheme.colorScheme.error, CircleShape)
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = "LIVE",
-                color = Cinema.Offline,
+                color = MaterialTheme.colorScheme.error,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.8.sp
@@ -885,7 +884,7 @@ private fun OsdLiveRow(
                     append(channelName)
                 }
             }.ifBlank { "Live" },
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -895,7 +894,7 @@ private fun OsdLiveRow(
             Spacer(Modifier.width(14.dp))
             Text(
                 text = "NOW · $nowTitle",
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -913,7 +912,7 @@ private fun OsdLiveRow(
                     .glassSurface(
                         shape = OsdPillShape,
                         focused = focused,
-                        base = Glass.Control,
+                        base = MaterialTheme.colorScheme.surfaceContainerHighest,
                         scale = FocusScale.PILL,
                         sheen = 0.45f
                     )
@@ -932,7 +931,7 @@ private fun OsdLiveRow(
             ) {
                 Text(
                     text = "CHANNELS",
-                    color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+                    color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
@@ -963,7 +962,7 @@ private fun OsdSkipPill(
             .glassSurface(
                 shape = OsdPillShape,
                 focused = focused,
-                base = Glass.AccentWash,
+                base = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                 scale = FocusScale.PILL,
                 lift = 0.16f
             )
@@ -981,7 +980,7 @@ private fun OsdSkipPill(
     ) {
         Text(
             text = text,
-            color = Cinema.Gold,
+            color = MaterialTheme.colorScheme.primary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -1020,7 +1019,7 @@ private fun OsdOverflowMenu(
             .heightIn(max = 400.dp)
             .glassSurface(
                 shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                base = Glass.Sheet
+                base = MaterialTheme.colorScheme.surfaceContainerHigh
             )
             .verticalScroll(rememberScrollState())
             .padding(10.dp),
@@ -1092,13 +1091,13 @@ private fun OsdOverflowRow(
     ) {
         PlayerGlyphIcon(
             glyph = item.glyph,
-            tint = if (focused) Cinema.Gold else Cinema.TextSecondary,
+            tint = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             size = 18.dp
         )
         Spacer(Modifier.width(12.dp))
         Text(
             text = item.label,
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -1109,7 +1108,7 @@ private fun OsdOverflowRow(
             Spacer(Modifier.width(10.dp))
             Text(
                 text = item.value,
-                color = if (focused) Cinema.Gold else Cinema.TextMuted,
+                color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1139,14 +1138,14 @@ internal fun InfoRow(label: String, value: String, focusRequester: FocusRequeste
     ) {
         Text(
             text = label.uppercase(),
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.width(132.dp)
         )
         Text(
             text = value,
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 13.sp,
             modifier = Modifier.weight(1f)
         )
@@ -1180,6 +1179,7 @@ internal fun PlayerSeekBar(
         0f
     }
     var focused by remember { mutableStateOf(false) }
+    val seekBarColor = MaterialTheme.colorScheme.primary
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -1257,7 +1257,7 @@ internal fun PlayerSeekBar(
                 )
             }
             drawRoundRect(
-                color = Cinema.Gold,
+                color = seekBarColor,
                 topLeft = Offset(0f, centerY - barHeight / 2f),
                 size = Size(size.width * progressFraction, barHeight),
                 cornerRadius = radius
@@ -1267,7 +1267,7 @@ internal fun PlayerSeekBar(
             drawCircle(Color.White, handleRadius, center)
             if (focused) {
                 drawCircle(
-                    color = Cinema.Gold,
+                    color = seekBarColor,
                     radius = handleRadius + 2.dp.toPx(),
                     center = center,
                     style = Stroke(width = 2.dp.toPx())

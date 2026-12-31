@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,10 +115,10 @@ private fun AvatarChoice(
     Box(
         modifier = Modifier
             .size(60.dp)
-            .glassSurface(
+            .solidSurface(
                 shape = CircleShape,
                 focused = focused,
-                base = if (selected) Glass.AccentWash else Color.Transparent,
+                base = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
                 scale = FocusScale.ICON
             )
             .focusOnPointerPress()

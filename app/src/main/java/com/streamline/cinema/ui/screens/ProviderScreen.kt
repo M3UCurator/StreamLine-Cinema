@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +38,6 @@ import com.streamline.cinema.CinemaViewModel
 import com.streamline.cinema.data.CatalogItem
 import com.streamline.cinema.data.ProviderTile
 import com.streamline.cinema.ui.AppIcon
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.EmptyState
 import com.streamline.cinema.ui.LocalFocusMemory
@@ -151,7 +151,7 @@ fun ProviderScreen(
             }
     }
 
-    Box(Modifier.fillMaxSize().background(Cinema.Ink)) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -161,20 +161,20 @@ fun ProviderScreen(
                 Column(Modifier.weight(1f)) {
                     Text(
                         "BROWSE BY PROVIDER",
-                        color = Cinema.Gold,
+                        color = MaterialTheme.colorScheme.primary,
                         style = CinemaType.Kicker
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         provider.name,
-                        color = Cinema.TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         style = CinemaType.PageTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         "Movies and TV shows streaming on ${provider.name} · US catalog",
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = CinemaType.BodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -192,7 +192,7 @@ fun ProviderScreen(
             Spacer(Modifier.height(18.dp))
             when {
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Cinema.Gold)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
                 error != null -> EmptyState(
                     title = "Could not load ${provider.name}",
@@ -240,7 +240,7 @@ fun ProviderScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     CircularProgressIndicator(
-                                        color = Cinema.Gold,
+                                        color = MaterialTheme.colorScheme.primary,
                                         strokeWidth = 3.dp,
                                         modifier = Modifier.size(28.dp)
                                     )

@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,12 +64,10 @@ import com.streamline.cinema.data.SubtitleLanguageOption
 import com.streamline.cinema.ui.AvatarPicker
 import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.AppIconGlyph
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.PinDisplay
 import com.streamline.cinema.ui.PinPad
@@ -77,7 +76,7 @@ import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.TvTextField
 import com.streamline.cinema.ui.focusOnPointerPress
-import com.streamline.cinema.ui.glassSurface
+import com.streamline.cinema.ui.solidSurface
 import com.streamline.cinema.ui.profileAvatarOptions
 import kotlinx.coroutines.delay
 
@@ -162,7 +161,7 @@ fun ProfileGateScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Cinema.InkSoft, Cinema.Ink, Color(0xFF120C10))
+                    listOf(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surfaceContainerLowest)
                 )
             )
             // The gate is modal: swallow taps so they never reach the Home grid
@@ -195,7 +194,7 @@ fun ProfileGateScreen(
         ) {
             Text(
                 text = "WHO'S WATCHING?",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 34.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.2.sp,
@@ -286,7 +285,7 @@ fun ProfileGateScreen(
                 Spacer(Modifier.height(12.dp))
                 Text(
                     text = "KIDS PROFILE · rating lock uses your parental PIN",
-                    color = Cinema.Gold,
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = 10.sp,
                     letterSpacing = 1.sp,
                     textAlign = TextAlign.Center
@@ -333,13 +332,11 @@ private fun ProfileTile(
         modifier = Modifier
             .width(width)
             .focusOnPointerPress(focusRequester)
-            .glassSurface(
+            .solidSurface(
                 shape = tileShape,
                 focused = focused,
-                base = if (active) Glass.AccentWash else Glass.Frame,
-                scale = FocusScale.CARD,
-                sheen = 0.45f
-            )
+                base = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
+                scale = FocusScale.CARD)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -355,7 +352,7 @@ private fun ProfileTile(
         Spacer(Modifier.height(12.dp))
         Text(
             text = profile.name,
-            color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+            color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -363,7 +360,7 @@ private fun ProfileTile(
         )
         Text(
             text = if (managing) "EDIT" else profile.maturity.label.uppercase(),
-            color = if (managing) Cinema.Offline else Cinema.TextMuted,
+            color = if (managing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 9.sp,
             letterSpacing = 1.2.sp,
             maxLines = 1
@@ -381,13 +378,11 @@ private fun AddProfileTile(width: Dp, focusRequester: FocusRequester? = null, on
         modifier = Modifier
             .width(width)
             .focusOnPointerPress(focusRequester)
-            .glassSurface(
+            .solidSurface(
                 shape = tileShape,
                 focused = focused,
                 base = Color.White.copy(alpha = 0.03f),
-                scale = FocusScale.CARD,
-                sheen = 0.45f
-            )
+                scale = FocusScale.CARD)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -402,19 +397,15 @@ private fun AddProfileTile(width: Dp, focusRequester: FocusRequester? = null, on
         Box(
             Modifier
                 .size(avatar)
-                .glassSurface(
-                    shape = CircleShape,
-                    base = Glass.Control,
-                    sheen = 0.6f
-                ),
+                .clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center
         ) {
-            AppIconGlyph(icon = AppIcon.PLUS, tint = Cinema.Gold, size = (avatar.value * 0.36f).dp)
+            AppIconGlyph(icon = AppIcon.PLUS, tint = MaterialTheme.colorScheme.primary, size = (avatar.value * 0.36f).dp)
         }
         Spacer(Modifier.height(12.dp))
         Text(
             "Add profile",
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -422,7 +413,7 @@ private fun AddProfileTile(width: Dp, focusRequester: FocusRequester? = null, on
         )
         Text(
             "KIDS OR ADULT",
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 9.sp,
             letterSpacing = 1.2.sp,
             maxLines = 1
@@ -466,10 +457,7 @@ private fun ProfileEditorDialog(
                 .fillMaxWidth(0.72f)
                 .widthIn(max = 640.dp)
                 .heightIn(max = maxDialogHeight)
-                .glassSurface(
-                    shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                    base = Glass.Sheet
-                )
+                .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(26.dp)
         ) {
             // Fields scroll; the action row stays pinned so SAVE/CANCEL are
@@ -481,7 +469,7 @@ private fun ProfileEditorDialog(
             ) {
                 Text(
                 text = if (isNew) "New profile" else "Edit ${seed.name}",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.SectionTitle
             )
             Spacer(Modifier.height(16.dp))
@@ -492,11 +480,11 @@ private fun ProfileEditorDialog(
                 focusRequester = nameFocus
             )
             Spacer(Modifier.height(18.dp))
-            Text("AVATAR", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+            Text("AVATAR", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
             AvatarPicker(selected = avatarIndex, onSelect = { avatarIndex = it })
             Spacer(Modifier.height(18.dp))
-            Text("MATURITY", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+            Text("MATURITY", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
             FlowRow(
                 modifier = Modifier.selectableGroup(),
@@ -515,13 +503,13 @@ private fun ProfileEditorDialog(
             Spacer(Modifier.height(6.dp))
             Text(
                 maturity.detail,
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(18.dp))
-            Text("AUDIO LANGUAGE", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+            Text("AUDIO LANGUAGE", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
             FlowRow(
                 modifier = Modifier.selectableGroup(),
@@ -538,7 +526,7 @@ private fun ProfileEditorDialog(
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Text("SUBTITLES", color = Cinema.TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+            Text("SUBTITLES", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, letterSpacing = 1.4.sp)
             Spacer(Modifier.height(8.dp))
             FlowRow(
                 modifier = Modifier.selectableGroup(),

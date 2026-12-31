@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -87,14 +88,12 @@ import com.streamline.cinema.data.trackedSeasons
 import com.streamline.cinema.data.watchedEpisodesFor
 import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.AppIconGlyph
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.EpisodeActionsDialog
 import com.streamline.cinema.ui.ErrorBanner
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.HeldBackdrop
 import com.streamline.cinema.ui.InfoPill
 import com.streamline.cinema.ui.LocalPosterStyle
@@ -110,7 +109,7 @@ import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.formatRuntime
 import com.streamline.cinema.ui.glassFrame
 import com.streamline.cinema.ui.isActivateKey
-import com.streamline.cinema.ui.glassSurface
+import com.streamline.cinema.ui.solidSurface
 import com.streamline.cinema.ui.rememberScreenListState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -468,7 +467,7 @@ fun DetailScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Cinema.Ink)
+            .background(MaterialTheme.colorScheme.background)
             .onFocusChanged { detailFocused = it.hasFocus }
     ) {
         HeldBackdrop(
@@ -481,9 +480,9 @@ fun DetailScreen(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Cinema.Ink.copy(alpha = 0.35f),
-                        0.45f to Cinema.Ink.copy(alpha = 0.85f),
-                        1f to Cinema.Ink
+                        0f to MaterialTheme.colorScheme.background.copy(alpha = 0.35f),
+                        0.45f to MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
+                        1f to MaterialTheme.colorScheme.background
                     )
                 )
         )
@@ -492,9 +491,9 @@ fun DetailScreen(
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0f to Cinema.Ink.copy(alpha = 0.75f),
+                        0f to MaterialTheme.colorScheme.background.copy(alpha = 0.75f),
                         0.55f to Color.Transparent,
-                        1f to Cinema.Ink.copy(alpha = 0.25f)
+                        1f to MaterialTheme.colorScheme.background.copy(alpha = 0.25f)
                     )
                 )
         )
@@ -508,8 +507,8 @@ fun DetailScreen(
                 .zIndex(1f)
                 .background(
                     Brush.verticalGradient(
-                        0f to Cinema.Ink.copy(alpha = 0.92f),
-                        0.65f to Cinema.Ink.copy(alpha = 0.72f),
+                        0f to MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+                        0.65f to MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
                         1f to Color.Transparent
                     )
                 )
@@ -531,7 +530,7 @@ fun DetailScreen(
                 Spacer(Modifier.width(20.dp))
                 Text(
                     text = if (item.isSeries) "SERIES THEATER" else "MOVIE THEATER",
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp,
                     letterSpacing = 1.8.sp
                 )
@@ -540,9 +539,9 @@ fun DetailScreen(
                     Text(
                         it,
                         color = when {
-                            quickImport.busy -> Cinema.TextSecondary
-                            quickImport.success -> Cinema.Gold
-                            else -> Cinema.Offline
+                            quickImport.busy -> MaterialTheme.colorScheme.onSurfaceVariant
+                            quickImport.success -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.error
                         },
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -593,7 +592,7 @@ fun DetailScreen(
                             if (item.logoUrl.isNullOrBlank() || !logoReady) {
                                 Text(
                                     text = item.title,
-                                    color = Cinema.TextPrimary,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     style = CinemaType.DetailTitle,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -619,7 +618,7 @@ fun DetailScreen(
                         // the gap and move the rows below after details load.
                         Text(
                             text = item.tagline,
-                            color = Cinema.GoldDim,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
                             fontSize = 13.sp,
                             lineHeight = DetailTaglineLineHeight,
                             fontStyle = FontStyle.Italic,
@@ -634,34 +633,34 @@ fun DetailScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             item.rating?.let {
-                                InfoPill("%.1f".format(it), Cinema.Gold, Glass.AccentWash, icon = AppIcon.STAR)
+                                InfoPill("%.1f".format(it), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), icon = AppIcon.STAR)
                             }
                             item.certification?.takeIf { it.isNotBlank() }?.let {
-                                InfoPill(it, Cinema.TextPrimary, Cinema.PanelRaised, icon = AppIcon.SHIELD)
+                                InfoPill(it, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surfaceContainerHigh, icon = AppIcon.SHIELD)
                             }
                             item.yearLabel.takeIf { it.isNotBlank() }?.let {
-                                InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
+                                InfoPill(it, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
                             }
                             if (!item.isSeries) {
                                 formatRuntime(item.runtimeMinutes)?.let {
-                                    InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
+                                    InfoPill(it, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
                                 }
                             } else {
                                 formatRuntime(item.runtimeMinutes)?.let {
-                                    InfoPill("$it / ep", Cinema.TextSecondary, Cinema.PanelRaised)
+                                    InfoPill("$it / ep", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
                                 }
                                 val seasonCount = item.seasons.count { it.number > 0 }
-                                if (seasonCount > 0) InfoPill("$seasonCount seasons", Cinema.TextSecondary, Cinema.PanelRaised)
+                                if (seasonCount > 0) InfoPill("$seasonCount seasons", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
                                 if (playNumber != null) {
                                     InfoPill(
                                         "Season $selectedSeason • Episode $playNumber",
-                                        Cinema.Gold,
-                                        Glass.AccentWash
+                                        MaterialTheme.colorScheme.primary,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                                     )
                                 }
                             }
                             item.voteCount?.takeIf { it > 0 }?.let {
-                                InfoPill("${"%,d".format(it)} votes", Cinema.TextMuted)
+                                InfoPill("${"%,d".format(it)} votes", MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Spacer(Modifier.height(12.dp))
@@ -671,7 +670,7 @@ fun DetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 item.genres.take(3).forEach { genre ->
-                                    InfoPill(genre, Cinema.TextSecondary, Cinema.PanelRaised)
+                                    InfoPill(genre, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
                                 }
                                 InfoPill(
                                     if (profile.audioLanguage.isBlank()) {
@@ -679,8 +678,8 @@ fun DetailScreen(
                                     } else {
                                         "AUDIO · ${profile.audioLanguage.uppercase(Locale.ROOT)}"
                                     },
-                                    Cinema.TextSecondary,
-                                    Cinema.PanelRaised
+                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
                                 )
                                 val subtitleBadge = when (val code = profile.subtitleLanguage) {
                                     SubtitleLanguageOption.OFF.code, "" -> "SUBS · OFF"
@@ -690,8 +689,8 @@ fun DetailScreen(
                                 }
                                 InfoPill(
                                     subtitleBadge,
-                                    Cinema.TextSecondary,
-                                    Cinema.PanelRaised
+                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
                                 )
                             }
                         }
@@ -707,7 +706,7 @@ fun DetailScreen(
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 text = creditLine,
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 lineHeight = 17.sp,
                                 maxLines = 2,
@@ -718,7 +717,7 @@ fun DetailScreen(
                         Spacer(Modifier.height(14.dp))
                         Text(
                             text = item.overview.ifBlank { "No synopsis is available for this title yet." },
-                            color = Cinema.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                             lineHeight = DetailSynopsisLineHeight,
                             maxLines = 5,
@@ -804,7 +803,7 @@ fun DetailScreen(
                                 )
                             }
                             if (loading) {
-                                Text("Refreshing details…", color = Cinema.TextMuted, fontSize = 11.sp)
+                                Text("Refreshing details…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                         }
                     }
@@ -863,7 +862,7 @@ fun DetailScreen(
                                 newEpisodes?.let {
                                     Text(
                                         text = "$it NEW EPISODE${if (it == 1) "" else "S"}",
-                                        color = Cinema.Gold,
+                                        color = MaterialTheme.colorScheme.primary,
                                         fontSize = 11.sp,
                                         letterSpacing = 1.2.sp
                                     )
@@ -871,7 +870,7 @@ fun DetailScreen(
                             }
                             trackerNote?.let {
                                 Spacer(Modifier.height(8.dp))
-                                Text(it, color = Cinema.GoldDim, fontSize = 11.sp)
+                                Text(it, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), fontSize = 11.sp)
                             }
                         }
                     }
@@ -910,7 +909,7 @@ fun DetailScreen(
                                             Modifier
                                                 .fillMaxWidth()
                                                 .height(EpisodeRowHeight),
-                                            shape = RoundedCornerShape(10.dp)
+                                            shape = RoundedCornerShape(CinemaDimens.RowRadius)
                                         )
                                     }
                                 }
@@ -922,7 +921,7 @@ fun DetailScreen(
                             } else if (episodes.isEmpty() && item.seasons.isNotEmpty()) {
                                 Text(
                                     "Episodes will appear as soon as details finish loading.",
-                                    color = Cinema.TextMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )
                             } else {
@@ -966,13 +965,13 @@ fun DetailScreen(
                         Column(
                             modifier = Modifier
                                 .widthIn(max = 760.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Cinema.Surface.copy(alpha = 0.75f))
+                                .clip(RoundedCornerShape(CinemaDimens.RowRadius))
+                                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.75f))
                                 .padding(20.dp)
                         ) {
                             Text(
                                 "STREAM FORMATS",
-                                color = Cinema.Gold,
+                                color = MaterialTheme.colorScheme.primary,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.6.sp
@@ -982,7 +981,7 @@ fun DetailScreen(
                                 "Native playback supports MP4, MKV, WebM, HLS (.m3u8) and MPEG-DASH (.mpd) " +
                                     "with ABR, fast-start buffering and a D-pad control overlay. " +
                                     "Direct catalog links and Stremio addon sources fail over automatically.",
-                                color = Cinema.TextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                                 lineHeight = 18.sp
                             )
@@ -1005,21 +1004,18 @@ fun DetailScreen(
             Column(
                 modifier = Modifier
                     .width(460.dp)
-                    .glassSurface(
-                        shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                        base = Glass.Sheet
-                    )
+                    .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(24.dp)
             ) {
                 Text(
                     "Remove from library?",
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = CinemaType.SectionTitle
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "“${item.title}” will be removed from your catalog. It can be imported again at any time.",
-                    color = Cinema.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = CinemaType.Body
                 )
                 Spacer(Modifier.height(20.dp))
@@ -1155,19 +1151,17 @@ private fun EpisodeRow(
     // (opening the source picker) on top of the menu.
     var consumed by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { holdJob?.cancel() } }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(CinemaDimens.RowRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 48.dp, vertical = 5.dp)
             .focusRequester(focusRequester)
-            .glassSurface(
+            .solidSurface(
                 shape = shape,
                 focused = focused,
-                base = Glass.Frame,
-                scale = FocusScale.ROW,
-                sheen = 0.55f
-            )
+                base = MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
+                scale = FocusScale.ROW)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) {
@@ -1246,7 +1240,7 @@ private fun EpisodeRow(
             Modifier
                 .width(148.dp)
                 .aspectRatio(16f / 9f)
-                .glassFrame(RoundedCornerShape(6.dp))
+                .glassFrame(RoundedCornerShape(CinemaDimens.RowRadius))
         ) {
             PosterImage(
                 url = episode.stillUrl,
@@ -1268,7 +1262,7 @@ private fun EpisodeRow(
                         Modifier
                             .fillMaxWidth(it.fraction)
                             .height(3.dp)
-                            .background(Cinema.Gold)
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                 }
             }
@@ -1278,8 +1272,8 @@ private fun EpisodeRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 InfoPill(
                     "S$seasonNumber E${episode.number}",
-                    Cinema.Gold,
-                    Glass.AccentWash
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                 )
                 progress?.takeIf { it.isResumable }?.let {
                     Spacer(Modifier.width(8.dp))
@@ -1288,7 +1282,7 @@ private fun EpisodeRow(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = episode.title,
-                    color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+                    color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     style = CinemaType.CardTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1306,17 +1300,17 @@ private fun EpisodeRow(
                     airLabel?.let {
                         Text(
                             text = it.uppercase(Locale.US),
-                            color = Cinema.GoldDim,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
                             fontSize = 9.sp,
                             letterSpacing = 1.2.sp,
                             maxLines = 1
                         )
                     }
                     if (airLabel != null && runtimeLabel != null) {
-                        Text("·", color = Cinema.TextMuted, fontSize = 10.sp)
+                        Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                     runtimeLabel?.let {
-                        Text(it, color = Cinema.TextMuted, fontSize = 10.sp, maxLines = 1)
+                        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1)
                     }
                 }
             }
@@ -1324,7 +1318,7 @@ private fun EpisodeRow(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = episode.overview,
-                    color = Cinema.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                     maxLines = 2,
@@ -1336,7 +1330,7 @@ private fun EpisodeRow(
         if (watched) {
             Text(
                 text = "WATCHED",
-                color = Cinema.Gold,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = 10.sp,
                 letterSpacing = 1.2.sp,
                 modifier = Modifier.padding(horizontal = 10.dp)
@@ -1344,7 +1338,7 @@ private fun EpisodeRow(
         } else {
             AppIconGlyph(
                 icon = AppIcon.PLAY,
-                tint = if (focused) Cinema.Gold else Cinema.TextMuted,
+                tint = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 size = 15.dp,
                 modifier = Modifier.padding(horizontal = 10.dp)
             )

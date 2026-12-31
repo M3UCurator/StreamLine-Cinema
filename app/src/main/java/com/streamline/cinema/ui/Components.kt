@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -169,17 +170,17 @@ fun TvButton(
         0.dp
     }
     val base = when (style) {
-        TvButtonStyle.PRIMARY -> Cinema.Gold
-        TvButtonStyle.SECONDARY -> Glass.Control
+        TvButtonStyle.PRIMARY -> MaterialTheme.colorScheme.primary
+        TvButtonStyle.SECONDARY -> MaterialTheme.colorScheme.surfaceContainerHighest
         TvButtonStyle.GHOST, TvButtonStyle.DANGER ->
-            if (focused) Glass.Sheet else Color.Transparent
+            if (focused) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
     }
-    val tint = if (style == TvButtonStyle.DANGER) Glass.DangerWash else Color.Transparent
+    val tint = if (style == TvButtonStyle.DANGER) MaterialTheme.colorScheme.error.copy(alpha = 0.14f) else Color.Transparent
     val contentColor = when (style) {
-        TvButtonStyle.PRIMARY -> Cinema.Ink
-        TvButtonStyle.SECONDARY -> if (focused) Cinema.Gold else Cinema.TextPrimary
-        TvButtonStyle.GHOST -> if (focused) Cinema.TextPrimary else Cinema.TextSecondary
-        TvButtonStyle.DANGER -> Cinema.Offline
+        TvButtonStyle.PRIMARY -> MaterialTheme.colorScheme.background
+        TvButtonStyle.SECONDARY -> if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        TvButtonStyle.GHOST -> if (focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        TvButtonStyle.DANGER -> MaterialTheme.colorScheme.error
     }
 
     FocusableSurface(
@@ -296,10 +297,10 @@ fun TvTextField(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(fieldFocus)
-                .glassSurface(
+                .solidSurface(
                     shape = shape,
                     focused = focused,
-                    base = Glass.Control,
+                    base = MaterialTheme.colorScheme.surfaceContainerHighest,
                     scale = FocusScale.ROW
                 )
                 .onFocusChanged {
@@ -350,10 +351,10 @@ fun TvTextField(
                 }
                 .padding(horizontal = 16.dp, vertical = 13.dp),
             textStyle = CinemaType.Button.copy(
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 lineHeight = 20.sp
             ),
-            cursorBrush = SolidColor(Cinema.Gold),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             singleLine = singleLine,
             minLines = minLines,
             maxLines = maxLines,
@@ -376,7 +377,7 @@ fun TvTextField(
                     if (leadingGlyph != null) {
                         Text(
                             text = leadingGlyph,
-                            color = if (focused) Cinema.Gold else Cinema.TextMuted,
+                            color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -385,7 +386,7 @@ fun TvTextField(
                         if (value.isEmpty()) {
                             Text(
                                 text = placeholder,
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 14.sp,
                                 maxLines = maxLines,
                                 overflow = TextOverflow.Ellipsis
@@ -471,11 +472,11 @@ fun PinDisplay(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassSurface(
+                .solidSurface(
                     shape = shape,
                     focused = active,
-                    base = Glass.Control,
-                    tint = if (active) Glass.AccentWash else Color.Transparent
+                    base = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    tint = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent
                 )
                 .then(
                     if (onClick != null) {
@@ -496,7 +497,7 @@ fun PinDisplay(
                         .width(10.dp)
                         .height(10.dp)
                         .clip(CircleShape)
-                        .background(if (index < value.length) Cinema.Gold else Cinema.Border)
+                        .background(if (index < value.length) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
                 )
             }
         }
@@ -614,7 +615,8 @@ object PinKeyCapture {
     }
 }
 
-private val PosterFallbackBrush = Brush.linearGradient(listOf(Cinema.Panel, Cinema.PanelRaised))
+@Composable
+private fun posterFallbackBrush() = Brush.linearGradient(listOf(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.surfaceContainerHighest))
 
 @Composable
 fun PosterImage(
@@ -650,7 +652,7 @@ fun PosterImage(
                     .build()
             }
     }
-    Box(modifier = modifier.background(Cinema.Panel)) {
+    Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         if (request != null) {
             AsyncImage(
                 model = request,
@@ -662,12 +664,12 @@ fun PosterImage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(PosterFallbackBrush),
+                    .background(posterFallbackBrush()),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = title.take(1).uppercase().ifBlank { "?" },
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 30.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -741,7 +743,7 @@ fun ResumeBadge(
 ) {
     Text(
         text = label,
-        color = Cinema.Ink,
+        color = MaterialTheme.colorScheme.background,
         fontSize = if (compact) 10.sp else 11.sp,
         lineHeight = if (compact) 12.sp else 13.sp,
         fontWeight = FontWeight.Bold,
@@ -749,7 +751,7 @@ fun ResumeBadge(
         maxLines = 1,
         modifier = modifier
             .clip(RoundedCornerShape(CinemaDimens.PillRadius))
-            .background(Cinema.Gold)
+            .background(MaterialTheme.colorScheme.primary)
             .padding(
                 horizontal = if (compact) 9.dp else 11.dp,
                 vertical = if (compact) 3.dp else 4.dp
@@ -883,10 +885,10 @@ fun PosterCard(
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                         .size(30.dp)
-                        .glassSurface(
+                        .solidSurface(
                             shape = CircleShape,
                             focused = starFocused,
-                            base = if (favorite) Cinema.Gold else Color.Black.copy(alpha = 0.55f),
+                            base = if (favorite) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.55f),
                             scale = FocusScale.ICON
                         )
                         .focusProperties { right = selfFocus }
@@ -905,20 +907,20 @@ fun PosterCard(
                 ) {
                     AppIconGlyph(
                         icon = if (favorite) AppIcon.STAR else AppIcon.STAR_OUTLINE,
-                        tint = if (favorite) Cinema.Ink else Cinema.Gold,
+                        tint = if (favorite) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.primary,
                         size = 15.dp
                     )
                 }
             } else if (favorite) {
                 AppIconGlyph(
                     icon = AppIcon.STAR,
-                    tint = Cinema.Ink,
+                    tint = MaterialTheme.colorScheme.background,
                     size = 12.dp,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                         .clip(CircleShape)
-                        .background(Cinema.Gold)
+                        .background(MaterialTheme.colorScheme.primary)
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 )
             }
@@ -933,7 +935,7 @@ fun PosterCard(
             if (rank != null) {
                 Text(
                     text = "$rank",
-                    color = Cinema.Gold,
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = 34.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier
@@ -945,7 +947,7 @@ fun PosterCard(
                 InfoPill(
                     text = "%.1f".format(rating),
                     icon = AppIcon.STAR,
-                    color = Cinema.Gold,
+                    color = MaterialTheme.colorScheme.primary,
                     background = Color.Black.copy(alpha = 0.55f),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -955,13 +957,13 @@ fun PosterCard(
             if (onRemove != null) {
                 AppIconGlyph(
                     icon = AppIcon.CLOSE,
-                    tint = Cinema.TextPrimary,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     size = 11.dp,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
                         .clip(CircleShape)
-                        .background(Cinema.Offline.copy(alpha = 0.9f))
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.9f))
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 )
             }
@@ -977,7 +979,7 @@ fun PosterCard(
                         modifier = Modifier
                             .fillMaxWidth(progress.fraction)
                             .height(4.dp)
-                            .background(Cinema.Gold)
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                 }
             }
@@ -985,7 +987,7 @@ fun PosterCard(
         Spacer(Modifier.height(9.dp))
         Text(
             text = item.title,
-            color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+            color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             fontSize = style.titleSize,
             fontWeight = FontWeight.SemiBold,
             maxLines = 2,
@@ -1000,7 +1002,7 @@ fun PosterCard(
         if (meta.isNotBlank()) {
             Text(
                 text = meta,
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = style.metaSize,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1010,7 +1012,7 @@ fun PosterCard(
         statusText?.let {
             Text(
                 text = it,
-                color = Cinema.Gold,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = style.metaSize,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1184,10 +1186,10 @@ fun ContinueCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .glassSurface(
+                        .solidSurface(
                             shape = CircleShape,
                             focused = removeFocused,
-                            base = if (removeFocused) Cinema.Gold else Color.Black.copy(alpha = 0.55f),
+                            base = if (removeFocused) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.55f),
                             scale = FocusScale.ICON
                         )
                         .focusOnPointerPress(removeFocus)
@@ -1208,14 +1210,14 @@ fun ContinueCard(
                 ) {
                     AppIconGlyph(
                         icon = AppIcon.CLOSE,
-                        tint = if (removeFocused) Cinema.Ink else Cinema.TextPrimary,
+                        tint = if (removeFocused) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
                         size = 12.dp
                     )
                 }
             }
             AppIconGlyph(
                 icon = AppIcon.PLAY,
-                tint = Cinema.Gold,
+                tint = MaterialTheme.colorScheme.primary,
                 size = 18.dp,
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -1230,7 +1232,7 @@ fun ContinueCard(
             ) {
                 Text(
                     text = item.title,
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = style.titleSize,
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = style.titleLineHeight,
@@ -1241,7 +1243,7 @@ fun ContinueCard(
                     Text(
                         text = "S${progress.season} E${progress.episode}" +
                             (progress.episodeTitle?.let { " · $it" } ?: ""),
-                        color = Cinema.TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = style.metaSize,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1252,14 +1254,14 @@ fun ContinueCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(RoundedCornerShape(CinemaDimens.RowRadius))
                         .background(Color.White.copy(alpha = 0.20f))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progress.fraction)
                             .height(4.dp)
-                            .background(Cinema.Gold)
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                 }
             }
@@ -1320,15 +1322,12 @@ fun EpisodeActionsDialog(
                         else -> false
                     }
                 }
-                .glassSurface(
-                    shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                    base = Glass.Sheet
-                )
+                .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(24.dp)
         ) {
             Text(
                 kicker,
-                color = Cinema.Gold,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.6.sp
@@ -1336,7 +1335,7 @@ fun EpisodeActionsDialog(
             Spacer(Modifier.height(6.dp))
             Text(
                 title,
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.SectionTitle,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1393,7 +1392,7 @@ fun SectionHeader(
             Modifier
                 .width(4.dp)
                 .height(18.dp)
-                .background(Cinema.Gold, RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(CinemaDimens.RowRadius))
         )
         Spacer(Modifier.width(10.dp))
         Row(
@@ -1402,7 +1401,7 @@ fun SectionHeader(
         ) {
             Text(
                 text = title,
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.SectionTitle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1414,7 +1413,7 @@ fun SectionHeader(
                 Spacer(Modifier.width(12.dp))
                 Text(
                     text = subtitle,
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = CinemaType.SectionSubtitle,
                     maxLines = 1,
                     softWrap = false
@@ -1526,13 +1525,11 @@ fun PosterRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(style.aspectRatio)
-                                .glassSurface(
+                                .solidSurface(
                                     shape = RoundedCornerShape(CinemaDimens.CardRadius),
                                     focused = seeAllFocused,
-                                    base = Glass.Control,
-                                    scale = FocusScale.CARD,
-                                    sheen = 0.6f
-                                )
+                                    base = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    scale = FocusScale.CARD)
                                 .focusOnPointerPress(seeAllFocus)
                                 .focusable()
                                 .onFocusChanged {
@@ -1548,14 +1545,14 @@ fun PosterRow(
                         ) {
                             AppIconGlyph(
                                 icon = AppIcon.ARROW_RIGHT,
-                                tint = Cinema.Gold,
+                                tint = MaterialTheme.colorScheme.primary,
                                 size = 34.dp
                             )
                         }
                         Spacer(Modifier.height(9.dp))
                         Text(
                             text = actionLabel ?: "See all",
-                            color = Cinema.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = style.titleSize,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
@@ -1662,13 +1659,11 @@ fun ProviderRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
-                            .glassSurface(
+                            .solidSurface(
                                 shape = RoundedCornerShape(CinemaDimens.CardRadius),
                                 focused = focused,
-                                base = Glass.Control,
-                                scale = FocusScale.CARD,
-                                sheen = 0.6f
-                            ),
+                                base = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                scale = FocusScale.CARD),
                         contentAlignment = Alignment.Center
                     ) {
                         val logo = logoFor(provider)
@@ -1687,7 +1682,7 @@ fun ProviderRow(
                         } else {
                             Text(
                                 text = provider.name,
-                                color = Cinema.TextPrimary,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = style.titleSize,
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -1700,7 +1695,7 @@ fun ProviderRow(
                     Spacer(Modifier.height(9.dp))
                     Text(
                         text = provider.name,
-                        color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+                        color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         fontSize = style.titleSize,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -1731,13 +1726,11 @@ fun Chip(
     Box(
         modifier = modifier
             .focusOnPointerPress(chipFocus)
-            .glassSurface(
+            .solidSurface(
                 shape = shape,
                 focused = focused,
-                base = if (selected) Glass.AccentWash else Glass.Control,
-                scale = FocusScale.PILL,
-                sheen = 0.55f
-            )
+                base = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                scale = FocusScale.PILL)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -1776,9 +1769,9 @@ fun Chip(
         Text(
             text = label,
             color = when {
-                selected -> Cinema.Gold
-                focused -> Cinema.TextPrimary
-                else -> Cinema.TextSecondary
+                selected -> MaterialTheme.colorScheme.primary
+                focused -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
             style = CinemaType.Pill,
             fontSize = 12.sp,
@@ -1808,7 +1801,7 @@ fun SelectionGroup(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = extra.name.replace('-', ' ').uppercase(),
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.9.sp,
@@ -1867,10 +1860,10 @@ fun ToggleRow(
         modifier = modifier
             .fillMaxWidth()
             .focusOnPointerPress(rowFocus)
-            .glassSurface(
+            .solidSurface(
                 shape = shape,
                 focused = focused,
-                base = Glass.Control,
+                base = MaterialTheme.colorScheme.surfaceContainerHighest,
                 scale = FocusScale.ROW
             )
             .onFocusChanged {
@@ -1890,11 +1883,11 @@ fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, color = Cinema.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             if (description != null) {
                 Text(
                     description,
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     maxLines = 3,
@@ -1906,8 +1899,8 @@ fun ToggleRow(
             modifier = Modifier
                 .width(44.dp)
                 .height(24.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (checked) Cinema.Gold else Cinema.Border)
+                .clip(RoundedCornerShape(CinemaDimens.ControlRadius))
+                .background(if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
                 .padding(3.dp),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
         ) {
@@ -1915,7 +1908,7 @@ fun ToggleRow(
                 Modifier
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(if (checked) Cinema.Ink else Cinema.TextSecondary)
+                    .background(if (checked) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant)
             )
         }
     }
@@ -1925,7 +1918,7 @@ fun ToggleRow(
 fun FieldLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
-        color = Cinema.TextMuted,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = CinemaType.Overline,
         modifier = modifier.padding(bottom = 6.dp)
     )
@@ -1934,8 +1927,8 @@ fun FieldLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun InfoPill(
     text: String,
-    color: Color = Cinema.TextSecondary,
-    background: Color = Cinema.PanelRaised,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    background: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     modifier: Modifier = Modifier,
     solid: Boolean = false,
     icon: AppIcon? = null,
@@ -1946,11 +1939,7 @@ fun InfoPill(
     // their Ink-on-colour pairing only holds at full strength.
     val fill = if (solid || background.alpha < 1f) background else background.copy(alpha = 0.62f)
     val pillModifier = modifier
-        .glassSurface(
-            shape = RoundedCornerShape(CinemaDimens.PillRadius),
-            base = fill,
-            sheen = 0.5f
-        )
+        .clip(RoundedCornerShape(CinemaDimens.PillRadius)).background(fill)
         .padding(horizontal = 9.dp, vertical = 4.dp)
     if (icon != null) {
         Row(
@@ -1984,18 +1973,14 @@ fun InfoPill(
 fun InfoBadge(
     label: String,
     value: String,
-    accent: Color = Cinema.TextPrimary,
-    background: Color = Cinema.PanelRaised,
+    accent: Color = MaterialTheme.colorScheme.onSurface,
+    background: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     modifier: Modifier = Modifier
 ) {
     val fill = if (background.alpha >= 1f) background.copy(alpha = 0.62f) else background
     Row(
         modifier = modifier
-            .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.PillRadius),
-                base = fill,
-                sheen = 0.5f
-            )
+            .clip(RoundedCornerShape(CinemaDimens.PillRadius)).background(fill)
             .padding(horizontal = 9.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -2008,7 +1993,7 @@ fun InfoBadge(
         )
         Text(
             text = value,
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             style = CinemaType.Pill,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -2022,8 +2007,8 @@ fun LoadingBlock(message: String = "Loading…", modifier: Modifier = Modifier) 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        CircularProgressIndicator(color = Cinema.Gold, strokeWidth = 3.dp)
-        Text(message, color = Cinema.TextMuted, fontSize = 13.sp)
+        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp)
+        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
     }
 }
 
@@ -2032,20 +2017,15 @@ fun ErrorBanner(message: String, modifier: Modifier = Modifier, onRetry: (() -> 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.ControlRadius),
-                base = Glass.Sheet,
-                tint = Glass.DangerWash,
-                sheen = 0.5f
-            )
+            .clip(RoundedCornerShape(CinemaDimens.ControlRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("⚠", color = Cinema.Offline, fontSize = 16.sp)
+        Text("⚠", color = MaterialTheme.colorScheme.error, fontSize = 16.sp)
         Spacer(Modifier.width(10.dp))
         Text(
             message,
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 13.sp,
             lineHeight = 18.sp,
             maxLines = 3,
@@ -2076,21 +2056,17 @@ fun EmptyState(
         Box(
             Modifier
                 .size(64.dp)
-                .glassSurface(
-                    shape = RoundedCornerShape(18.dp),
-                    base = Glass.Frame,
-                    sheen = 0.8f
-                ),
+                .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerLow),
             contentAlignment = Alignment.Center
         ) {
-            Text("▤", color = Cinema.GoldDim, fontSize = 28.sp)
+            Text("▤", color = MaterialTheme.colorScheme.primaryContainer, fontSize = 28.sp)
         }
         Spacer(Modifier.height(16.dp))
-        Text(title, color = Cinema.TextPrimary, style = CinemaType.SectionTitle)
+        Text(title, color = MaterialTheme.colorScheme.onSurface, style = CinemaType.SectionTitle)
         Spacer(Modifier.height(8.dp))
         Text(
             message,
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
             lineHeight = 19.sp,
             modifier = Modifier.widthIn(max = 560.dp),
@@ -2130,8 +2106,8 @@ fun TopTabBar(
             .height(CinemaDimens.TopBarHeight + CinemaDimens.TopBarScrim)
             .background(
                 Brush.verticalGradient(
-                    0f to Cinema.Ink.copy(alpha = 0.96f),
-                    0.55f to Cinema.Ink.copy(alpha = 0.82f),
+                    0f to MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
+                    0.55f to MaterialTheme.colorScheme.background.copy(alpha = 0.82f),
                     1f to Color.Transparent
                 )
             )
@@ -2172,11 +2148,7 @@ fun TopTabBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .focusGroup()
-                    .glassSurface(
-                        shape = RoundedCornerShape(CinemaDimens.PillRadius),
-                        base = Color.White.copy(alpha = 0.035f),
-                        sheen = 0.45f
-                    )
+                    .clip(RoundedCornerShape(CinemaDimens.PillRadius)).background(Color.White.copy(alpha = 0.035f))
                     .padding(horizontal = 4.dp, vertical = 2.dp)
             ) {
                 primaryTabs.forEachIndexed { index, tab ->
@@ -2246,7 +2218,7 @@ private fun TopBarClock() {
     }
     Text(
         text = time,
-        color = Cinema.TextSecondary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.6.sp
@@ -2270,13 +2242,11 @@ private fun ProfileChip(
             .focusProperties {
                 if (leftFocusRequester != null) left = leftFocusRequester
             }
-            .glassSurface(
+            .solidSurface(
                 shape = shape,
                 focused = focused,
-                base = if (focused) Glass.Control else Color.White.copy(alpha = 0.045f),
-                scale = FocusScale.PILL,
-                sheen = 0.5f
-            )
+                base = if (focused) MaterialTheme.colorScheme.surfaceContainerHighest else Color.White.copy(alpha = 0.045f),
+                scale = FocusScale.PILL)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -2293,7 +2263,7 @@ private fun ProfileChip(
         ProfileAvatar(index = avatarIndex, size = 26.dp)
         Text(
             text = name.ifBlank { "Profile" },
-            color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+            color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -2319,13 +2289,11 @@ private fun TabItem(
         modifier = modifier
             .padding(horizontal = 2.dp)
             .focusOnPointerPress(focusRequester)
-            .glassSurface(
+            .solidSurface(
                 shape = shape,
                 focused = focused,
-                base = if (focused) Glass.Control else Color.Transparent,
-                scale = FocusScale.PILL,
-                sheen = 0.45f
-            )
+                base = if (focused) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
+                scale = FocusScale.PILL)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -2348,9 +2316,9 @@ private fun TabItem(
         Text(
             text = tab.label,
             color = when {
-                selected -> Cinema.Gold
-                focused -> Cinema.TextPrimary
-                else -> Cinema.TextSecondary
+                selected -> MaterialTheme.colorScheme.primary
+                focused -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
@@ -2362,7 +2330,7 @@ private fun TabItem(
             Modifier
                 .width(18.dp)
                 .height(2.dp)
-                .background(if (selected) Cinema.Gold else Color.Transparent)
+                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
         )
     }
 }
@@ -2391,7 +2359,7 @@ fun Divider(modifier: Modifier = Modifier) {
  * never finishes and pulls the eye off the controls.
  */
 @Composable
-fun SkeletonBox(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(8.dp)) {
+fun SkeletonBox(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(CinemaDimens.RowRadius)) {
     Box(
         modifier
             .clip(shape)
@@ -2418,12 +2386,12 @@ fun SkeletonPoster(
         Spacer(Modifier.height(9.dp))
         SkeletonBox(
             Modifier.fillMaxWidth(0.85f).height(titleBlock),
-            shape = RoundedCornerShape(3.dp)
+            shape = RoundedCornerShape(CinemaDimens.RowRadius)
         )
         Spacer(Modifier.height(3.dp))
         SkeletonBox(
             Modifier.fillMaxWidth(0.5f).height(metaBlock),
-            shape = RoundedCornerShape(3.dp)
+            shape = RoundedCornerShape(CinemaDimens.RowRadius)
         )
     }
 }

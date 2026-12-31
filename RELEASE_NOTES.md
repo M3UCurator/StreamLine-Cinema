@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.221
+
+## New in 12.221 — Solid Material surfaces and system accent
+
+- **Solid Material surfaces.** Ordinary content surfaces now use solid Material surfaces instead of glass. Focus rings and scaling still work for TV D-pad navigation.
+- **System accent colour.** The app now follows the system accent colour on Android 12 and later.
+
 # StreamLine Cinema v12.220
 
 ## New in 12.220 — Live failover fix

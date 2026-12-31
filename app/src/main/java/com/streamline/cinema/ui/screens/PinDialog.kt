@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,10 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.streamline.cinema.ui.AppIcon
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.PinDisplay
 import com.streamline.cinema.ui.PinPad
 import com.streamline.cinema.ui.TvButton
@@ -76,15 +75,15 @@ fun PinDialog(
                 )
                 .glassSurface(
                     shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                    base = Glass.Sheet
+                    base = MaterialTheme.colorScheme.surfaceContainerHigh
                 )
                 .padding(24.dp)
         ) {
-            Text(title, color = Cinema.TextPrimary, style = CinemaType.SectionTitle)
+            Text(title, color = MaterialTheme.colorScheme.onSurface, style = CinemaType.SectionTitle)
             Spacer(Modifier.height(6.dp))
             Text(
                 message,
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 maxLines = 3,
@@ -104,7 +103,7 @@ fun PinDialog(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = error ?: " ",
-                color = if (error != null) Cinema.Offline else Color.Transparent,
+                color = if (error != null) MaterialTheme.colorScheme.error else Color.Transparent,
                 fontSize = 12.sp
             )
             Spacer(Modifier.height(14.dp))

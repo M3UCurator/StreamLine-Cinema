@@ -1,6 +1,9 @@
 package com.streamline.cinema.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.ui.platform.LocalContext
+import android.os.Build
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -22,33 +25,6 @@ import androidx.compose.ui.unit.sp
  * TextFaint is the one token that must never carry the only copy of a label or
  * an action. It exists for context beside a brighter sibling.
  */
-object Cinema {
-    val Ink = Color(0xFF07080D)
-    val InkSoft = Color(0xFF0C0E15)
-    val Surface = Color(0xFF11141C)
-    val Panel = Color(0xFF181C27)
-    val PanelRaised = Color(0xFF222736)
-    val Gold = Color(0xFFF4B942)
-    val GoldDim = Color(0xFFB98B2C)
-    val Crimson = Color(0xFFE94560)
-    val Tmdb = Color(0xFF01B4E4)
-    val TextPrimary = Color(0xFFF2F4F8)
-    val TextSecondary = Color(0xFFCFD6E4)
-    val TextMuted = Color(0xFF939CAF)
-    val TextFaint = Color(0xFF626A7B)
-    val Border = Color(0xFF2A3040)
-    val Online = Color(0xFF54C98A)
-    val Offline = Color(0xFFE5484D)
-    val Pinging = Color(0xFFF5C451)
-    val Unchecked = Color(0xFF6E7689)
-
-    val LabelStyle = TextStyle(
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 1.6.sp
-    )
-}
-
 /**
  * Shared type scale — nine steps, one voice. Every screen pulls its hierarchy
  * from here so the wordmark, hero, rails, settings rows and player OSD cannot
@@ -222,22 +198,77 @@ object CinemaDimens {
     val ScreenGutter = 48.dp
 }
 
+/**
+ * Material 3 role mapping for the Cinema palette (step 1 of the migration).
+ * Screens still use Cinema.* directly; this mapping is the single source of
+ * truth for the scheme and is consumed once screens move to MaterialTheme.
+ *
+ *  primary / onPrimary            Color(0xFFF4B942) / Color(0xFF07080D)
+ *  primaryContainer               Color(0xFFB98B2C)
+ *  onPrimaryContainer             Color(0xFFF2F4F8)
+ *  secondary / onSecondary        Color(0xFFE94560) / white
+ *  secondaryContainer             Color(0xFF222736)
+ *  onSecondaryContainer           Color(0xFFF2F4F8)
+ *  tertiary / onTertiary          Color(0xFF01B4E4) / Color(0xFF07080D)
+ *  tertiaryContainer              Color(0xFF181C27)
+ *  onTertiaryContainer            Color(0xFFF2F4F8)
+ *  background / onBackground      Color(0xFF07080D) / Color(0xFFF2F4F8)
+ *  surface / onSurface            Color(0xFF11141C) / Color(0xFFF2F4F8)
+ *  surfaceVariant / onSurfaceVariant  Color(0xFF181C27) / Color(0xFFCFD6E4)
+ *  surfaceContainer*              Color(0xFF07080D)..Color(0xFF222736) (by elevation)
+ *  outline / outlineVariant       Color(0xFF2A3040) / Color(0xFF222736)
+ *  error / onError                Color(0xFFE5484D) / white
+ *  errorContainer / onErrorContainer  Color(0xFF181C27) / Color(0xFFF2F4F8)
+ *  inverse*                       Color(0xFFF2F4F8) / Color(0xFF07080D) / Color(0xFFB98B2C)
+ *  scrim                          Color(0xFF07080D)
+ */
 @Composable
 fun CinemaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Cinema.Gold,
-            onPrimary = Cinema.Ink,
-            secondary = Cinema.Crimson,
+    val context = LocalContext.current
+    val colorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        dynamicDarkColorScheme(context)
+    } else {
+        darkColorScheme(
+            primary = Color(0xFFF4B942),
+            onPrimary = Color(0xFF07080D),
+            primaryContainer = Color(0xFFB98B2C),
+            onPrimaryContainer = Color(0xFFF2F4F8),
+            secondary = Color(0xFFE94560),
             onSecondary = Color.White,
-            background = Cinema.Ink,
-            onBackground = Cinema.TextPrimary,
-            surface = Cinema.Surface,
-            onSurface = Cinema.TextPrimary,
-            surfaceVariant = Cinema.Panel,
-            onSurfaceVariant = Cinema.TextSecondary,
-            outline = Cinema.Border
-        ),
+            secondaryContainer = Color(0xFF222736),
+            onSecondaryContainer = Color(0xFFF2F4F8),
+            tertiary = Color(0xFF01B4E4),
+            onTertiary = Color(0xFF07080D),
+            tertiaryContainer = Color(0xFF181C27),
+            onTertiaryContainer = Color(0xFFF2F4F8),
+            background = Color(0xFF07080D),
+            onBackground = Color(0xFFF2F4F8),
+            surface = Color(0xFF11141C),
+            onSurface = Color(0xFFF2F4F8),
+            surfaceVariant = Color(0xFF181C27),
+            onSurfaceVariant = Color(0xFFCFD6E4),
+            surfaceTint = Color(0xFFF4B942),
+            surfaceBright = Color(0xFF222736),
+            surfaceContainerLowest = Color(0xFF07080D),
+            surfaceContainerLow = Color(0xFF0C0E15),
+            surfaceContainer = Color(0xFF11141C),
+            surfaceContainerHigh = Color(0xFF181C27),
+            surfaceContainerHighest = Color(0xFF222736),
+            surfaceDim = Color(0xFF07080D),
+            outline = Color(0xFF2A3040),
+            outlineVariant = Color(0xFF222736),
+            error = Color(0xFFE5484D),
+            onError = Color.White,
+            errorContainer = Color(0xFF181C27),
+            onErrorContainer = Color(0xFFF2F4F8),
+            inverseSurface = Color(0xFFF2F4F8),
+            inverseOnSurface = Color(0xFF07080D),
+            inversePrimary = Color(0xFFB98B2C),
+            scrim = Color(0xFF07080D)
+        )
+    }
+    MaterialTheme(
+        colorScheme = colorScheme,
         content = content
     )
 }

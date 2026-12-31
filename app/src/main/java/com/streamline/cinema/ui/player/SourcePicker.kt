@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -51,17 +53,15 @@ import com.streamline.cinema.data.StreamPresentation
 import com.streamline.cinema.data.StreamSearchPhase
 import com.streamline.cinema.data.StreamSearchStep
 import com.streamline.cinema.ui.Chip
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.InfoPill
 import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.focusOnPointerPress
-import com.streamline.cinema.ui.glassSurface
+import com.streamline.cinema.ui.solidSurface
 import kotlinx.coroutines.delay
 
 /**
@@ -126,10 +126,7 @@ internal fun SourcePicker(
                     .widthIn(max = 1180.dp)
                     .fillMaxWidth(0.9f)
                     .fillMaxHeight(0.96f)
-                    .glassSurface(
-                        shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                        base = Glass.Sheet
-                    )
+                    .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(horizontal = 24.dp, vertical = 20.dp)
             ) {
                 Row(
@@ -140,22 +137,22 @@ internal fun SourcePicker(
                     Column(Modifier.weight(1f)) {
                         Text(
                             "Playback sources",
-                            color = Cinema.TextPrimary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             style = CinemaType.SectionTitle
                         )
                     }
                     if (searchInProgress) {
                         CircularProgressIndicator(
                             Modifier.size(14.dp),
-                            color = Cinema.Gold,
+                            color = MaterialTheme.colorScheme.primary,
                             strokeWidth = 1.8.dp
                         )
                     }
                     InfoPill(
                         if (options.isEmpty()) "NO SOURCES"
                         else "${options.size} ${if (options.size == 1) "SOURCE" else "SOURCES"}",
-                        Cinema.Gold,
-                        Cinema.PanelRaised
+                        MaterialTheme.colorScheme.primary,
+                        MaterialTheme.colorScheme.surfaceContainerHighest
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -187,7 +184,7 @@ internal fun SourcePicker(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "Not answering · ${failed.joinToString { it.label }}",
-                        color = Cinema.Offline,
+                        color = MaterialTheme.colorScheme.error,
                         fontSize = 10.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -207,13 +204,13 @@ internal fun SourcePicker(
                                 if (searchInProgress) {
                                     CircularProgressIndicator(
                                         Modifier.size(14.dp),
-                                        color = Cinema.Gold,
+                                        color = MaterialTheme.colorScheme.primary,
                                         strokeWidth = 1.8.dp
                                     )
                                     Spacer(Modifier.width(10.dp))
                                     Text(
                                         "Searching every source…",
-                                        color = Cinema.TextSecondary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 12.sp
                                     )
                                 } else {
@@ -221,7 +218,7 @@ internal fun SourcePicker(
                                         if (options.isEmpty())
                                             "No playable sources were found for this title."
                                         else "This provider returned no playable sources.",
-                                        color = Cinema.TextMuted,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 12.sp
                                     )
                                 }
@@ -263,7 +260,7 @@ internal fun SourcePicker(
                             "Every playable source is listed · link details are available " +
                                 "in the player info panel"
                         },
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -314,7 +311,7 @@ private fun ProviderHeader(provider: String, logo: String, count: Int) {
         }
         Text(
             provider.uppercase(),
-            color = Cinema.Gold,
+            color = MaterialTheme.colorScheme.primary,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.2.sp,
@@ -322,7 +319,7 @@ private fun ProviderHeader(provider: String, logo: String, count: Int) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        InfoPill("$count", Cinema.TextSecondary, Cinema.PanelRaised)
+        InfoPill("$count", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHighest)
     }
 }
 
@@ -366,13 +363,11 @@ private fun SourceCard(
         Modifier
             .fillMaxWidth()
             .focusOnPointerPress(focusRequester)
-            .glassSurface(
+            .solidSurface(
                 shape = RoundedCornerShape(CinemaDimens.CardRadius),
                 focused = focused,
-                base = if (selected) Glass.Control else Glass.Sheet,
-                scale = FocusScale.ROW,
-                sheen = 0.85f
-            )
+                base = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh,
+                scale = FocusScale.ROW)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -393,35 +388,35 @@ private fun SourceCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (selected) InfoPill("PLAYING", Cinema.Ink, Cinema.Gold, solid = true)
+                    if (selected) InfoPill("PLAYING", MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary, solid = true)
                     if (facts.resolution.isNotBlank()) {
-                        InfoPill(facts.resolution, Cinema.Gold, Glass.AccentWash)
+                        InfoPill(facts.resolution, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
                     }
                     if (spec.isNotBlank()) {
-                        InfoPill(spec, Cinema.TextPrimary, Glass.Control)
+                        InfoPill(spec, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surfaceContainerHighest)
                     }
                     if (facts.dynamicRange.isNotBlank()) {
                         InfoPill(
                             facts.dynamicRange,
-                            Cinema.Tmdb,
-                            Cinema.Tmdb.copy(alpha = 0.14f)
+                            MaterialTheme.colorScheme.tertiary,
+                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f)
                         )
                     }
                     if (facts.type.isNotBlank()) {
-                        InfoPill(facts.type, Cinema.TextSecondary, Glass.Control)
+                        InfoPill(facts.type, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHighest)
                     }
                     if (facts.audio.isNotBlank()) {
-                        InfoPill(facts.audio, Cinema.Online, Cinema.Online.copy(alpha = 0.14f))
+                        InfoPill(facts.audio, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f))
                     }
                     if (container.isNotBlank()) {
-                        InfoPill(container, Cinema.TextMuted, Glass.Control)
+                        InfoPill(container, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHighest)
                     }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     title,
-                    color = Cinema.TextPrimary.copy(alpha = 0.92f),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -430,7 +425,7 @@ private fun SourceCard(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     providerOf(option).uppercase(),
-                    color = Cinema.TextFaint,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp,

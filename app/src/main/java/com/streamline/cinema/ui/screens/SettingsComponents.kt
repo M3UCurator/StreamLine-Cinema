@@ -23,6 +23,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,12 +58,10 @@ import com.streamline.cinema.data.PlaybackEngine
 import com.streamline.cinema.data.SyncCadence
 import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.AppIconGlyph
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.FieldLabel
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.InfoPill
 import com.streamline.cinema.ui.LocalScreenState
 import com.streamline.cinema.ui.LocalUiSounds
@@ -70,7 +69,7 @@ import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.TvTextField
 import com.streamline.cinema.ui.focusOnPointerPress
-import com.streamline.cinema.ui.glassSurface
+import com.streamline.cinema.ui.solidSurface
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
@@ -104,21 +103,18 @@ internal fun IptvEditDialog(
             Modifier
                 .width(720.dp)
                 .heightIn(max = 560.dp)
-                .glassSurface(
-                    shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                    base = Glass.Sheet
-                )
+                .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
                 Text(
                     "Edit IPTV source",
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = CinemaType.SectionTitle
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "${source.kind.label} · ${source.channelCount} channels · a new address reloads first.",
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp,
                     lineHeight = 14.sp,
                     maxLines = 1,
@@ -154,7 +150,7 @@ internal fun IptvEditDialog(
                 }
                 error?.let {
                     Spacer(Modifier.height(8.dp))
-                    Text(it, color = Cinema.Offline, fontSize = 11.sp, lineHeight = 15.sp)
+                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp, lineHeight = 15.sp)
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -261,8 +257,8 @@ internal fun SyncCadenceRow(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(Cinema.Panel.copy(alpha = 0.55f))
+            .clip(RoundedCornerShape(CinemaDimens.RowRadius))
+            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -273,11 +269,11 @@ internal fun SyncCadenceRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     title,
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                Text(summary, color = Cinema.TextSecondary, fontSize = 10.sp, lineHeight = 14.sp)
+                Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp)
                 Text(
                     text = when {
                         running -> "Refreshing now…"
@@ -285,7 +281,7 @@ internal fun SyncCadenceRow(
                         lastRun <= 0L -> "Never refreshed"
                         else -> "Last refresh ${syncAgo(lastRun)}"
                     },
-                    color = if (error != null) Cinema.Offline else Cinema.TextMuted,
+                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp
                 )
             }
@@ -317,20 +313,18 @@ internal fun SettingsNavRow(
 ) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RoundedCornerShape(CinemaDimens.RowRadius)
     val highlight = selected || focused
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 22.dp)
             .focusOnPointerPress(focusRequester)
-            .glassSurface(
+            .solidSurface(
                 shape = shape,
                 focused = focused,
-                base = if (selected) Glass.AccentWash else Color.Transparent,
-                scale = FocusScale.ROW,
-                sheen = 0.45f
-            )
+                base = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                scale = FocusScale.ROW)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -349,7 +343,7 @@ internal fun SettingsNavRow(
     ) {
         Text(
             section.label,
-            color = if (highlight) Cinema.TextPrimary else Cinema.TextSecondary,
+            color = if (highlight) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,
@@ -361,7 +355,7 @@ internal fun SettingsNavRow(
                 Modifier
                     .width(3.dp)
                     .height(14.dp)
-                    .background(Cinema.Gold, RoundedCornerShape(CinemaDimens.PillRadius))
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(CinemaDimens.PillRadius))
             )
         }
     }
@@ -379,13 +373,11 @@ internal fun SettingsRowFrame(
         modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
-            .glassSurface(
+            .solidSurface(
                 shape = SettingsRowShape,
                 focused = focused,
-                base = Cinema.Panel.copy(alpha = 0.42f),
-                scale = FocusScale.ROW,
-                sheen = 0.5f
-            )
+                base = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.42f),
+                scale = FocusScale.ROW)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -399,8 +391,8 @@ internal fun SettingsSwitch(checked: Boolean) {
         modifier = Modifier
             .width(40.dp)
             .height(22.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(if (checked) Cinema.Gold else Cinema.Border)
+            .clip(RoundedCornerShape(CinemaDimens.ControlRadius))
+            .background(if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
             .padding(3.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
     ) {
@@ -408,7 +400,7 @@ internal fun SettingsSwitch(checked: Boolean) {
             Modifier
                 .size(16.dp)
                 .clip(CircleShape)
-                .background(if (checked) Cinema.Ink else Cinema.TextSecondary)
+                .background(if (checked) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant)
         )
     }
 }
@@ -444,7 +436,7 @@ internal fun SettingsToggleRow(
         Column(Modifier.weight(1f)) {
             Text(
                 label,
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -453,7 +445,7 @@ internal fun SettingsToggleRow(
             if (description != null) {
                 Text(
                     description,
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     lineHeight = 15.sp
                 )
@@ -521,7 +513,7 @@ internal fun IptvSourceCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     source.name.ifBlank { "Unnamed playlist" },
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -530,7 +522,7 @@ internal fun IptvSourceCard(
                 Text(
                     "${source.kind.label} · ${source.channelCount} channels · " +
                         if (guide.isBlank()) "no EPG" else "EPG linked",
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -538,12 +530,12 @@ internal fun IptvSourceCard(
             }
             InfoPill(
                 if (source.enabled) "ACTIVE" else "PAUSED",
-                if (source.enabled) Cinema.Online else Cinema.Pinging,
-                Cinema.PanelRaised
+                if (source.enabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                MaterialTheme.colorScheme.surfaceContainerHigh
             )
             Text(
                 if (expanded) "▴" else "▾",
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp
             )
         }
@@ -554,7 +546,7 @@ internal fun IptvSourceCard(
             ) {
                 Text(
                     source.cleanLocation,
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 9.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -563,9 +555,9 @@ internal fun IptvSourceCard(
                     Text(
                         "Parsed · ${source.lastReport}",
                         color = if (source.lastReport.contains("malformed")) {
-                            Cinema.Pinging
+                            MaterialTheme.colorScheme.primary
                         } else {
-                            Cinema.TextMuted
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         fontSize = 9.sp,
                         maxLines = 1,
@@ -575,7 +567,7 @@ internal fun IptvSourceCard(
                 if (guide.isBlank()) {
                     Text(
                         "No EPG guide linked · add one with EDIT",
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp
                     )
                 } else {
@@ -586,7 +578,7 @@ internal fun IptvSourceCard(
                     ) {
                         Text(
                             "EPG SHIFT $shiftLabel",
-                            color = if (effectiveShift == 0) Cinema.TextMuted else Cinema.Gold,
+                            color = if (effectiveShift == 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                             fontSize = 9.sp,
                             letterSpacing = 0.6.sp,
                             fontWeight = FontWeight.SemiBold
@@ -727,7 +719,7 @@ internal fun <T> SettingsSelectRow(
             Column(Modifier.weight(1f)) {
                 Text(
                     title,
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -736,7 +728,7 @@ internal fun <T> SettingsSelectRow(
                 if (description != null) {
                     Text(
                         description,
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         lineHeight = 15.sp
                     )
@@ -744,7 +736,7 @@ internal fun <T> SettingsSelectRow(
             }
             Text(
                 optionLabel(selected),
-                color = Cinema.Gold,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
@@ -752,7 +744,7 @@ internal fun <T> SettingsSelectRow(
             )
             Text(
                 if (expanded) "▴" else "▾",
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp
             )
         }
@@ -812,22 +804,20 @@ internal fun SettingsOptionRow(
                     onClick()
                 }
             )
-            .glassSurface(
+            .solidSurface(
                 shape = SettingsRowShape,
                 focused = focused,
-                base = if (selected) Glass.AccentWash else Cinema.Panel.copy(alpha = 0.28f),
-                scale = FocusScale.ROW,
-                sheen = 0.4f
-            )
+                base = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.28f),
+                scale = FocusScale.ROW)
             .padding(start = 28.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             label,
             color = when {
-                selected -> Cinema.Gold
-                focused -> Cinema.TextPrimary
-                else -> Cinema.TextSecondary
+                selected -> MaterialTheme.colorScheme.primary
+                focused -> MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
@@ -836,7 +826,7 @@ internal fun SettingsOptionRow(
             modifier = Modifier.weight(1f)
         )
         if (selected) {
-            AppIconGlyph(icon = AppIcon.CHECK, tint = Cinema.Gold, size = 12.dp)
+            AppIconGlyph(icon = AppIcon.CHECK, tint = MaterialTheme.colorScheme.primary, size = 12.dp)
         }
     }
 }
@@ -846,13 +836,13 @@ internal fun SettingsInfoRow(title: String, value: String) {
     SettingsRowFrame(focused = false) {
         Text(
             title,
-            color = Cinema.TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
             modifier = Modifier.weight(0.9f)
         )
         Text(
             value,
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             lineHeight = 15.sp,
             textAlign = TextAlign.End,
@@ -879,11 +869,7 @@ internal fun SettingsGroup(
     Column(
         Modifier
             .fillMaxWidth()
-            .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.ControlRadius),
-                base = Glass.Sheet,
-                sheen = 0.6f
-            )
+            .clip(RoundedCornerShape(CinemaDimens.ControlRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(horizontal = 16.dp, vertical = if (expanded) 14.dp else 8.dp)
     ) {
         Row(
@@ -891,13 +877,11 @@ internal fun SettingsGroup(
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
                 .focusOnPointerPress(groupFocus)
-                .glassSurface(
+                .solidSurface(
                     shape = RoundedCornerShape(CinemaDimens.RowRadius),
                     focused = focused,
-                    base = if (focused) Glass.AccentWash else Color.Transparent,
-                    scale = FocusScale.ROW,
-                    sheen = 0.45f
-                )
+                    base = if (focused) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+                    scale = FocusScale.ROW)
                 .onFocusChanged {
                     focused = it.isFocused
                     if (it.isFocused) sounds.focus()
@@ -927,11 +911,11 @@ internal fun SettingsGroup(
                     .width(3.dp)
                     .height(14.dp)
                     .clip(RoundedCornerShape(CinemaDimens.PillRadius))
-                    .background(Cinema.Gold)
+                    .background(MaterialTheme.colorScheme.primary)
             )
             Text(
                 title.uppercase(),
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.2.sp,
@@ -939,10 +923,10 @@ internal fun SettingsGroup(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            hint?.let { InfoPill(it, Cinema.Gold, Cinema.PanelRaised) }
+            hint?.let { InfoPill(it, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surfaceContainerHigh) }
             Text(
                 if (expanded) "▴" else "▾",
-                color = if (focused) Cinema.TextPrimary else Cinema.TextMuted,
+                color = if (focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp
             )
         }

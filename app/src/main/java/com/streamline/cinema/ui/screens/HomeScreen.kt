@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -86,14 +87,12 @@ import com.streamline.cinema.data.sortedByNewest
 import com.streamline.cinema.ui.AppTab
 import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.AppIconGlyph
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.ContinueCard
 import com.streamline.cinema.ui.EpisodeActionsDialog
 import com.streamline.cinema.ui.ErrorBanner
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.HeldBackdrop
 import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.InfoBadge
@@ -115,7 +114,7 @@ import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.focusScale
 import com.streamline.cinema.ui.isActivateKey
 import com.streamline.cinema.ui.formatRuntime
-import com.streamline.cinema.ui.glassSurface
+import com.streamline.cinema.ui.solidSurface
 import kotlinx.coroutines.delay
 
 @Composable
@@ -297,7 +296,7 @@ fun HomeScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Cinema.Ink)
+            .background(MaterialTheme.colorScheme.background)
             // Tracks whether any card holds focus, for the restore fallback above.
             .onFocusChanged { homeFocused = it.hasFocus; if (it.hasFocus) liveContinueFocusTick++ }
     ) {
@@ -310,7 +309,7 @@ fun HomeScreen(
             url = featured?.backdropUrl,
             contentDescription = featured?.title.orEmpty(),
             overscan = 1.06f,
-            modifier = Modifier.fillMaxSize().background(Cinema.Panel)
+            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)
         ) {
             Box(
                 Modifier
@@ -318,9 +317,9 @@ fun HomeScreen(
                     .background(
                         Brush.linearGradient(
                             listOf(
-                                Cinema.Panel,
-                                Cinema.InkSoft,
-                                Cinema.Crimson.copy(alpha = 0.18f)
+                                MaterialTheme.colorScheme.surfaceContainer,
+                                MaterialTheme.colorScheme.surfaceContainerLow,
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f)
                             )
                         )
                     )
@@ -335,9 +334,9 @@ fun HomeScreen(
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0f to Cinema.Ink.copy(alpha = 0.88f),
-                        0.30f to Cinema.Ink.copy(alpha = 0.70f),
-                        0.58f to Cinema.Ink.copy(alpha = 0.26f),
+                        0f to MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
+                        0.30f to MaterialTheme.colorScheme.background.copy(alpha = 0.70f),
+                        0.58f to MaterialTheme.colorScheme.background.copy(alpha = 0.26f),
                         0.82f to Color.Transparent
                     )
                 )
@@ -347,12 +346,12 @@ fun HomeScreen(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Cinema.Ink.copy(alpha = 0.40f),
+                        0f to MaterialTheme.colorScheme.background.copy(alpha = 0.40f),
                         0.20f to Color.Transparent,
                         0.58f to Color.Transparent,
-                        0.72f to Cinema.Ink.copy(alpha = 0.55f),
-                        0.88f to Cinema.Ink.copy(alpha = 0.92f),
-                        1f to Cinema.Ink
+                        0.72f to MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
+                        0.88f to MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+                        1f to MaterialTheme.colorScheme.background
                     )
                 )
         )
@@ -462,13 +461,11 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(16f / 9f)
-                                    .glassSurface(
+                                    .solidSurface(
                                         shape = RoundedCornerShape(CinemaDimens.CardRadius),
                                         focused = seeAllFocused,
-                                        base = Glass.Control,
-                                        scale = FocusScale.CARD,
-                                        sheen = 0.6f
-                                    )
+                                        base = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        scale = FocusScale.CARD)
                                     .focusOnPointerPress(seeAllFocus)
                                     .focusable()
                                     .onFocusChanged {
@@ -482,12 +479,12 @@ fun HomeScreen(
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                AppIconGlyph(icon = AppIcon.ARROW_RIGHT, tint = Cinema.Gold, size = 34.dp)
+                                AppIconGlyph(icon = AppIcon.ARROW_RIGHT, tint = MaterialTheme.colorScheme.primary, size = 34.dp)
                             }
                             Spacer(Modifier.height(9.dp))
                             Text(
                                 text = "See all",
-                                color = Cinema.TextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = style.titleSize,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 2,
@@ -651,7 +648,7 @@ private fun HeroCarousel(
     }
     // Bright artwork sits behind the copy now, so the type carries its own shade
     // instead of the whole backdrop being graded down for it.
-    val heroTextShadow = Shadow(Cinema.Ink.copy(alpha = 0.9f), Offset(0f, 1f), 10f)
+    val heroTextShadow = Shadow(MaterialTheme.colorScheme.background.copy(alpha = 0.9f), Offset(0f, 1f), 10f)
     // On a 540 dp-tall TV the hero cannot hold the full artwork sizes, so trim
     // the logo, spacing and synopsis to keep the copy inside the 58% billboard.
     val compactHero = LocalConfiguration.current.screenHeightDp <= 600
@@ -718,7 +715,7 @@ private fun HeroCarousel(
                 if (featured == null || logoUrl.isNullOrBlank() || !logoReady) {
                     Text(
                         text = featured?.title ?: if (kidsMode) "Kids Mode" else "Your cinema. Your remote.",
-                        color = Cinema.TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         style = if (compactHero) {
                             CinemaType.HeroTitle.copy(
                                 fontSize = 32.sp,
@@ -754,10 +751,10 @@ private fun HeroCarousel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     featured.rating?.let {
-                        InfoBadge("TMDB", "%.1f".format(it), Cinema.Tmdb)
+                        InfoBadge("TMDB", "%.1f".format(it), MaterialTheme.colorScheme.tertiary)
                     }
                     featured.certification?.takeIf { it.isNotBlank() }?.let {
-                        InfoPill(it, Cinema.TextPrimary, Cinema.PanelRaised, icon = AppIcon.SHIELD)
+                        InfoPill(it, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surfaceContainerHigh, icon = AppIcon.SHIELD)
                     }
                     val runtime = formatRuntime(featured.runtimeMinutes)
                     if (featured.isSeries) {
@@ -766,20 +763,20 @@ private fun HeroCarousel(
                         if (seasonTrack != null && episodeTrack != null) {
                             InfoPill(
                                 "Season $seasonTrack • Episode $episodeTrack",
-                                Cinema.Gold,
-                                Glass.AccentWash
+                                MaterialTheme.colorScheme.primary,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                             )
                         } else {
-                            runtime?.let { InfoPill("$it / ep", Cinema.TextSecondary, Cinema.PanelRaised) }
+                            runtime?.let { InfoPill("$it / ep", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh) }
                         }
                     } else {
-                        runtime?.let { InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised) }
+                        runtime?.let { InfoPill(it, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh) }
                     }
                     featured.yearLabel.takeIf { it.isNotBlank() }?.let {
-                        InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
+                        InfoPill(it, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
                     }
                     featured.genres.firstOrNull()?.let {
-                        InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
+                        InfoPill(it, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
                     }
                 }
                 Spacer(Modifier.height(if (compactHero) 8.dp else 11.dp))
@@ -787,7 +784,7 @@ private fun HeroCarousel(
                     text = featured.overview.ifBlank {
                         featured.tagline.ifBlank { "Press play to start streaming." }
                     },
-                    color = Cinema.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = CinemaType.HeroSynopsis.copy(shadow = heroTextShadow),
                     maxLines = synopsisLines,
                     overflow = TextOverflow.Ellipsis,
@@ -820,7 +817,7 @@ private fun HeroCarousel(
                         "Connect your TMDB key, import a catalog and stream movies and TV shows " +
                             "with a fast-start player built for D-pad remotes."
                     },
-                    color = Cinema.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = CinemaType.HeroSynopsis,
                     maxLines = 3
                 )
@@ -842,7 +839,7 @@ private fun HeroCarousel(
                 }
                 if (error != null) {
                     Spacer(Modifier.height(14.dp))
-                    Text(error, color = Cinema.Offline, fontSize = 12.sp)
+                    Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
             }
         }
@@ -866,8 +863,8 @@ private fun HeroCarousel(
                         Modifier
                             .width(dashWidth)
                             .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(if (active) Cinema.Gold else Color.White.copy(alpha = 0.35f))
+                            .clip(RoundedCornerShape(CinemaDimens.RowRadius))
+                            .background(if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.35f))
                             // Touch-only: a 3 dp dash must never become a D-pad stop.
                             .pointerInput(pickIndex) {
                                 detectTapGestures { onIndexChange(pickIndex) }
@@ -908,32 +905,28 @@ private fun KidsLibraryHint(onOpenProfiles: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.ControlRadius),
-                base = Glass.Sheet,
-                sheen = 0.8f
-            )
+            .clip(RoundedCornerShape(CinemaDimens.ControlRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(horizontal = 22.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier
-                .glassSurface(shape = CircleShape, base = Glass.Control)
+                .clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            AppIconGlyph(icon = AppIcon.SHIELD, tint = Cinema.Gold, size = 18.dp)
+            AppIconGlyph(icon = AppIcon.SHIELD, tint = MaterialTheme.colorScheme.primary, size = 18.dp)
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 "Nothing approved yet",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.SectionTitle
             )
             Text(
                 "A parent can approve movies, series and live channels from Settings ▸ Parental, " +
                     "or switch to another profile with the parental PIN.",
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = CinemaType.BodySmall
             )
         }
@@ -947,30 +940,26 @@ private fun LibraryHint(onImport: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.ControlRadius),
-                base = Glass.Sheet,
-                sheen = 0.8f
-            )
+            .clip(RoundedCornerShape(CinemaDimens.ControlRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(horizontal = 22.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             Modifier
-                .glassSurface(shape = CircleShape, base = Glass.Control)
+                .clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            AppIconGlyph(icon = AppIcon.DOWNLOAD, tint = Cinema.Gold, size = 20.dp)
+            AppIconGlyph(icon = AppIcon.DOWNLOAD, tint = MaterialTheme.colorScheme.primary, size = 20.dp)
         }
         Text(
             "Build your library",
-            color = Cinema.TextPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             style = CinemaType.SectionTitle
         )
         Text(
             "Import a TMDB list or an MDBList collection to start collecting.",
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = CinemaType.BodySmall,
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 520.dp)
@@ -997,7 +986,7 @@ private fun HomeFooter(
                 .width(6.dp)
                 .height(6.dp)
                 .clip(CircleShape)
-                .background(if (pending > 0) Cinema.Pinging else Cinema.Online)
+                .background(if (pending > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary)
         )
         Spacer(Modifier.width(8.dp))
         Text(
@@ -1006,7 +995,7 @@ private fun HomeFooter(
                 pending > 0 -> "Syncing · $pending titles"
                 else -> "Catalog · $total titles"
             },
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp
         )
     }
@@ -1059,12 +1048,10 @@ private fun LiveContinueCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .glassSurface(
+                .solidSurface(
                     shape = cardShape,
                     focused = focused,
-                    base = if (focused) Cinema.PanelRaised.copy(alpha = 0.92f) else Glass.Frame,
-                    sheen = if (focused) 0.8f else 0.45f
-                )
+                    base = if (focused) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f) else MaterialTheme.colorScheme.background.copy(alpha = 0.55f))
         ) {
             PosterImage(
                 url = posterUrl,
@@ -1088,7 +1075,7 @@ private fun LiveContinueCard(
             )
             Text(
                 text = "LIVE",
-                color = Cinema.Ink,
+                color = MaterialTheme.colorScheme.background,
                 fontSize = 9.sp,
                 lineHeight = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -1097,7 +1084,7 @@ private fun LiveContinueCard(
                     .align(Alignment.TopStart)
                     .padding(8.dp)
                     .clip(RoundedCornerShape(CinemaDimens.PillRadius))
-                    .background(Cinema.Offline)
+                    .background(MaterialTheme.colorScheme.error)
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             )
             ResumeBadge(
@@ -1113,7 +1100,7 @@ private fun LiveContinueCard(
             ) {
                 Text(
                     text = entry.channelName,
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = style.titleSize,
                     lineHeight = style.titleLineHeight,
                     fontWeight = FontWeight.ExtraBold,
@@ -1127,7 +1114,7 @@ private fun LiveContinueCard(
                 }
                 Text(
                     text = resumeDetail,
-                    color = Cinema.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = style.metaSize,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

@@ -1,6 +1,7 @@
 package com.streamline.cinema.ui.screens
 
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -45,12 +48,10 @@ import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.SortMode
 import com.streamline.cinema.data.sortedFor
 import com.streamline.cinema.ui.AppIcon
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.EmptyState
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.LocalFocusMemory
 import com.streamline.cinema.ui.LocalPosterStyle
 import com.streamline.cinema.ui.PosterCard
@@ -60,7 +61,6 @@ import com.streamline.cinema.ui.SectionHeader
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.countLabel
-import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.rememberScreenGridState
 import com.streamline.cinema.ui.rememberScreenListState
 import kotlinx.coroutines.delay
@@ -230,18 +230,18 @@ fun LibraryScreen(
                 Column {
                     Text(
                         text = "LIBRARY",
-                        color = Cinema.Gold,
+                        color = MaterialTheme.colorScheme.primary,
                         style = CinemaType.Kicker
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (isMoviePage) "Movies" else "TV Shows",
-                        color = Cinema.TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         style = CinemaType.PageTitle
                     )
                     Text(
                         text = countText,
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = CinemaType.BodySmall
                     )
                 }
@@ -359,7 +359,7 @@ fun LibraryScreen(
                 } else {
                     " "
                 },
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 maxLines = 1,
@@ -551,21 +551,18 @@ fun LibraryScreen(
             Column(
                 modifier = Modifier
                     .width(460.dp)
-                    .glassSurface(
-                        shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                        base = Glass.Sheet
-                    )
+                    .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(24.dp)
             ) {
                 Text(
                     "Remove from library?",
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = CinemaType.SectionTitle
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "“${item.title}” will be removed from your catalog. It can be imported again at any time.",
-                    color = Cinema.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = CinemaType.Body
                 )
                 Spacer(Modifier.height(20.dp))
@@ -594,7 +591,7 @@ fun LibraryScreen(
 internal fun FilterGroupLabel(text: String, start: Dp = 0.dp) {
     Text(
         text = text,
-        color = Cinema.TextMuted,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 10.sp,
         letterSpacing = 1.4.sp,
         modifier = Modifier.padding(start = start)

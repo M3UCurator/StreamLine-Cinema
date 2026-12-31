@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,14 +71,12 @@ import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.PlaybackOption
 import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.AppIconGlyph
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.EmptyState
 import com.streamline.cinema.ui.ErrorBanner
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.InfoPill
 import com.streamline.cinema.ui.LocalFocusMemory
 import com.streamline.cinema.ui.LocalPosterStyle
@@ -93,7 +92,7 @@ import com.streamline.cinema.ui.TvTextField
 import com.streamline.cinema.ui.formatRuntime
 import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.glassFrame
-import com.streamline.cinema.ui.glassSurface
+import com.streamline.cinema.ui.solidSurface
 import com.streamline.cinema.ui.rememberScreenGridState
 import com.streamline.cinema.ui.rememberScreenListState
 import kotlinx.coroutines.CancellationException
@@ -153,7 +152,7 @@ fun PlayroomScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Cinema.InkSoft, Cinema.Ink),
+                    listOf(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.colorScheme.background),
                     endY = 720f
                 )
             )
@@ -183,7 +182,7 @@ fun PlayroomScreen(
                 ) {
                     Text(
                         "TMDB PLAYROOM",
-                        color = Cinema.Gold,
+                        color = MaterialTheme.colorScheme.primary,
                         style = CinemaType.Kicker
                     )
                     if (search.browseGenres.isNotEmpty()) {
@@ -193,7 +192,7 @@ fun PlayroomScreen(
                         ) {
                             Text(
                                 "SORT",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.4.sp
@@ -219,7 +218,7 @@ fun PlayroomScreen(
                             val count = search.browseGenres.size
                             "${search.results.size} titles · $count genre${if (count == 1) "" else "s"}"
                         },
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = CinemaType.Meta,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -229,7 +228,7 @@ fun PlayroomScreen(
                 Spacer(Modifier.height(14.dp))
                 Text(
                     "Search",
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = CinemaType.PageTitle
                 )
                 Spacer(Modifier.height(16.dp))
@@ -294,7 +293,7 @@ fun PlayroomScreen(
                         item(key = "genre-label") {
                             Text(
                                 "GENRE",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.6.sp,
@@ -323,9 +322,9 @@ fun PlayroomScreen(
                     Text(
                         message,
                         color = when {
-                            quickImport.busy -> Cinema.TextSecondary
-                            quickImport.success -> Cinema.Gold
-                            else -> Cinema.Offline
+                            quickImport.busy -> MaterialTheme.colorScheme.onSurfaceVariant
+                            quickImport.success -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.error
                         },
                         fontSize = 12.sp
                     )
@@ -622,7 +621,7 @@ private fun PlayroomModal(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Cinema.Ink)
+                .background(MaterialTheme.colorScheme.background)
                 .onFocusChanged { modalFocused = it.hasFocus }
         ) {
             Column(
@@ -634,7 +633,7 @@ private fun PlayroomModal(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "PLAYROOM PREVIEW",
-                        color = Cinema.Gold,
+                        color = MaterialTheme.colorScheme.primary,
                         style = CinemaType.Kicker
                     )
                     Spacer(Modifier.weight(1f))
@@ -661,44 +660,44 @@ private fun PlayroomModal(
                     Column(Modifier.weight(1f)) {
                         Text(
                             detail.title,
-                            color = Cinema.TextPrimary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             style = CinemaType.DetailTitle,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         detail.tagline.takeIf { it.isNotBlank() }?.let {
                             Spacer(Modifier.height(6.dp))
-                            Text(it, color = Cinema.GoldDim, fontSize = 13.sp)
+                            Text(it, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), fontSize = 13.sp)
                         }
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             detail.rating?.let {
-                                InfoPill("%.1f".format(it), Cinema.Gold, Glass.AccentWash, icon = AppIcon.STAR)
+                                InfoPill("%.1f".format(it), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), icon = AppIcon.STAR)
                             }
                             detail.certification?.takeIf { it.isNotBlank() }?.let {
-                                InfoPill(it, Cinema.TextPrimary, Cinema.PanelRaised)
+                                InfoPill(it, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surfaceContainerHigh)
                             }
                             detail.yearLabel.takeIf { it.isNotBlank() }?.let {
-                                InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
+                                InfoPill(it, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
                             }
                             if (detail.isSeries) {
-                                InfoPill("SERIES", Cinema.TextSecondary, Cinema.PanelRaised)
+                                InfoPill("SERIES", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
                             } else {
                                 formatRuntime(detail.runtimeMinutes)?.let {
-                                    InfoPill(it, Cinema.TextSecondary, Cinema.PanelRaised)
+                                    InfoPill(it, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
                                 }
                             }
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(
                             detail.genres.joinToString("  ·  "),
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
                             detail.overview.ifBlank { seed.overview.ifBlank { "No synopsis available." } },
-                            color = Cinema.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                             lineHeight = 20.sp,
                             maxLines = 6,
@@ -744,9 +743,9 @@ private fun PlayroomModal(
                             Text(
                                 it,
                                 color = when {
-                                    quickImport.busy -> Cinema.TextSecondary
-                                    quickImport.success -> Cinema.Gold
-                                    else -> Cinema.Offline
+                                    quickImport.busy -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    quickImport.success -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.error
                                 },
                                 fontSize = 11.sp
                             )
@@ -755,7 +754,7 @@ private fun PlayroomModal(
                         Text(
                             "Instant playback streams direct links and Stremio addon sources · " +
                                 "no library entry required",
-                            color = Cinema.TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp
                         )
                     }
@@ -763,7 +762,7 @@ private fun PlayroomModal(
 
                 if (loading) {
                     Spacer(Modifier.height(18.dp))
-                    Text("Syncing TMDB metadata…", color = Cinema.TextMuted, fontSize = 12.sp)
+                    Text("Syncing TMDB metadata…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
                 error?.let {
                     Spacer(Modifier.height(14.dp))
@@ -774,7 +773,7 @@ private fun PlayroomModal(
                     Spacer(Modifier.height(26.dp))
                     Text(
                         "SEASONS",
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.6.sp
@@ -797,7 +796,7 @@ private fun PlayroomModal(
                                     Modifier
                                         .fillMaxWidth()
                                         .height(66.dp),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(CinemaDimens.RowRadius)
                                 )
                             }
                         }
@@ -826,7 +825,7 @@ private fun PlayroomModal(
                         if (episodes.isEmpty()) {
                             Text(
                                 "No episode data published for this season yet.",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp
                             )
                         }
@@ -836,28 +835,28 @@ private fun PlayroomModal(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Cinema.Panel, RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(CinemaDimens.RowRadius))
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AppIconGlyph(icon = AppIcon.PLAY, tint = Cinema.Gold, size = 18.dp)
+                        AppIconGlyph(icon = AppIcon.PLAY, tint = MaterialTheme.colorScheme.primary, size = 18.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "Stream formats",
-                                color = Cinema.TextPrimary,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 "MP4 · MKV · HLS · MPEG-DASH · adaptive bitrate",
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp
                             )
                         }
                         Text(
                             "Direct stream · addon sources",
-                            color = Cinema.Gold,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = 11.sp
                         )
                     }
@@ -895,17 +894,15 @@ private fun LiveChannelTile(channel: LiveChannel, busy: Boolean, onClick: () -> 
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
     val style = LocalPosterStyle.current
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(CinemaDimens.RowRadius)
     Column(
         modifier = Modifier
             .width(style.channelWidth)
-            .glassSurface(
+            .solidSurface(
                 shape = shape,
                 focused = focused,
-                base = Glass.Sheet,
-                scale = FocusScale.CARD,
-                sheen = 0.55f
-            )
+                base = MaterialTheme.colorScheme.surfaceContainerHigh,
+                scale = FocusScale.CARD)
             .focusOnPointerPress()
             .onFocusChanged {
                 focused = it.isFocused
@@ -921,7 +918,7 @@ private fun LiveChannelTile(channel: LiveChannel, busy: Boolean, onClick: () -> 
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .glassFrame(RoundedCornerShape(6.dp))
+                .glassFrame(RoundedCornerShape(CinemaDimens.RowRadius))
         ) {
             PosterImage(
                 url = channel.poster,
@@ -934,7 +931,7 @@ private fun LiveChannelTile(channel: LiveChannel, busy: Boolean, onClick: () -> 
 
             Text(
                 text = if (busy) "TUNING…" else "LIVE",
-                color = Cinema.Ink,
+                color = MaterialTheme.colorScheme.background,
                 fontSize = 9.sp,
                 lineHeight = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -943,14 +940,14 @@ private fun LiveChannelTile(channel: LiveChannel, busy: Boolean, onClick: () -> 
                     .align(Alignment.TopStart)
                     .padding(6.dp)
                     .clip(RoundedCornerShape(CinemaDimens.PillRadius))
-                    .background(if (busy) Cinema.Pinging else Cinema.Offline)
+                    .background(if (busy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                     .padding(horizontal = 5.dp, vertical = 2.dp)
             )
         }
         Spacer(Modifier.height(7.dp))
         Text(
             channel.name,
-            color = if (focused) Cinema.TextPrimary else Cinema.TextSecondary,
+            color = if (focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -959,7 +956,7 @@ private fun LiveChannelTile(channel: LiveChannel, busy: Boolean, onClick: () -> 
         channel.category?.takeIf { it.isNotBlank() }?.let {
             Text(
                 it,
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1001,19 +998,17 @@ private fun ProgrammeTile(hit: EpgProgramHit, busy: Boolean, onClick: () -> Unit
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
     val style = LocalPosterStyle.current
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(CinemaDimens.RowRadius)
     val now = System.currentTimeMillis()
     val live = hit.program.overlaps(now)
     Column(
         modifier = Modifier
             .width(style.channelWidth)
-            .glassSurface(
+            .solidSurface(
                 shape = shape,
                 focused = focused,
-                base = Glass.Sheet,
-                scale = FocusScale.CARD,
-                sheen = 0.55f
-            )
+                base = MaterialTheme.colorScheme.surfaceContainerHigh,
+                scale = FocusScale.CARD)
             .focusOnPointerPress()
             .onFocusChanged {
                 focused = it.isFocused
@@ -1028,27 +1023,27 @@ private fun ProgrammeTile(hit: EpgProgramHit, busy: Boolean, onClick: () -> Unit
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = if (busy) "TUNING…" else if (live) "ON NOW" else "UP NEXT",
-                color = Cinema.Ink,
+                color = MaterialTheme.colorScheme.background,
                 fontSize = 9.sp,
                 lineHeight = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.1.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(CinemaDimens.PillRadius))
-                    .background(if (busy) Cinema.Pinging else if (live) Cinema.Offline else Cinema.Gold)
+                    .background(if (busy) MaterialTheme.colorScheme.primary else if (live) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                     .padding(horizontal = 5.dp, vertical = 2.dp)
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = programmeTimeRange(hit.program.startMs, hit.program.stopMs),
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp
             )
         }
         Spacer(Modifier.height(7.dp))
         Text(
             hit.program.title,
-            color = if (focused) Cinema.TextPrimary else Cinema.TextSecondary,
+            color = if (focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 2,
@@ -1057,7 +1052,7 @@ private fun ProgrammeTile(hit: EpgProgramHit, busy: Boolean, onClick: () -> Unit
         hit.program.subTitle?.takeIf { it.isNotBlank() }?.let {
             Text(
                 it,
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1066,7 +1061,7 @@ private fun ProgrammeTile(hit: EpgProgramHit, busy: Boolean, onClick: () -> Unit
         Spacer(Modifier.height(4.dp))
         Text(
             hit.channelName,
-            color = Cinema.Gold,
+            color = MaterialTheme.colorScheme.primary,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -1084,17 +1079,15 @@ private fun programmeTimeRange(startMs: Long, stopMs: Long): String {
 private fun EpisodePreviewRow(episode: Episode, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val sounds = LocalUiSounds.current
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(CinemaDimens.RowRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glassSurface(
+            .solidSurface(
                 shape = shape,
                 focused = focused,
                 base = Color.Transparent,
-                scale = FocusScale.ROW,
-                sheen = 0.45f
-            )
+                scale = FocusScale.ROW)
             .focusOnPointerPress()
             .onFocusChanged {
                 focused = it.isFocused
@@ -1116,21 +1109,21 @@ private fun EpisodePreviewRow(episode: Episode, onClick: () -> Unit) {
             modifier = Modifier
                 .width(118.dp)
                 .aspectRatio(16f / 9f)
-                .glassFrame(RoundedCornerShape(6.dp))
+                .glassFrame(RoundedCornerShape(CinemaDimens.RowRadius))
         )
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "E${episode.number}",
-                    color = Cinema.Gold,
+                    color = MaterialTheme.colorScheme.primary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     episode.title.ifBlank { "Episode ${episode.number}" },
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -1141,7 +1134,7 @@ private fun EpisodePreviewRow(episode: Episode, onClick: () -> Unit) {
                 Spacer(Modifier.height(3.dp))
                 Text(
                     episode.overview,
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     maxLines = 2,
@@ -1152,7 +1145,7 @@ private fun EpisodePreviewRow(episode: Episode, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         AppIconGlyph(
             icon = AppIcon.PLAY,
-            tint = if (focused) Cinema.Gold else Cinema.TextMuted,
+            tint = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             size = 15.dp
         )
     }

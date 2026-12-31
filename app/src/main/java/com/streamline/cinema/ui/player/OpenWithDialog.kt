@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,11 +47,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.streamline.cinema.data.ExternalPlayerInfo
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
@@ -69,34 +68,34 @@ internal data class OpenWithTarget(
 )
 
 /** The chooser first, then every detected player in the repository's order. */
-internal fun openWithTargets(players: List<ExternalPlayerInfo>): List<OpenWithTarget> {
+internal fun openWithTargets(players: List<ExternalPlayerInfo>, colors: androidx.compose.material3.ColorScheme): List<OpenWithTarget> {
     val chooser = OpenWithTarget(
         packageName = null,
         name = "Android system program chooser",
         detail = "Every installed app that can open this stream",
         badge = "ACTION_VIEW",
         monogram = "AND",
-        accent = Cinema.Gold
+        accent = colors.primary
     )
-    return listOf(chooser) + players.map(::playerTarget)
+    return listOf(chooser) + players.map { playerTarget(it, colors) }
 }
 
-private fun playerTarget(info: ExternalPlayerInfo): OpenWithTarget = when (info.packageName) {
+private fun playerTarget(info: ExternalPlayerInfo, colors: androidx.compose.material3.ColorScheme): OpenWithTarget = when (info.packageName) {
     "com.brouken.player" -> OpenWithTarget(
         info.packageName, "JustPlayer", "Pure ExoPlayer v2 / Media3", info.packageName,
-        "JUST", Cinema.Tmdb
+        "JUST", colors.tertiary
     )
     "org.videolan.vlc" -> OpenWithTarget(
         info.packageName, "VLC", "LibVLC hardware decoder", info.packageName,
-        "VLC", Cinema.Gold
+        "VLC", colors.primary
     )
     "com.mxtech.videoplayer.ad", "com.mxtech.videoplayer.pro" -> OpenWithTarget(
         info.packageName, "MX Player", "HW+ codec engine", info.packageName,
-        "MX", Cinema.Crimson
+        "MX", colors.secondary
     )
     "is.xyz.mpv" -> OpenWithTarget(
         info.packageName, "mpv", "GPU-accelerated libmpv", info.packageName,
-        "MPV", Cinema.Online
+        "MPV", colors.tertiary
     )
     else -> OpenWithTarget(
         info.packageName,
@@ -104,7 +103,7 @@ private fun playerTarget(info: ExternalPlayerInfo): OpenWithTarget = when (info.
         "Installed video player",
         info.packageName,
         info.label.filter { it.isLetterOrDigit() }.uppercase().take(4).ifEmpty { "APP" },
-        Cinema.TextSecondary
+        colors.onSurfaceVariant
     )
 }
 
@@ -128,7 +127,8 @@ internal fun OpenWithDialog(
     onLaunch: (String?) -> Unit
 ) {
     val context = LocalContext.current
-    val targets = remember(players) { openWithTargets(players) }
+    val colors = MaterialTheme.colorScheme
+    val targets = remember(players, colors) { openWithTargets(players, colors) }
     val firstFocus = remember { FocusRequester() }
     val doneFocus = remember { FocusRequester() }
     var copied by remember { mutableStateOf(false) }
@@ -160,7 +160,7 @@ internal fun OpenWithDialog(
                     .heightIn(max = maxHeight)
                     .glassSurface(
                         shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                        base = Glass.Sheet
+                        base = MaterialTheme.colorScheme.surfaceContainerHigh
                     )
                     .padding(horizontal = 22.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -169,7 +169,7 @@ internal fun OpenWithDialog(
                     Column(Modifier.weight(1f)) {
                         Text(
                             "OPEN WITH ANDROID PLAYER",
-                            color = Cinema.Gold,
+                            color = MaterialTheme.colorScheme.primary,
                             style = CinemaType.Kicker
                         )
                         Spacer(Modifier.height(6.dp))
@@ -178,7 +178,7 @@ internal fun OpenWithDialog(
                                 append("Launch ")
                                 withStyle(
                                     SpanStyle(
-                                        color = Cinema.TextPrimary,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 ) {
@@ -188,7 +188,7 @@ internal fun OpenWithDialog(
                                 }
                                 append(" directly into your system-installed hardware video player.")
                             },
-                            color = Cinema.TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                             lineHeight = 19.sp
                         )
@@ -208,7 +208,7 @@ internal fun OpenWithDialog(
                         "Header-gated source · this stream is relayed on-device with its " +
                             "headers so players that ignore the header list still play it. " +
                             "Keep the app running until you are done.",
-                        color = Cinema.TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         lineHeight = 16.sp
                     )
@@ -231,14 +231,14 @@ internal fun OpenWithDialog(
                     }
 
                     if (error != null) {
-                        Text(error, color = Cinema.Offline, fontSize = 12.sp)
+                        Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                     }
                 }
 
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "RAW STREAM URL (FOR CUSTOM PLAYERS)",
-                    color = Cinema.TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = CinemaType.Overline
                 )
                 Row(
@@ -254,7 +254,7 @@ internal fun OpenWithDialog(
                 ) {
                     Text(
                         streamUrl,
-                        color = Cinema.TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -304,7 +304,7 @@ private fun OpenWithRow(
             .glassSurface(
                 shape = RoundedCornerShape(CinemaDimens.ControlRadius),
                 focused = focused,
-                base = if (highlighted) Glass.AccentWash else Glass.Control,
+                base = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerHighest,
                 scale = FocusScale.ROW,
                 sheen = 0.8f
             )
@@ -323,7 +323,7 @@ private fun OpenWithRow(
         Box(
             Modifier
                 .size(38.dp)
-                .background(target.accent.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+                .background(target.accent.copy(alpha = 0.16f), RoundedCornerShape(CinemaDimens.RowRadius)),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -341,7 +341,7 @@ private fun OpenWithRow(
             ) {
                 Text(
                     target.name,
-                    color = Cinema.TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -351,7 +351,7 @@ private fun OpenWithRow(
                 if (highlighted) {
                     Text(
                         "DEFAULT",
-                        color = Cinema.Gold,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
@@ -360,7 +360,7 @@ private fun OpenWithRow(
             }
             Text(
                 target.detail,
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -368,7 +368,7 @@ private fun OpenWithRow(
         }
         Text(
             target.badge,
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 9.sp,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,

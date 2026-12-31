@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -235,7 +236,7 @@ fun AppRoot(vm: CinemaViewModel) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Cinema.Ink)
+                .background(MaterialTheme.colorScheme.background)
                 .onFocusChanged { focusMemory.appFocused = it.hasFocus }
         ) {
             // The gate is opaque and modal, so the shell behind it is not
@@ -248,7 +249,7 @@ fun AppRoot(vm: CinemaViewModel) {
                 // the top bar out of the D-pad focus path, and makes returning
                 // from the player land on the detail page only.
                 if (detail == null && providerBrowse != null) {
-                    Box(Modifier.fillMaxSize().background(Cinema.Ink)) {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                         ProviderScreen(
                             vm = vm,
                             provider = providerBrowse!!,
@@ -398,7 +399,7 @@ fun AppRoot(vm: CinemaViewModel) {
 
                 } else {
                     detail?.let { item ->
-                        Box(Modifier.fillMaxSize().background(Cinema.Ink)) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                             DetailScreen(
                                 vm = vm,
                                 seed = item,
@@ -555,13 +556,13 @@ private fun ResumePromptDialog(
             Modifier
                 .glassSurface(
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(CinemaDimens.CardRadius),
-                    base = Glass.Sheet
+                    base = MaterialTheme.colorScheme.surfaceContainerHigh
                 )
                 .padding(26.dp)
         ) {
             Text(
                 text = request.item.title,
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.SectionTitle
             )
             Text(
@@ -569,7 +570,7 @@ private fun ResumePromptDialog(
                     append(progress.resumeLabel)
                     progress.episodeTitle?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
                 },
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = CinemaType.BodySmall
             )
             Box(
@@ -583,13 +584,13 @@ private fun ResumePromptDialog(
                 Box(
                     Modifier
                         .fillMaxWidth(progress.fraction)
-                        .background(Cinema.Gold)
+                        .background(MaterialTheme.colorScheme.primary)
                         .height(3.dp)
                 )
             }
             Text(
                 text = "${formatPromptTime(progress.positionMs)} of ${formatPromptTime(progress.durationMs)} watched",
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = CinemaType.BodySmall,
                 modifier = Modifier.padding(top = 8.dp)
             )
@@ -639,26 +640,26 @@ private fun UpdatePromptDialog(
             Modifier
                 .glassSurface(
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(CinemaDimens.CardRadius),
-                    base = Glass.Sheet
+                    base = MaterialTheme.colorScheme.surfaceContainerHigh
                 )
                 .padding(26.dp)
         ) {
             Text(
                 text = "Update available",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.SectionTitle
             )
             Text(
                 text = "${release.name.ifBlank { release.tag }} · " +
                     formatUpdateSize(release.asset?.size ?: 0),
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = CinemaType.BodySmall,
                 modifier = Modifier.padding(top = 4.dp)
             )
             Text(
                 text = "Syncs from the StreamLine-Cinema GitHub release. Settings, library, " +
                     "profiles and playlists are kept.",
-                color = Cinema.TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = CinemaType.BodySmall,
                 modifier = Modifier.padding(top = 12.dp)
             )
@@ -675,12 +676,12 @@ private fun UpdatePromptDialog(
                         Modifier
                             .fillMaxWidth(progress.coerceIn(0f, 1f))
                             .height(3.dp)
-                            .background(Cinema.Gold)
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                 }
                 Text(
                     text = "${(progress * 100).toInt()}%",
-                    color = Cinema.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = CinemaType.BodySmall,
                     modifier = Modifier.padding(top = 8.dp)
                 )
@@ -688,7 +689,7 @@ private fun UpdatePromptDialog(
             error?.takeIf { it.isNotBlank() }?.let { message ->
                 Text(
                     text = message,
-                    color = Cinema.Offline,
+                    color = MaterialTheme.colorScheme.error,
                     style = CinemaType.BodySmall,
                     modifier = Modifier.padding(top = 10.dp)
                 )

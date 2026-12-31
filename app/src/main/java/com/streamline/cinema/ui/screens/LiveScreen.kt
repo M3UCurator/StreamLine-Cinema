@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,13 +81,11 @@ import com.streamline.cinema.data.liveGroupId
 import com.streamline.cinema.ui.Chip
 import com.streamline.cinema.ui.AppIcon
 import com.streamline.cinema.ui.AppIconGlyph
-import com.streamline.cinema.ui.Cinema
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.EmptyState
 import com.streamline.cinema.ui.ErrorBanner
 import com.streamline.cinema.ui.FocusScale
-import com.streamline.cinema.ui.Glass
 import com.streamline.cinema.ui.LocalFocusMemory
 import com.streamline.cinema.ui.LocalUiSounds
 import com.streamline.cinema.ui.PosterImage
@@ -97,7 +96,7 @@ import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.TvTextField
 import com.streamline.cinema.ui.focusOnPointerPress
-import com.streamline.cinema.ui.glassSurface
+import com.streamline.cinema.ui.solidSurface
 import com.streamline.cinema.ui.rememberScreenListState
 import com.streamline.cinema.ui.player.liveContinueAllowed
 import com.streamline.cinema.ui.player.liveContinueResumePosition
@@ -538,13 +537,13 @@ fun LiveScreen(
                         Column {
                             Text(
                                 text = "ON AIR",
-                                color = Cinema.Offline,
+                                color = MaterialTheme.colorScheme.error,
                                 style = CinemaType.Kicker
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = "Live",
-                                color = Cinema.TextPrimary,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 style = CinemaType.PageTitle
                             )
                             Text(
@@ -564,7 +563,7 @@ fun LiveScreen(
                                     if (searching) append(" · search")
                                     if (epg.loading && epg.guide.isEmpty) append(" · guide loading")
                                 },
-                                color = Cinema.TextMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = CinemaType.BodySmall,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -636,7 +635,7 @@ fun LiveScreen(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             "ARRANGING · ▲ ▼ moves a channel · ◀ ▶ moves a group, list or chip · DONE when finished",
-                            color = Cinema.Gold,
+                            color = MaterialTheme.colorScheme.primary,
                             style = CinemaType.BodySmall
                         )
                     }
@@ -646,7 +645,7 @@ fun LiveScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "SOURCE",
-                                color = Cinema.TextFaint,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = CinemaType.Overline,
                                 maxLines = 1,
                                 modifier = Modifier.width(labelWidth)
@@ -713,7 +712,7 @@ fun LiveScreen(
                         ) {
                             Text(
                                 text = activeSource?.label?.uppercase(Locale.US) ?: "LISTS",
-                                color = Cinema.TextFaint,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = CinemaType.Overline,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -777,7 +776,7 @@ fun LiveScreen(
                                             .fillMaxWidth()
                                             .padding(horizontal = 12.dp, vertical = 8.dp)
                                             .height(1.dp)
-                                            .background(Glass.Hairline)
+                                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                                     )
                                 } else {
                                     LiveSidebarRow(
@@ -886,7 +885,7 @@ fun LiveScreen(
                                             Modifier
                                                 .fillMaxWidth()
                                                 .height(1.dp)
-                                                .background(Glass.Hairline)
+                                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                                         )
                                         Spacer(Modifier.height(2.dp))
                                         LazyColumn(
@@ -1141,15 +1140,12 @@ private fun LiveContextMenu(
             Modifier
                 .widthIn(max = 460.dp)
                 .fillMaxWidth(0.86f)
-                .glassSurface(
-                    shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                    base = Glass.Sheet
-                )
+                .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(24.dp)
         ) {
             Text(
                 title,
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.SectionTitle,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -1157,7 +1153,7 @@ private fun LiveContextMenu(
             Spacer(Modifier.height(4.dp))
             Text(
                 subtitle,
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = CinemaType.BodySmall
             )
             Spacer(Modifier.height(16.dp))
@@ -1205,29 +1201,26 @@ private fun HiddenLiveDialog(
             Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxWidth(0.92f)
-                .glassSurface(
-                    shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                    base = Glass.Sheet
-                )
+                .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(24.dp)
         ) {
             Text(
                 "Hidden",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.SectionTitle
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 "Hold OK on a list, group or channel row and choose Hide. " +
                     "Unhiding puts it back with its stars and order intact.",
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = CinemaType.BodySmall
             )
             Spacer(Modifier.height(14.dp))
             if (entries.isEmpty()) {
                 Text(
                     "Nothing is hidden.",
-                    color = Cinema.TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
                 )
             } else {
@@ -1243,14 +1236,14 @@ private fun HiddenLiveDialog(
                             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
                                     entry.kind,
-                                    color = Cinema.TextFaint,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = CinemaType.Overline,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     entry.label,
-                                    color = Cinema.TextPrimary,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 2,
@@ -1324,12 +1317,10 @@ private fun LiveSidebarRow(
                     Modifier
                 }
             )
-            .glassSurface(
+            .solidSurface(
                 shape = RoundedCornerShape(CinemaDimens.RowRadius),
                 focused = focused,
-                base = if (selected) Glass.AccentWash else Color.Transparent,
-                // A flat rail: the sheen is a focus cue here, not a fill.
-                sheen = if (focused) 0.8f else 0f,
+                base = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
                 scale = FocusScale.ROW
             )
             .onFocusChanged {
@@ -1370,12 +1361,12 @@ private fun LiveSidebarRow(
                     .width(3.dp)
                     .height(16.dp)
                     .clip(RoundedCornerShape(CinemaDimens.PillRadius))
-                    .background(if (selected) Cinema.Gold else Color.Transparent)
+                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 text = label,
-                color = if (selected) Cinema.Gold else Cinema.TextSecondary,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
@@ -1409,7 +1400,7 @@ private fun LiveTableHeader() {
 private fun LiveColumnLabel(text: String, modifier: Modifier, alignEnd: Boolean = false) {
     Text(
         text = text,
-        color = Cinema.TextFaint,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = CinemaType.Overline,
         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
         maxLines = 1,
@@ -1420,7 +1411,7 @@ private fun LiveColumnLabel(text: String, modifier: Modifier, alignEnd: Boolean 
 @Composable
 private fun LiveSkeletonRows() {
     Column(Modifier.fillMaxSize()) {
-        Text("Reading live catalogs…", color = Cinema.TextMuted, fontSize = 11.sp)
+        Text("Reading live catalogs…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         repeat(8) {
             Row(
@@ -1429,22 +1420,22 @@ private fun LiveSkeletonRows() {
             ) {
                 SkeletonBox(
                     Modifier.width(24.dp).height(10.dp),
-                    shape = RoundedCornerShape(4.dp)
+                    shape = RoundedCornerShape(CinemaDimens.RowRadius)
                 )
                 Spacer(Modifier.width(20.dp))
                 SkeletonBox(
                     Modifier.width(68.dp).height(38.dp),
-                    shape = RoundedCornerShape(6.dp)
+                    shape = RoundedCornerShape(CinemaDimens.RowRadius)
                 )
                 Spacer(Modifier.width(14.dp))
                 SkeletonBox(
                     Modifier.width(180.dp).height(12.dp),
-                    shape = RoundedCornerShape(4.dp)
+                    shape = RoundedCornerShape(CinemaDimens.RowRadius)
                 )
                 Spacer(Modifier.width(24.dp))
                 SkeletonBox(
                     Modifier.weight(1f).height(12.dp),
-                    shape = RoundedCornerShape(4.dp)
+                    shape = RoundedCornerShape(CinemaDimens.RowRadius)
                 )
             }
         }
@@ -1532,18 +1523,17 @@ private fun LiveChannelRow(
                     onShowActions()
                 }
             )
-            .glassSurface(
+            .solidSurface(
                 shape = shape,
                 focused = focused,
-                base = if (focused) Cinema.PanelRaised.copy(alpha = 0.92f) else Color.Transparent,
-                sheen = if (focused) 0.8f else 0f,
+                base = if (focused) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f) else Color.Transparent,
                 scale = FocusScale.ROW
             )
             .padding(horizontal = 12.dp)
     ) {
         Text(
             text = number.toString(),
-            color = if (focused) Cinema.Gold else Cinema.TextFaint,
+            color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -1553,8 +1543,8 @@ private fun LiveChannelRow(
             Modifier
                 .width(68.dp)
                 .height(38.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Cinema.Ink)
+                .clip(RoundedCornerShape(CinemaDimens.RowRadius))
+                .background(MaterialTheme.colorScheme.background)
         ) {
             PosterImage(
                 url = channel.poster,
@@ -1570,19 +1560,19 @@ private fun LiveChannelRow(
         Row(Modifier.weight(1.15f), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = channel.name,
-                color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+                color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            if (dead) LiveRowTag("DEAD $deadFailures/$DEAD_CHANNEL_FAILURES", Cinema.Offline)
-            if (busy) LiveRowTag("TUNING", Cinema.Pinging)
+            if (dead) LiveRowTag("DEAD $deadFailures/$DEAD_CHANNEL_FAILURES", MaterialTheme.colorScheme.error)
+            if (busy) LiveRowTag("TUNING", MaterialTheme.colorScheme.primary)
             if (favorite) {
                 AppIconGlyph(
                     icon = AppIcon.STAR,
-                    tint = Cinema.Gold,
+                    tint = MaterialTheme.colorScheme.primary,
                     size = 11.dp,
                     modifier = Modifier.padding(start = 6.dp)
                 )
@@ -1591,7 +1581,7 @@ private fun LiveChannelRow(
         Column(Modifier.weight(1.5f).padding(end = 16.dp)) {
             Text(
                 text = now?.title ?: if (busy) "Tuning…" else "No data",
-                color = if (now != null) Cinema.TextSecondary else Cinema.TextMuted,
+                color = if (now != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1603,7 +1593,7 @@ private fun LiveChannelRow(
         }
         Text(
             text = now?.let { "${clock(it.startMs)} – ${clock(it.stopMs)}" } ?: "—",
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             textAlign = TextAlign.End,
             maxLines = 1,
@@ -1649,7 +1639,7 @@ private fun EpgProgress(
             Modifier
                 .fillMaxWidth(fraction)
                 .height(height)
-                .background(Cinema.Gold)
+                .background(MaterialTheme.colorScheme.primary)
         )
     }
 }
@@ -1677,19 +1667,19 @@ private fun GuideOverlay(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Cinema.Ink.copy(alpha = 0.98f))
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.98f))
             .padding(48.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "TV GUIDE",
-                color = Cinema.Gold,
+                color = MaterialTheme.colorScheme.primary,
                 style = CinemaType.Kicker
             )
             Spacer(Modifier.width(14.dp))
             Text(
                 title,
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.PageTitle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1719,7 +1709,7 @@ private fun GuideOverlay(
             } else {
                 "${epg.channelCount} channels · ${epg.programCount} programs"
             },
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp
         )
         Spacer(Modifier.height(14.dp))
@@ -1767,21 +1757,18 @@ private fun GuideStatusDialog(
             Modifier
                 .widthIn(max = 620.dp)
                 .fillMaxWidth(0.9f)
-                .glassSurface(
-                    shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                    base = Glass.Sheet
-                )
+                .clip(RoundedCornerShape(CinemaDimens.CardRadius)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(26.dp)
         ) {
             Text(
                 "Guide status",
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = CinemaType.SectionTitle
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 "What the last sync kept, corrected or skipped.",
-                color = Cinema.TextMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = CinemaType.BodySmall
             )
             Spacer(Modifier.height(14.dp))
@@ -1794,7 +1781,7 @@ private fun GuideStatusDialog(
                 details.forEach { line ->
                     Text(
                         "•  $line",
-                        color = Cinema.TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 17.sp
                     )
@@ -1818,7 +1805,7 @@ private fun GuideStatusDialog(
 private fun GuideHeader(text: String, modifier: Modifier) {
     Text(
         text = text,
-        color = Cinema.TextMuted,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 9.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.9.sp,
@@ -1846,13 +1833,11 @@ private fun GuideRow(
         Modifier
             .fillMaxWidth()
             .focusOnPointerPress(rowFocus)
-            .glassSurface(
+            .solidSurface(
                 shape = rowShape,
                 focused = focused,
-                base = Glass.Frame,
-                scale = FocusScale.ROW,
-                sheen = 0.45f
-            )
+                base = MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
+                scale = FocusScale.ROW)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) sounds.focus()
@@ -1879,7 +1864,7 @@ private fun GuideRow(
     ) {
         Text(
             text = if (now != null) "${clock(now.startMs)} – ${clock(now.stopMs)}" else "—",
-            color = if (focused) Cinema.Gold else Cinema.TextSecondary,
+            color = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1888,20 +1873,20 @@ private fun GuideRow(
         Column(Modifier.width(fontScaled(190.dp))) {
             Text(
                 text = channel.name,
-                color = Cinema.TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             channel.category?.takeIf { it.isNotBlank() }?.let {
-                Text(it, color = Cinema.TextMuted, fontSize = 9.sp, maxLines = 1)
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, maxLines = 1)
             }
         }
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
                 text = now?.title ?: if (busy) "Tuning…" else "No guide data",
-                color = if (now != null) Cinema.TextPrimary else Cinema.TextMuted,
+                color = if (now != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1913,7 +1898,7 @@ private fun GuideRow(
         }
         Text(
             text = next?.let { "${clock(it.startMs)}  ${it.title}" }.orEmpty(),
-            color = Cinema.TextMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.223
+
+## New in 12.223 — Accent colour and subtitle provider checks
+
+- **Accent colour validation.** The accent colour field now accepts #RGB, #RRGGBB and #AARRGGBB, with a clear error for other input.
+- **Subtitle provider test.** The Save providers button now tests each API key and reports OK or FAIL.
+
 # StreamLine Cinema v12.222
 
 ## New in 12.222 — User accent colour

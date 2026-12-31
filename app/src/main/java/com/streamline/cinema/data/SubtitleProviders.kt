@@ -283,3 +283,31 @@ internal fun parseOpenSubtitlesDownload(base: AddonSubtitle, body: String): Addo
 
 private val SUBDL_HEADERS = mapOf("Referer" to "https://subdl.com/")
 private const val MAX_PROVIDER_RESULTS = 12
+
+/** Quick check that an OpenSubtitles API key is accepted by the service. */
+suspend fun testOpenSubtitlesKey(apiKey: String): Boolean {
+    if (apiKey.isBlank()) return false
+    val request = okhttp3.Request.Builder()
+        .url("https://api.opensubtitles.com/api/v1/subtitles?tmdb_id=550")
+        .header("Api-Key", apiKey.trim())
+        .header("User-Agent", SubtitleHandler.OPEN_SUBTITLES_USER_AGENT)
+        .header("Accept", "application/json")
+        .build()
+    return runCatching {
+        Http.client.await(request).use { it.isSuccessful }
+    }.getOrDefault(false)
+}
+
+/** Quick check that a SubDL API key is accepted by the service. */
+suspend fun testSubdlKey(apiKey: String): Boolean {
+    if (apiKey.isBlank()) return false
+    val url = "https://api.subdl.com/api/v1/subtitles?api_key=${apiKey.trim()}&tmdb_id=550&type=movie"
+    val request = okhttp3.Request.Builder()
+        .url(url)
+        .header("User-Agent", Http.BROWSER_USER_AGENT)
+        .header("Accept", "application/json")
+        .build()
+    return runCatching {
+        Http.client.await(request).use { it.isSuccessful }
+    }.getOrDefault(false)
+}

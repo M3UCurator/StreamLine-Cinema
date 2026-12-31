@@ -86,6 +86,8 @@ import com.streamline.cinema.data.StremioAddons
 import com.streamline.cinema.data.SyncCadence
 import com.streamline.cinema.data.SyncTarget
 import com.streamline.cinema.ui.AppIcon
+import com.streamline.cinema.data.testOpenSubtitlesKey
+import com.streamline.cinema.data.testSubdlKey
 import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.CinemaType
 import com.streamline.cinema.ui.Divider
@@ -855,6 +857,7 @@ fun SettingsScreen(
                         }
                         SettingsGroup("Accent colour", hint = if (settings.accentColor.isBlank()) "DEFAULT" else settings.accentColor) {
                             var accentDraft by remember(settings.accentColor) { mutableStateOf(settings.accentColor) }
+                            val accentValid = accentDraft.isBlank() || accentDraft.trim().matches(Regex("#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})"))
                             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 Column(Modifier.weight(1f)) {
                                     FieldLabel("Accent colour (hex, e.g. #F4B942)")
@@ -863,6 +866,14 @@ fun SettingsScreen(
                                         onValueChange = { accentDraft = it },
                                         placeholder = "#F4B942"
                                     )
+                                    if (!accentValid) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            "Enter a hex colour: #RGB, #RRGGBB or #AARRGGBB",
+                                            color = MaterialTheme.colorScheme.error,
+                                            fontSize = 10.sp
+                                        )
+                                    }
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
@@ -872,6 +883,7 @@ fun SettingsScreen(
                                     icon = AppIcon.CHECK,
                                     style = TvButtonStyle.PRIMARY,
                                     compact = true,
+                                    enabled = accentValid,
                                     onClick = {
                                         vm.saveSettings { it.copy(accentColor = accentDraft.trim()) }
                                     }
@@ -2188,25 +2200,49 @@ fun SettingsScreen(
                         }
                         }
                         SettingsGroup("Subtitle providers", hint = "OPTIONAL") {
+                            var subtitleNotice by remember { mutableStateOf<String?>(null) }
                             FieldLabel("OpenSubtitles API key (optional)")
                             TvTextField(
                                 value = openSubtitlesDraft,
-                                onValueChange = {
-                                    openSubtitlesDraft = it
-                                    vm.saveSettings { s -> s.copy(openSubtitlesApiKey = it.trim()) }
-                                },
+                                onValueChange = { openSubtitlesDraft = it },
                                 placeholder = "REST API v1 key"
                             )
                             Spacer(Modifier.height(8.dp))
                             FieldLabel("SubDL API key (optional)")
                             TvTextField(
                                 value = subdlDraft,
-                                onValueChange = {
-                                    subdlDraft = it
-                                    vm.saveSettings { s -> s.copy(subdlApiKey = it.trim()) }
-                                },
+                                onValueChange = { subdlDraft = it },
                                 placeholder = "SubDL API key"
                             )
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TvButton(
+                                    label = "SAVE PROVIDERS",
+                                    icon = AppIcon.CHECK,
+                                    style = TvButtonStyle.PRIMARY,
+                                    compact = true,
+                                    onClick = {
+                                        scope.launch {
+                                            vm.saveSettings { s ->
+                                                s.copy(
+                                                    openSubtitlesApiKey = openSubtitlesDraft.trim(),
+                                                    subdlApiKey = subdlDraft.trim()
+                                                )
+                                            }
+                                            val osResult = if (openSubtitlesDraft.isBlank()) null else testOpenSubtitlesKey(openSubtitlesDraft)
+                                            val subdlResult = if (subdlDraft.isBlank()) null else testSubdlKey(subdlDraft)
+                                            subtitleNotice = buildString {
+                                                append("Saved")
+                                                osResult?.let { append(" · OpenSubtitles: ${if (it) "OK" else "FAIL"}") }
+                                                subdlResult?.let { append(" · SubDL: ${if (it) "OK" else "FAIL"}") }
+                                            }
+                                        }
+                                    }
+                                )
+                                subtitleNotice?.let { note ->
+                                    Text(note, color = MaterialTheme.colorScheme.tertiary, fontSize = 11.sp)
+                                }
+                            }
                         }
                         SettingsGroup(
                             "Player signature",

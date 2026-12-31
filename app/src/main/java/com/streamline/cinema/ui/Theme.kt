@@ -230,7 +230,11 @@ fun CinemaTheme(accentColor: String = "", content: @Composable () -> Unit) {
         darkColorScheme(
             primary = Color(userAccent),
             onPrimary = Color(0xFF07080D),
-            primaryContainer = Color(userAccent).copy(alpha = 0.7f),
+            primaryContainer = Color(
+                red = Color(userAccent).red * 0.7f,
+                green = Color(userAccent).green * 0.7f,
+                blue = Color(userAccent).blue * 0.7f
+            ),
             onPrimaryContainer = Color(0xFFF2F4F8),
             secondary = Color(0xFFE94560),
             onSecondary = Color.White,
@@ -262,7 +266,11 @@ fun CinemaTheme(accentColor: String = "", content: @Composable () -> Unit) {
             onErrorContainer = Color(0xFFF2F4F8),
             inverseSurface = Color(0xFFF2F4F8),
             inverseOnSurface = Color(0xFF07080D),
-            inversePrimary = Color(userAccent).copy(alpha = 0.7f),
+            inversePrimary = Color(
+                red = Color(userAccent).red * 0.7f,
+                green = Color(userAccent).green * 0.7f,
+                blue = Color(userAccent).blue * 0.7f
+            ),
             scrim = Color(0xFF07080D)
         )
     } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

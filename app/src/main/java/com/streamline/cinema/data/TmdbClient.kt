@@ -59,10 +59,15 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         // Search fans out over the first ten pages; TMDB serves 20 titles per page.
         const val SEARCH_PAGES = 10
         const val TMDB_PAGE_SIZE = 20
+        /** TMDB discover stops answering past page 500. */
+        const val MAX_DISCOVER_PAGE = 500
     }
 
     /** Titles whose detail endpoint answered 404/410 this session. */
     private val unavailable = UnavailableTitles()
+
+    /** Provider logos fetched once per session; null until the first load. */
+    private var providerLogoCache: Map<Int, String>? = null
 
     suspend fun search(query: String, filter: MediaType?, adult: Boolean): List<CatalogItem> {
         val path = when (filter) {
@@ -146,10 +151,12 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         val path = if (type == MediaType.MOVIE) "movie/$tmdbId/recommendations"
         else "tv/$tmdbId/recommendations"
         val json = requestJson(path, mapOf("page" to "1"))
+        // Current-year titles (first aired or released this year) lead the
+        // rail, then the newest date; TMDB's own order breaks the ties.
         return availableOnly(
             parseResults(json.optJSONArray("results"), type, "TMDB Recommendations")
                 .distinctBy { it.key }
-                .sortedByDescending { it.releaseDate.orEmpty() }
+                .sortedByCurrentYearThenNewest()
         )
     }
 
@@ -235,6 +242,69 @@ class TmdbClient(private val settingsStore: SettingsStore) {
             items += parseResults(next.optJSONArray("items"), null, "TMDB List")
         }
         return availableOnly(items.distinctBy { it.key })
+    }
+
+    /**
+     * Logo URL per TMDB watch-provider id for the US market, from TMDB's
+     * `/watch/providers` lists. Best effort: a failed list is skipped and an
+     * empty map lets the tiles fall back to plain names.
+     */
+    suspend fun providerLogos(): Map<Int, String> {
+        providerLogoCache?.let { return it }
+        val logos = LinkedHashMap<Int, String>()
+        for (path in listOf("watch/providers/movie", "watch/providers/tv")) {
+            val json = runCatching { requestJson(path, mapOf("watch_region" to "US")) }
+                .getOrNull() ?: continue
+            val results = json.optJSONArray("results") ?: continue
+            for (i in 0 until results.length()) {
+                val entry = results.optJSONObject(i) ?: continue
+                val id = entry.optInt("provider_id")
+                val logo = TmdbImages.providerLogo(entry.stringOrNull("logo_path")) ?: continue
+                if (id > 0 && id !in logos) logos[id] = logo
+            }
+        }
+        if (logos.isNotEmpty()) providerLogoCache = logos
+        return logos
+    }
+
+    /**
+     * One page of movies and TV shows carried by a provider in the US catalog.
+     * Each type runs its own discover query; one failing type still returns the
+     * other. [ProviderPage.hasMore] is true while either type has later pages.
+     */
+    suspend fun providerTitles(providerId: Int, adult: Boolean, page: Int = 1): ProviderPage {
+        if (providerId <= 0 || page !in 1..MAX_DISCOVER_PAGE) {
+            return ProviderPage(emptyList(), page, false)
+        }
+        suspend fun titles(type: MediaType): Pair<List<CatalogItem>, Int> {
+            val path = if (type == MediaType.MOVIE) "discover/movie" else "discover/tv"
+            val json = requestJson(
+                path,
+                mapOf(
+                    "with_watch_providers" to providerId.toString(),
+                    "watch_region" to "US",
+                    "sort_by" to "popularity.desc",
+                    "include_adult" to adult.toString(),
+                    "page" to page.toString()
+                )
+            )
+            val items = parseResults(json.optJSONArray("results"), type, "TMDB Provider")
+            return items to json.optInt("total_pages", 0)
+        }
+        val movies = runCatching { titles(MediaType.MOVIE) }
+        val shows = runCatching { titles(MediaType.TV) }
+        val combined = mergeProviderTitles(
+            movies.getOrNull()?.first.orEmpty(),
+            shows.getOrNull()?.first.orEmpty()
+        )
+        if (combined.isEmpty()) {
+            (movies.exceptionOrNull() ?: shows.exceptionOrNull())?.let { throw it }
+        }
+        val lastPage = minOf(
+            maxOf(movies.getOrNull()?.second ?: 0, shows.getOrNull()?.second ?: 0),
+            MAX_DISCOVER_PAGE
+        )
+        return ProviderPage(availableOnly(combined), page, hasMore = page < lastPage)
     }
 
     suspend fun testConnection(): String {

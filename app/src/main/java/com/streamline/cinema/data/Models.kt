@@ -235,6 +235,8 @@ object TmdbImages {
 
     fun poster(pathOrUrl: String?): String? = absolute(pathOrUrl, "w500")
     fun backdrop(pathOrUrl: String?): String? = absolute(pathOrUrl, "w1280")
+    // Provider logos are wide PNG tiles with transparency.
+    fun providerLogo(pathOrUrl: String?): String? = absolute(pathOrUrl, "w300")
     // Episodes render up to 240 dp wide on a TV's 2x panel, where w300 upsamples
     // visibly; w500 covers every list and the next-up card without waste.
     fun still(pathOrUrl: String?): String? = absolute(pathOrUrl, "w500")
@@ -976,6 +978,17 @@ fun List<CatalogItem>.sortedFor(mode: SortMode): List<CatalogItem> = when (mode)
     SortMode.YEAR -> sortedByDescending { it.year ?: "" }
 }
 
+/** Current-year titles first, then newest release or first-air date; equal dates
+ *  keep the source order (the provider's own popularity order). */
+fun List<CatalogItem>.sortedByCurrentYearThenNewest(): List<CatalogItem> {
+    val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
+    return sortedWith(
+        compareByDescending<CatalogItem> { it.releaseDate?.take(4) == currentYear }
+            .thenByDescending { it.releaseDate.orEmpty() }
+            .thenByDescending { it.year.orEmpty() }
+    )
+}
+
 /** Current-year titles first, then newest release first; undated titles fall
  *  below dated ones, newest imports break ties. */
 fun List<CatalogItem>.sortedByNewest(): List<CatalogItem> {
@@ -987,3 +1000,38 @@ fun List<CatalogItem>.sortedByNewest(): List<CatalogItem> {
             .thenByDescending { it.addedAt }
     )
 }
+
+/** One streaming service tile in the Home "Browse by Provider" row. */
+data class ProviderTile(val id: Int, val name: String)
+
+/**
+ * Merges TMDB's movie and TV results for one provider into a single list:
+ * duplicates are dropped by key, current-year titles lead, then the newest
+ * release or first-air date. Equal dates keep the input order (movies, then TV).
+ */
+internal fun mergeProviderTitles(
+    movies: List<CatalogItem>,
+    shows: List<CatalogItem>
+): List<CatalogItem> = (movies + shows).distinctBy { it.key }.sortedByCurrentYearThenNewest()
+
+/** One page of a provider's catalog: TMDB movie page + TV page for [page]. */
+data class ProviderPage(
+    val items: List<CatalogItem>,
+    val page: Int,
+    val hasMore: Boolean
+)
+
+/** Services offered in the Home browse row, in display order. */
+val curatedProviders = listOf(
+    ProviderTile(8, "Netflix"),
+    ProviderTile(119, "Prime Video"), // Use 119 for non-US regions
+    ProviderTile(337, "Disney+"),
+    ProviderTile(350, "Apple TV+"),
+    ProviderTile(15, "Hulu"),
+    ProviderTile(1899, "Max"),
+    ProviderTile(531, "Paramount+"),
+    ProviderTile(387, "Peacock"),
+    ProviderTile(283, "Crunchyroll"),
+    ProviderTile(43, "Starz"),
+    ProviderTile(526, "AMC+")
+)

@@ -63,7 +63,6 @@ import com.streamline.cinema.data.EpgProgramHit
 import com.streamline.cinema.data.Episode
 import com.streamline.cinema.data.episodesAreFresh
 import com.streamline.cinema.data.todayStamp
-import com.streamline.cinema.data.ImportPresets
 import com.streamline.cinema.data.GenreSort
 import com.streamline.cinema.data.LanguageRule
 import com.streamline.cinema.data.LiveChannel
@@ -97,7 +96,6 @@ import com.streamline.cinema.ui.glassFrame
 import com.streamline.cinema.ui.glassSurface
 import com.streamline.cinema.ui.rememberScreenGridState
 import com.streamline.cinema.ui.rememberScreenListState
-import android.widget.Toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -113,9 +111,7 @@ fun PlayroomScreen(
     onPlayLive: (PlaybackOption, String, List<LiveChannel>, Int, Long) -> Unit = { _, _, _, _, _ -> }
 ) {
     val settings by vm.settings.collectAsState()
-    val profile by vm.activeProfile.collectAsState()
     val search by vm.search.collectAsState()
-    val context = LocalContext.current
     val live by vm.live.collectAsState()
     val quickImport by vm.quickImport.collectAsState()
     val posterStyle = LocalPosterStyle.current
@@ -133,7 +129,6 @@ fun PlayroomScreen(
         }
     }
     var slot by remember { mutableStateOf<CatalogItem?>(null) }
-    var selectedMdbPreset by remember { mutableStateOf(ImportPresets.mdblistPresets.firstOrNull()) }
 
     LaunchedEffect(Unit) {
         vm.loadGenres()
@@ -217,59 +212,21 @@ fun PlayroomScreen(
                             )
                         }
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            if (search.browseGenres.isEmpty()) {
-                                "${search.results.size} titles"
-                            } else {
-                                val count = search.browseGenres.size
-                                "${search.results.size} titles · $count genre${if (count == 1) "" else "s"}"
-                            },
-                            color = Cinema.TextMuted,
-                            style = CinemaType.Meta,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (!profile.isKids) {
-                            TvButton(
-                                label = "ADD TO KIDS LIBRARY",
-                                style = TvButtonStyle.SECONDARY,
-                                compact = true,
-                                onClick = {
-                                    val selectedList = selectedMdbPreset
-                                    if (selectedList != null) {
-                                        vm.kidsLibraryRepository.addMdList(selectedList)
-                                        Toast.makeText(context, "Added to Kids Library", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            )
-                        }
-                    }
+                    Text(
+                        if (search.browseGenres.isEmpty()) {
+                            "${search.results.size} titles"
+                        } else {
+                            val count = search.browseGenres.size
+                            "${search.results.size} titles · $count genre${if (count == 1) "" else "s"}"
+                        },
+                        color = Cinema.TextMuted,
+                        style = CinemaType.Meta,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
                 }
-                if (!profile.isKids) {
-                    Spacer(Modifier.height(8.dp))
-                    val presetRowState = rememberScreenListState("playroom.presetRow")
-                    val presetSnap = rememberSnapFlingBehavior(lazyListState = presetRowState)
-                    LazyRow(
-                        state = presetRowState,
-                        flingBehavior = presetSnap,
-                        modifier = Modifier.selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(ImportPresets.mdblistPresets, key = { it.name }) { preset ->
-                            Chip(
-                                label = preset.name,
-                                selected = preset == selectedMdbPreset,
-                                compact = true,
-                                onClick = { selectedMdbPreset = preset }
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(
                     "Search",
                     color = Cinema.TextPrimary,

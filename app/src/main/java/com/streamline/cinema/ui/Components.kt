@@ -98,6 +98,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.streamline.cinema.data.CatalogExtra
 import com.streamline.cinema.data.CatalogItem
+import com.streamline.cinema.data.ProviderTile
 import com.streamline.cinema.data.WatchProgress
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1564,6 +1565,139 @@ fun PosterRow(
                         )
                         Spacer(Modifier.height(3.dp + metaBlock))
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * "Browse by Provider" rail: one logo tile per streaming service. Tiles mirror
+ * the poster rails' focus ring, scale and row registry so D-pad UP/DOWN moves
+ * between the other Home rows and this one by column.
+ */
+@Composable
+fun ProviderRow(
+    providers: List<ProviderTile>,
+    logoFor: (ProviderTile) -> String?,
+    onProviderClick: (ProviderTile) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    upFocusRow: String? = null,
+    rowFocusRegistry: MutableMap<String, List<FocusRequester>>? = null,
+    focusSurface: String = "home.providers"
+) {
+    if (providers.isEmpty()) return
+    val requesters = remember(providers) { providers.map { FocusRequester() } }
+    if (rowFocusRegistry != null) {
+        androidx.compose.runtime.SideEffect { rowFocusRegistry[focusSurface] = requesters }
+    }
+    val style = LocalPosterStyle.current
+    val rowState = rememberScreenListState("providerRow.$focusSurface")
+    val snap = rememberSnapFlingBehavior(lazyListState = rowState)
+    val focusMemory = LocalFocusMemory.current
+    val tileWidth = style.channelWidth
+    Column(modifier.fillMaxWidth().padding(bottom = 26.dp)) {
+        SectionHeader(title = "Browse by Provider", subtitle = subtitle)
+        LazyRow(
+            state = rowState,
+            flingBehavior = snap,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                start = tileWidth * (FocusScale.CARD.factor - 1f) / 2f + 2.dp,
+                end = tileWidth - 16.dp,
+                top = 10.dp,
+                bottom = 10.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            itemsIndexed(providers, key = { _, provider -> provider.id }) { index, provider ->
+                val requester = requesters[index]
+                var focused by remember { mutableStateOf(false) }
+                val sounds = LocalUiSounds.current
+                LaunchedEffect(focusSurface, focusMemory.restoreTick(focusSurface), provider.id) {
+                    if (focusMemory.recall(focusSurface) == provider.id.toString()) {
+                        delay(90)
+                        runCatching { requester.requestFocus() }
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .width(tileWidth)
+                        .zIndex(if (focused) 2f else 0f)
+                        .focusOnPointerPress(requester)
+                        .focusProperties {
+                            requesters.getOrNull(index - 1)?.let { left = it }
+                            if (upFocusRow != null && rowFocusRegistry != null) {
+                                val target = rowFocusRegistry[upFocusRow]
+                                    ?.let { it.getOrNull(index) ?: it.lastOrNull() }
+                                if (target != null) up = target
+                            }
+                        }
+                        .onFocusChanged {
+                            focused = it.isFocused
+                            if (it.isFocused) {
+                                sounds.focus()
+                                focusMemory.record(focusSurface, provider.id.toString())
+                            }
+                        }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "${provider.name}, browse movies and TV shows"
+                        }
+                        .clickable {
+                            runCatching { requester.requestFocus() }
+                            sounds.select()
+                            onProviderClick(provider)
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .glassSurface(
+                                shape = RoundedCornerShape(CinemaDimens.CardRadius),
+                                focused = focused,
+                                base = Glass.Control,
+                                scale = FocusScale.CARD,
+                                sheen = 0.6f
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val logo = logoFor(provider)
+                        if (logo != null) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(LocalContext.current)
+                                    .data(logo)
+                                    .crossfade(false)
+                                    .build(),
+                                contentDescription = provider.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(20.dp)
+                            )
+                        } else {
+                            Text(
+                                text = provider.name,
+                                color = Cinema.TextPrimary,
+                                fontSize = style.titleSize,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(9.dp))
+                    Text(
+                        text = provider.name,
+                        color = if (focused) Cinema.Gold else Cinema.TextPrimary,
+                        fontSize = style.titleSize,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

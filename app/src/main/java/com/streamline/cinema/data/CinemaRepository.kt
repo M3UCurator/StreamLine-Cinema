@@ -246,6 +246,13 @@ class CinemaRepository(
     suspend fun recommendations(tmdbId: Int, type: MediaType): List<CatalogItem> =
         tmdb.recommendations(tmdbId, type)
 
+    /** Logo URL per TMDB provider id for the Home "Browse by Provider" row. */
+    suspend fun providerLogos(): Map<Int, String> = tmdb.providerLogos()
+
+    /** One page of movies and TV shows a provider carries in the US catalog. */
+    suspend fun providerTitles(providerId: Int, page: Int = 1): ProviderPage =
+        tmdb.providerTitles(providerId, settingsStore.settings.value.includeAdult, page)
+
     suspend fun trending(): List<CatalogItem> = tmdb.trending()
 
     suspend fun genres(force: Boolean = false): GenreCatalog = tmdbApi.genres(force)
@@ -281,9 +288,14 @@ class CinemaRepository(
     suspend fun playingToday(profileId: String, force: Boolean = false): List<CatalogItem> {
         val today = playingTodayDate()
         if (!force) {
-            playingTodayCache.read(today, profileId)?.let { return tmdb.keepAvailable(it) }
+            playingTodayCache.read(today, profileId)?.let {
+                return tmdb.keepAvailable(it).sortedByCurrentYearThenNewest()
+            }
         }
+        // Current-year shows (first aired this year) lead the row, then the
+        // newest first air date; TMDB's popularity order breaks the ties.
         val fetched = tmdb.keepAvailable(tmdbApi.playingToday(today))
+            .sortedByCurrentYearThenNewest()
         if (fetched.isNotEmpty()) playingTodayCache.write(today, profileId, fetched)
         return fetched
     }

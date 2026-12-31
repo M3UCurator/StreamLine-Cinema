@@ -42,6 +42,7 @@ import com.streamline.cinema.data.CinemaProfile
 import com.streamline.cinema.data.LiveChannel
 import com.streamline.cinema.data.MediaType
 import com.streamline.cinema.data.PlaybackOption
+import com.streamline.cinema.data.ProviderTile
 import com.streamline.cinema.data.UpdateRelease
 import com.streamline.cinema.data.WatchProgress
 import com.streamline.cinema.ui.RESUME_CONFIRM_MIN_POSITION_MS
@@ -57,6 +58,7 @@ import com.streamline.cinema.ui.screens.PinDialog
 import com.streamline.cinema.ui.screens.PlayroomScreen
 import com.streamline.cinema.ui.screens.ProfileGateScreen
 import com.streamline.cinema.ui.screens.ProfilePinDialog
+import com.streamline.cinema.ui.screens.ProviderScreen
 import com.streamline.cinema.ui.screens.SettingsScreen
 import com.streamline.cinema.StreamLineApp
 import com.streamline.cinema.ui.player.shouldWaitForLiveRefresh
@@ -76,6 +78,8 @@ fun AppRoot(vm: CinemaViewModel) {
     // Playroom and Import are hidden routes; back returns to the page that opened them.
     var hiddenReturnTab by rememberSaveable { mutableStateOf(AppTab.MOVIES) }
     var detail by remember { mutableStateOf<CatalogItem?>(null) }
+    // "Browse by Provider" page opened from the Home row; back returns to Home.
+    var providerBrowse by remember { mutableStateOf<ProviderTile?>(null) }
     var lastBackAt by remember { mutableStateOf(0L) }
     var profileGateOpen by rememberSaveable { mutableStateOf(true) }
     var profileChosen by rememberSaveable { mutableStateOf(false) }
@@ -99,6 +103,10 @@ fun AppRoot(vm: CinemaViewModel) {
     fun closeDetail() {
         detail = null
         focusMemory.requestRestore()
+    }
+
+    fun closeProvider() {
+        providerBrowse = null
     }
 
     // The gate holds focus while it is open; removing it leaves nothing focused,
@@ -167,11 +175,14 @@ fun AppRoot(vm: CinemaViewModel) {
         if (profileChosen) closeProfileGate()
     }
     BackHandler(enabled = !profileGateOpen && detail != null) { closeDetail() }
-    BackHandler(enabled = !profileGateOpen && detail == null && tab in hiddenTabs) { tab = hiddenReturnTab }
-    BackHandler(enabled = !profileGateOpen && detail == null && tab !in hiddenTabs && tab != AppTab.HOME) {
+    BackHandler(enabled = !profileGateOpen && detail == null && providerBrowse != null) {
+        closeProvider()
+    }
+    BackHandler(enabled = !profileGateOpen && detail == null && providerBrowse == null && tab in hiddenTabs) { tab = hiddenReturnTab }
+    BackHandler(enabled = !profileGateOpen && detail == null && providerBrowse == null && tab !in hiddenTabs && tab != AppTab.HOME) {
         tab = AppTab.HOME
     }
-    BackHandler(enabled = !profileGateOpen && detail == null && tab == AppTab.HOME) {
+    BackHandler(enabled = !profileGateOpen && detail == null && providerBrowse == null && tab == AppTab.HOME) {
         val now = System.currentTimeMillis()
         if (now - lastBackAt <= 2_000L) {
             (context as? Activity)?.finish()
@@ -234,7 +245,16 @@ fun AppRoot(vm: CinemaViewModel) {
                 // composed while it is open. That keeps hidden tab controls and
                 // the top bar out of the D-pad focus path, and makes returning
                 // from the player land on the detail page only.
-                if (detail == null) {
+                if (detail == null && providerBrowse != null) {
+                    Box(Modifier.fillMaxSize().background(Cinema.Ink)) {
+                        ProviderScreen(
+                            vm = vm,
+                            provider = providerBrowse!!,
+                            onBack = { closeProvider() },
+                            onOpenDetail = { detail = it }
+                        )
+                    }
+                } else if (detail == null) {
                 AmbientGlassBackdrop()
                 // Tabs swap instantly: a crossfade delays the first frame of the
                 // new page, and on a TV the only thing the user asked for is the
@@ -246,16 +266,25 @@ fun AppRoot(vm: CinemaViewModel) {
                             vm = vm,
                             onOpenDetail = { detail = it },
                             onPlay = openPlayer,
+                            onOpenProvider = { providerBrowse = it },
                             onContinueLive = { channelId ->
                                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                                    vm.refreshLive(force = true)
-                                    val deadline = System.currentTimeMillis() + 5000
-                                    while (shouldWaitForLiveRefresh(vm.live.value.loading, System.currentTimeMillis(), deadline)) {
-                                        kotlinx.coroutines.delay(50)
-                                    }
-                                    val channel = vm.live.value.allChannels.firstOrNull { it.key == channelId }
+                                    // Use the cached channel when possible so OK responds instantly;
+                                    // only force a refresh when the channel is not already loaded.
+                                    val cached = vm.live.value.allChannels.firstOrNull { it.key == channelId }
                                         ?: vm.live.value.channels.firstOrNull { it.key == channelId }
-                                        ?: return@launch
+                                    val channel = cached ?: run {
+                                        vm.refreshLive(force = true)
+                                        // Give the refresh a moment to flip `loading` to true.
+                                        kotlinx.coroutines.delay(100)
+                                        val deadline = System.currentTimeMillis() + 5000
+                                        while (shouldWaitForLiveRefresh(vm.live.value.loading, System.currentTimeMillis(), deadline)) {
+                                            kotlinx.coroutines.delay(50)
+                                        }
+                                        vm.live.value.allChannels.firstOrNull { it.key == channelId }
+                                            ?: vm.live.value.channels.firstOrNull { it.key == channelId }
+                                    }
+                                    if (channel == null) return@launch
                                     if (!liveContinueAllowed(profile.isKids, approvedLiveIds, channel.key)) return@launch
                                     val entry = (context.applicationContext as StreamLineApp).container.liveContinue.load()
                                     val resumePosition = if (entry != null && entry.channelId == channelId) liveContinueResumePosition(entry.savedAtMs, System.currentTimeMillis(), entry.positionMs) else -1L

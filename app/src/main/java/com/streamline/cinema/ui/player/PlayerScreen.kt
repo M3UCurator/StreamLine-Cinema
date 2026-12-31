@@ -288,6 +288,8 @@ private const val BUFFER_SETTLE_MS = 400L
 private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
 // How often the live channel and its playhead are saved while it plays.
 private const val LIVE_CONTINUE_SAVE_INTERVAL_MS = 10_000L
+// How long a source health check may take before the link is treated as dead.
+private const val SOURCE_HEALTH_TIMEOUT_MS = 5_000L
 
 // The three settings the load control is built from. They reach the player
 // only once the selection has settled, so one pick costs one rebuild.
@@ -798,6 +800,8 @@ fun PlayerScreen(
 
     var failedIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var failoverNote by remember { mutableStateOf<String?>(null) }
+    // URL that already passed the pre-playback health check this session.
+    var healthPassedUrl by remember { mutableStateOf<String?>(null) }
 
     val playbackUrl = current?.url
     // Applies to the current source only; Live always plays at 1x.
@@ -1398,16 +1402,19 @@ fun PlayerScreen(
         interaction++
     }
 
-    fun attemptFailover(): Boolean {
+    fun nextFailoverIndex(): Int? {
         val pool = options.indices.filter {
             it != optionIndex && it !in failedIndices && options[it].url.isNotBlank() &&
                 !SessionUrlMemory.isUnavailable(options[it].url)
         }
         // A parked token is only picked when nothing else is left; the 429
         // wait ladder then runs against it instead of a source slot.
-        val next = pool.filterNot { SessionUrlMemory.isLimited(options[it].url) }.minOrNull()
+        return pool.filterNot { SessionUrlMemory.isLimited(options[it].url) }.minOrNull()
             ?: pool.minOrNull()
-            ?: return false
+    }
+
+    fun attemptFailover(): Boolean {
+        val next = nextFailoverIndex() ?: return false
         // Live failover tunes to the new edge; a stale playhead would rewind
         // into the provider's window (or outside it) instead of continuing.
         val resumeMs = if (!isLive) resumePosition().takeIf { it > 5_000 } else null
@@ -2121,7 +2128,7 @@ fun PlayerScreen(
                 // hiccup. Retry the same source with a short backoff before
                 // spending a source slot on failover; the budget is shared
                 // with stall recovery, so a source that keeps failing still
-                // reaches the panel and the automatic source switch.
+                // reaches the panel and its TRY NEXT SOURCE button.
                 if (reconnectAttempt < errorRetryLimit(isLive) &&
                     error.isRetryableInPlace()
                 ) {
@@ -2202,6 +2209,7 @@ fun PlayerScreen(
                     "StreamLine:player",
                     "Playback failed (${error.errorCodeName}/${error.errorCode}) · ${failure.kind}"
                 )
+                healthPassedUrl = null
                 nativeError = failure
                 reconnectNotice = null
                 retryPlanMs = null
@@ -2526,6 +2534,45 @@ fun PlayerScreen(
         val target = playerOrNull ?: return@LaunchedEffect
         val media = current ?: return@LaunchedEffect
         val directUrl = playbackUrl ?: media.url
+        // Health check before the first prepare of a VOD source. A dead link
+        // fails here in a few seconds with a clear panel instead of occupying
+        // the player until the tune watchdog gives up. Live sources are
+        // already probed during channel resolution, so they skip this.
+        if (!isLive && directUrl.startsWith("http", ignoreCase = true) &&
+            healthPassedUrl != directUrl
+        ) {
+            val probe = withTimeoutOrNull(SOURCE_HEALTH_TIMEOUT_MS) {
+                StremioAddons.probeStream(directUrl, playbackHeaders, settings.userAgentString)
+            }
+            if (!isActive) return@LaunchedEffect
+            if (probe == null || probe.error != null) {
+                if (probe?.linkGone == true) SessionUrlMemory.markUnavailable(directUrl)
+                Log.w(
+                    "StreamLine:player",
+                    "Health check failed · ${probe?.error ?: "no answer"} · ${directUrl.take(160)}"
+                )
+                nativeError = PlaybackFailure(
+                    kind = FailureKind.SOURCE,
+                    title = "Source is not responding",
+                    detail = if (probe == null) {
+                        "The source did not answer within ${SOURCE_HEALTH_TIMEOUT_MS / 1000} seconds."
+                    } else {
+                        "The source failed its health check: ${probe.error}."
+                    },
+                    action = "Try the next source."
+                )
+                failoverNote = null
+                reconnectNotice = null
+                retryPlanMs = null
+                return@LaunchedEffect
+            }
+            healthPassedUrl = directUrl
+            // The probe already walked the redirects and read the manifest, so
+            // reuse its answer instead of walking the same link again below.
+            if (probe.url != directUrl || probe.kind != null) {
+                discoveredSource = SourceResolution(probe.url, probe.kind)
+            }
+        }
         // A short link or token endpoint has no extension and the addon reply
         // reported no type. Walk it once: Media3 resolves HLS/DASH relative
         // URIs against the URL it is handed, and the final response names the
@@ -3173,23 +3220,9 @@ fun PlayerScreen(
 
     LaunchedEffect(nativeError, options.size, searchInProgress) {
         if (nativeError == null) return@LaunchedEffect
-        if (searchInProgress) {
-            // Still probing sources: do not declare every source dead yet.
-            failoverNote = "Searching more sources…"
-            return@LaunchedEffect
-        }
-        val failedAt = optionIndex
-        delay(400)
-        if (optionIndex != failedAt || networkRecoveryBusy) return@LaunchedEffect
-        if (options.size <= 1) {
-            failoverNote = null
-            return@LaunchedEffect
-        }
-        if (attemptFailover()) {
-            nativeError = null
-        } else {
-            failoverNote = "All ${options.size} sources failed"
-        }
+        // Do not auto-switch away from the error panel; the viewer chooses
+        // when to move on with the TRY NEXT SOURCE button.
+        failoverNote = if (searchInProgress) "Searching more sources…" else null
     }
 
     val playFocus = remember { FocusRequester() }
@@ -4669,6 +4702,7 @@ fun PlayerScreen(
         }
 
         val failure = if (exitRequested) null else nativeError
+        val hasNextSource = failure != null && nextFailoverIndex() != null
         if (failure != null) {
             Box(
                 Modifier
@@ -4748,6 +4782,25 @@ fun PlayerScreen(
                                 reloadToken++
                             }
                         )
+                        if (hasNextSource) {
+                            TvButton(
+                                label = "TRY NEXT SOURCE",
+                                icon = AppIcon.NEXT,
+                                style = TvButtonStyle.PRIMARY,
+                                onClick = {
+                                    networkJob?.cancel()
+                                    networkJob = null
+                                    networkRecoveryBusy = false
+                                    networkCoordinator.clearStatusBanner()
+                                    failoverNote = null
+                                    nativeError = null
+                                    reconnectAttempt = 0
+                                    reconnectNotice = null
+                                    retryPlanMs = null
+                                    attemptFailover()
+                                }
+                            )
+                        }
                         if (isLive && channels.size > 1) {
                             TvButton(
                                 label = "SKIP TO NEXT",

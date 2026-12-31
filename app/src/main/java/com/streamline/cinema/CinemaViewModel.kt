@@ -9,6 +9,8 @@ import com.streamline.cinema.data.AddonSource
 import com.streamline.cinema.data.AppSettings
 import com.streamline.cinema.data.CatalogExtra
 import com.streamline.cinema.data.CatalogItem
+import com.streamline.cinema.data.ProviderPage
+import com.streamline.cinema.data.sortedByCurrentYearThenNewest
 import com.streamline.cinema.data.sortedByNewest
 import com.streamline.cinema.data.CinemaDns
 import com.streamline.cinema.data.CinemaProfile
@@ -175,6 +177,18 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _search = MutableStateFlow(SearchUiState())
     val search: StateFlow<SearchUiState> = _search.asStateFlow()
+
+    private val _providerLogos = MutableStateFlow<Map<Int, String>>(emptyMap())
+    val providerLogos: StateFlow<Map<Int, String>> = _providerLogos.asStateFlow()
+    private var providerLogosJob: Job? = null
+    // Pages fetched so far per provider, kept in TMDB's order so a language
+    // change re-ranks them; the screen asks for the next page near the end.
+    private class ProviderTitlesCache {
+        val items = mutableListOf<CatalogItem>()
+        var nextPage = 1
+        var hasMore = true
+    }
+    private val providerTitlesCache = mutableMapOf<Int, ProviderTitlesCache>()
 
 
     internal val _importState = MutableStateFlow(ImportUiState())
@@ -1018,6 +1032,54 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
         repository.loadSeasonEpisodes(item, seasonNumber)
 
     /** "More like this" for one title, filtered through the active profile's rules. */
+    /** Loads TMDB watch-provider logos once for the Home browse row. */
+    fun loadProviderLogos() {
+        if (_providerLogos.value.isNotEmpty() || providerLogosJob?.isActive == true) return
+        if (!settings.value.hasTmdbAccess) return
+        providerLogosJob = viewModelScope.launch {
+            val logos = withContext(Dispatchers.IO) {
+                runCatching { repository.providerLogos() }.getOrDefault(emptyMap())
+            }
+            if (logos.isNotEmpty()) _providerLogos.value = logos
+        }
+    }
+
+    /**
+     * Provider movies and shows for the page screen. With [nextPage] the next
+     * TMDB page is fetched and added to the session cache; without it the
+     * cached pages are returned, or page 1 is fetched on the first call.
+     * [force] drops the cache and starts again from page 1 (RETRY).
+     */
+    suspend fun loadProviderTitles(
+        providerId: Int,
+        nextPage: Boolean = false,
+        force: Boolean = false
+    ): ProviderPage {
+        val profile = activeProfile.value
+        val approved = kidsMode.approved.value
+        val ranking = settings.value.effectiveRankingLanguage()
+        val entry = if (force) {
+            ProviderTitlesCache().also { providerTitlesCache[providerId] = it }
+        } else {
+            providerTitlesCache.getOrPut(providerId) { ProviderTitlesCache() }
+        }
+        val fetch = entry.hasMore && (entry.items.isEmpty() || nextPage)
+        if (fetch) {
+            val result = withContext(Dispatchers.IO) {
+                repository.providerTitles(providerId, entry.nextPage)
+            }
+            entry.items += result.items
+            entry.nextPage = result.page + 1
+            entry.hasMore = result.hasMore
+        }
+        // Same rule as the other rails: titles from the current year lead,
+        // then the newest release or first-air date, then popularity order.
+        val ordered = rankByLanguage(entry.items.distinctBy { it.key }, ranking)
+            .sortedByCurrentYearThenNewest()
+            .filter { it.visibleTo(profile, approved) }
+        return ProviderPage(ordered, entry.nextPage - 1, entry.hasMore)
+    }
+
     suspend fun loadRelated(item: CatalogItem): List<CatalogItem> =
         runCatching { repository.recommendations(item.tmdbId, item.type) }
             .getOrDefault(emptyList())

@@ -120,10 +120,12 @@ private const val BADGE_SAMPLE =
     "https://raw.githubusercontent.com/farizmohd70/FR-Badges/main/badges.json"
 
 internal enum class SettingsSection(val label: String, val subtitle: String) {
-    PLAYBACK("Playback", "Engine, buffering, audio, captions and appearance"),
-    LIBRARY("Library", "TMDB access, playlists, sync and backup"),
+    PLAYBACK("Playback", "Engine, quality, buffering, audio and subtitles"),
+    LIBRARY("Library", "TMDB access, playlists, search and sync"),
+    APPEARANCE("Appearance", "Artwork, library order, language and interface"),
     PARENTAL("Profiles & Parental", "PIN, Kids Mode and the 18+ gate"),
-    NETWORK("Network", "DNS, addons and connectivity"),
+    NETWORK("Network & Addons", "DNS, connectivity and Stremio addons"),
+    ADVANCED("Advanced", "Rarely used options, fixes, maintenance and backups"),
     ABOUT("About", "Build and application details")
 }
 
@@ -512,6 +514,10 @@ fun SettingsScreen(
                         (if (settings.qualityLimit == QualityLimit.OFF) "NO LIMIT"
                         else settings.qualityLimit.label) to Cinema.TextSecondary
                     )
+                    SettingsSection.APPEARANCE -> listOf(
+                        settings.posterOrientation.label.uppercase() to Cinema.Gold,
+                        settings.posterSize.label.uppercase() to Cinema.TextSecondary
+                    )
                     SettingsSection.LIBRARY -> listOf(
                         if (settings.hasTmdbAccess) "ACCESS READY" to Cinema.Online
                         else "NOT CONFIGURED" to Cinema.Pinging,
@@ -529,6 +535,7 @@ fun SettingsScreen(
                         settings.dnsMode.label.uppercase() to Cinema.Gold,
                         "${settings.addons.count { it.enabled }} ADDONS" to Cinema.TextSecondary
                     )
+                    SettingsSection.ADVANCED -> listOf("EXTRA OPTIONS" to Cinema.TextSecondary)
                     SettingsSection.ABOUT -> listOf("v${BuildConfig.VERSION_NAME}" to Cinema.Gold)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -567,7 +574,6 @@ fun SettingsScreen(
                                 vm.saveSettings { it.copy(playbackEngine = engine) }
                             }
                         )
-                        }
                         // Blank is the in-app player; a stored package that is no
                         // longer installed stays selectable so the pick is visible.
                         val vodPlayers = remember(players, settings.externalVodPlayer) {
@@ -587,10 +593,6 @@ fun SettingsScreen(
                                 ?.label?.takeIf { it.isNotBlank() }
                                 ?: "$packageName (not installed)"
                         }
-                        SettingsGroup(
-                            "External player",
-                            hint = if (settings.externalVodPlayer.isBlank()) "IN-APP" else "VOD AUTO"
-                        ) {
                         SettingsSelectRow(
                             title = "VOD default player",
                             description = when {
@@ -663,40 +665,6 @@ fun SettingsScreen(
                             } + " · live tunes directly"
                         )
                         }
-                        // The same resolver the player builds from, so these
-                        // rows report what a stream will actually get rather
-                        // than re-deriving it beside the player.
-                        val lowRamResolved = settings.lowRamOverride ?: lowRamDevice
-                        val progressiveProfile = remember(settings, lowRamResolved, totalRamBytes) {
-                            playbackProfile(
-                                settings,
-                                settings.decoderType,
-                                adaptive = false,
-                                lowRam = lowRamResolved,
-                                totalRamBytes = totalRamBytes
-                            )
-                        }
-                        val adaptiveProfile = remember(settings, lowRamResolved, totalRamBytes) {
-                            playbackProfile(
-                                settings,
-                                settings.decoderType,
-                                adaptive = true,
-                                lowRam = lowRamResolved,
-                                totalRamBytes = totalRamBytes
-                            )
-                        }
-                        // Fast start keeps the low-latency gates for live only;
-                        // HLS/DASH VOD resolves the file-class window above.
-                        val adaptiveLiveProfile = remember(settings, lowRamResolved, totalRamBytes) {
-                            playbackProfile(
-                                settings,
-                                settings.decoderType,
-                                adaptive = true,
-                                lowRam = lowRamResolved,
-                                totalRamBytes = totalRamBytes,
-                                live = true
-                            )
-                        }
                         SettingsGroup(
                             "Bandwidth & buffering",
                             hint = when {
@@ -705,22 +673,6 @@ fun SettingsScreen(
                                 else -> settings.bandwidthCap.display
                             }
                         ) {
-                        SettingsSelectRow(
-                            title = "Low-RAM mode",
-                            selected = settings.lowRamOverride,
-                            options = listOf(null, true, false),
-                            optionLabel = { value ->
-                                when (value) {
-                                    null -> "AUTO"
-                                    true -> "FORCE ON"
-                                    false -> "FORCE OFF"
-                                }
-                            },
-                            onSelect = { value ->
-                                vm.saveSettings { s -> s.copy(lowRamOverride = value) }
-                            },
-                            description = "Detected: ${if (lowRamDevice) "low-RAM" else "standard"} device"
-                        )
                         SettingsToggleRow(
                             label = "Weak network",
                             checked = settings.weakNetworkPreset,
@@ -776,160 +728,6 @@ fun SettingsScreen(
                             description = "30 s fill · 90 s forward · 2.5 s start · 8 s re-buffer; " +
                                 "wins over the buffer tier for MP4/MKV, shortened to what the byte budget holds"
                         )
-                        SettingsInfoRow(
-                            title = "MP4 / MKV load control",
-                            value = describeBuffer(progressiveProfile)
-                        )
-                        SettingsInfoRow(
-                            title = "HLS / MPEG-DASH load control",
-                            value = describeBuffer(adaptiveProfile)
-                        )
-                        if (describeBuffer(adaptiveLiveProfile) != describeBuffer(adaptiveProfile)) {
-                            SettingsInfoRow(
-                                title = "Live channels load control",
-                                value = describeBuffer(adaptiveLiveProfile)
-                            )
-                        }
-                        SettingsInfoRow(
-                            title = "VLC / MPV cache (MP4 / MKV)",
-                            value = describeNativeCache(progressiveProfile)
-                        )
-                        SettingsInfoRow(
-                            title = "VLC / MPV cache (HLS / DASH)",
-                            value = describeNativeCache(adaptiveProfile)
-                        )
-                        if (describeNativeCache(adaptiveLiveProfile) != describeNativeCache(adaptiveProfile)) {
-                            SettingsInfoRow(
-                                title = "VLC / MPV cache (live)",
-                                value = describeNativeCache(adaptiveLiveProfile)
-                            )
-                        }
-                        SettingsInfoRow(
-                            title = "Buffer memory budget",
-                            value = describeMemoryBudget(progressiveProfile)
-                        )
-                        SettingsToggleRow(
-                            label = "Next up follows furthest watched",
-                            checked = settings.nextUpFurthestWatched,
-                            onChange = { vm.saveSettings { s -> s.copy(nextUpFurthestWatched = it) } },
-                            description = "Suggests the episode after the furthest one watched"
-                        )
-                        }
-                        SettingsGroup(
-                            "Storage",
-                            hint = cacheBreakdown?.let { formatCacheSize(it.totalBytes) }
-                        ) {
-                        SettingsToggleRow(
-                            label = "Clear caches on exit",
-                            checked = settings.clearCacheOnExit,
-                            onChange = { vm.saveSettings { s -> s.copy(clearCacheOnExit = it) } },
-                            description = "Drops the poster image cache and the app cache directory when you leave the home screen."
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TvButton(
-                                label = "CLEAR CACHE NOW",
-                                icon = AppIcon.CLOSE,
-                                style = TvButtonStyle.SECONDARY,
-                                compact = true,
-                                onClick = {
-                                    cacheNotice = null
-                                    scope.launch {
-                                        val freed = withContext(Dispatchers.IO) { CacheCleaner.clear(context) }
-                                        cacheBreakdown =
-                                            withContext(Dispatchers.IO) { CacheCleaner.breakdown(context) }
-                                        cacheNotice = "Freed ${formatCacheSize(freed)}"
-                                    }
-                                }
-                            )
-                            Text(
-                                cacheBreakdown?.let { "Cache ${formatCacheSize(it.totalBytes)}" }
-                                    ?: "Measuring cache…",
-                                color = Cinema.TextSecondary,
-                                fontSize = 11.sp
-                            )
-                            cacheNotice?.let {
-                                Text(it, color = Cinema.Online, fontSize = 11.sp)
-                            }
-                        }
-                        cacheBreakdown?.let { breakdown ->
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "Scratch ${formatCacheSize(breakdown.scratchBytes)} · " +
-                                    "IntroDB ${formatCacheSize(breakdown.introDbBytes)} · " +
-                                    "Transport ${formatCacheSize(breakdown.transportMemoryBytes)} · " +
-                                    "Health ${formatCacheSize(breakdown.channelHealthBytes)} · " +
-                                    "Episodes ${formatCacheSize(breakdown.episodeBytes)} · " +
-                                    "Logs ${formatCacheSize(breakdown.logBytes)}",
-                                color = Cinema.TextMuted,
-                                fontSize = 11.sp
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TvButton(
-                                    label = "ARTWORK ${formatCacheSize(breakdown.imagesBytes)}",
-                                    glyph = "▤",
-                                    style = TvButtonStyle.GHOST,
-                                    compact = true,
-                                    enabled = breakdown.imagesBytes > 0,
-                                    onClick = {
-                                        clearCachePart("Artwork cleared") {
-                                            CacheCleaner.clearImages(context)
-                                        }
-                                    }
-                                )
-                                TvButton(
-                                    label = "CHANNEL LISTS ${formatCacheSize(breakdown.channelBytes)}",
-                                    glyph = "≡",
-                                    style = TvButtonStyle.GHOST,
-                                    compact = true,
-                                    enabled = breakdown.channelBytes > 0,
-                                    onClick = {
-                                        clearCachePart("Channel lists cleared") {
-                                            CacheCleaner.clearIptvChannelCaches(context)
-                                        }
-                                    }
-                                )
-                                TvButton(
-                                    label = "GUIDE INDEX ${formatCacheSize(breakdown.guideIndexBytes)}",
-                                    glyph = "◷",
-                                    style = TvButtonStyle.GHOST,
-                                    compact = true,
-                                    enabled = breakdown.guideIndexBytes > 0,
-                                    onClick = {
-                                        clearCachePart("Guide index cleared") {
-                                            CacheCleaner.clearGuideIndex(context)
-                                        }
-                                    }
-                                )
-                                TvButton(
-                                    label = "EPISODE CACHE ${formatCacheSize(breakdown.episodeBytes)}",
-                                    glyph = "☰",
-                                    style = TvButtonStyle.GHOST,
-                                    compact = true,
-                                    enabled = breakdown.episodeBytes > 0,
-                                    onClick = {
-                                        clearCachePart("Episode cache cleared") {
-                                            CacheCleaner.clearEpisodes(context)
-                                        }
-                                    }
-                                )
-                                TvButton(
-                                    label = "LOGS ${formatCacheSize(breakdown.logBytes)}",
-                                    glyph = "L",
-                                    style = TvButtonStyle.GHOST,
-                                    compact = true,
-                                    enabled = breakdown.logBytes > 0,
-                                    onClick = {
-                                        clearCachePart("Logs cleared") {
-                                            CacheCleaner.clearLogs(context)
-                                        }
-                                    }
-                                )
-                            }
-                        }
                         }
                         SettingsGroup(
                             "Decoder & audio",
@@ -956,63 +754,6 @@ fun SettingsScreen(
                             checked = settings.forceStereoDownmix,
                             onChange = { vm.saveSettings { s -> s.copy(forceStereoDownmix = it) } },
                             description = "Downmixes multichannel audio for TV speakers and soundbars"
-                        )
-                        }
-                        SettingsGroup(
-                            "Hardware & display",
-                            hint = when {
-                                settings.amlogicFix && settings.frameRateMatching -> "FIX · AFR"
-                                settings.amlogicFix -> "AMLOGIC FIX"
-                                settings.frameRateMatching -> "AFR"
-                                else -> "STOCK"
-                            }
-                        ) {
-                        SettingsToggleRow(
-                            label = "Amlogic fix (tunneling)",
-                            checked = settings.amlogicFix,
-                            onChange = { vm.saveSettings { s -> s.copy(amlogicFix = it) } },
-                            description = "Forces the MediaCodec direct path in the built-in, VLC and MPV engines"
-                        )
-                        SettingsToggleRow(
-                            label = "Auto frame rate matching (AFR)",
-                            checked = settings.frameRateMatching,
-                            onChange = { vm.saveSettings { s -> s.copy(frameRateMatching = it) } },
-                            description = "Built-in, VLC and MPV match the display to the source rate (23.976 / 24 / 50 / 60 Hz); Android 12+ switches seamlessly on QMS-capable TVs"
-                        )
-                        SettingsToggleRow(
-                            label = "Unrestricted battery usage",
-                            checked = batteryExempt,
-                            onChange = { exempt ->
-                                batteryNotice = null
-                                if (exempt) {
-                                    if (!PowerPolicy.requestExemption(context)) {
-                                        batteryNotice =
-                                            "No battery panel on this device · wake locks still hold"
-                                    }
-                                } else {
-                                    PowerPolicy.openList(context)
-                                }
-                            },
-                            description = batteryNotice ?: if (batteryExempt) {
-                                "Doze exemption granted · background limits cannot cut sockets or clear buffers"
-                            } else {
-                                "Asks Android to exempt the player from Doze and background app limits"
-                            }
-                        )
-                        }
-                        SettingsGroup(
-                            "Player signature",
-                            hint = settings.playerUserAgent.label
-                        ) {
-                        SettingsSelectRow(
-                            title = "HTTP User-Agent",
-                            description = settings.userAgentString.ifBlank { "Stock ExoPlayer signature" },
-                            selected = settings.playerUserAgent,
-                            options = PlayerUaPreset.entries,
-                            optionLabel = { it.label },
-                            onSelect = { preset ->
-                                vm.saveSettings { it.copy(playerUserAgent = preset) }
-                            }
                         )
                         }
                         SettingsGroup(
@@ -1053,64 +794,16 @@ fun SettingsScreen(
                                     vm.saveSettings { it.copy(subtitleBackdrop = backdrop) }
                                 }
                             )
-                            FieldLabel("OpenSubtitles API key (optional)")
-                            TvTextField(
-                                value = openSubtitlesDraft,
-                                onValueChange = {
-                                    openSubtitlesDraft = it
-                                    vm.saveSettings { s -> s.copy(openSubtitlesApiKey = it.trim()) }
-                                },
-                                placeholder = "REST API v1 key"
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            FieldLabel("SubDL API key (optional)")
-                            TvTextField(
-                                value = subdlDraft,
-                                onValueChange = {
-                                    subdlDraft = it
-                                    vm.saveSettings { s -> s.copy(subdlApiKey = it.trim()) }
-                                },
-                                placeholder = "SubDL API key"
-                            )
-                        }
-                        SettingsGroup(
-                            "Diagnostics",
-                            hint = "${players.size} PLAYERS DETECTED"
-                        ) {
-                        FieldLabel("External player hand-off")
-                        Text(
-                            if (players.isEmpty()) {
-                                "No external video players detected. Install any video player " +
-                                    "(Just Player, VLC, MPV, MX Player, …); the system chooser still opens from " +
-                                    "OPEN WITH inside the player."
-                            } else {
-                                "OPEN WITH inside the player lists the system chooser first, then " +
-                                    players.joinToString { it.label } +
-                                    ". The app player pauses and resumes where it left off when you " +
-                                    "come back. Streams carrying headers are relayed on-device so " +
-                                    "players that ignore the header list still play them."
-                            },
-                            color = Cinema.TextMuted,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            TvButton(
-                                label = "PREVIEW HLS",
-                                icon = AppIcon.PLAY,
-                                style = TvButtonStyle.SECONDARY,
-                                onClick = { onPreviewStream(HLS_SAMPLE, "HLS Sample Stream") }
-                            )
-                            TvButton(
-                                label = "PREVIEW DASH",
-                                icon = AppIcon.PLAY,
-                                style = TvButtonStyle.SECONDARY,
-                                onClick = { onPreviewStream(DASH_SAMPLE, "MPEG-DASH Sample Stream") }
-                            )
-                        }
                         }
 
+
+                        SettingsInfoRow(
+                            title = "Ranking scope",
+                            value = "Library, TMDB lists and search; the catalog's own stream always stays first"
+                        )
+
+                    }
+                    SettingsSection.APPEARANCE -> {
                         SettingsGroup(
                             "Artwork layout",
                             hint = "${settings.posterOrientation.label.uppercase()} · " +
@@ -1170,7 +863,6 @@ fun SettingsScreen(
                                 description = "Ticks on focus and confirm; follows the TV sound-effects volume"
                             )
                         }
-
                         SettingsGroup(
                             "Smart search & play",
                             hint = if (settings.contentLanguage.isBlank() && settings.contentCountry.isBlank()) "OFF"
@@ -1227,11 +919,6 @@ fun SettingsScreen(
                                 description = "Moves addon streams tagged with the content language, or MULTI, above untagged and foreign ones"
                             )
                         }
-                        SettingsInfoRow(
-                            title = "Ranking scope",
-                            value = "Library, TMDB lists and search; the catalog's own stream always stays first"
-                        )
-
                     }
                     SettingsSection.LIBRARY -> {
                         SettingsGroup(
@@ -1294,8 +981,6 @@ fun SettingsScreen(
                                     )
                                 }
                             }
-                        }
-                        SettingsGroup("Routing & diagnostics") {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1456,59 +1141,6 @@ fun SettingsScreen(
                             }
                         }
                         }
-                        SettingsGroup(
-                            "Channel health",
-                            hint = if (deadChannels.isEmpty()) "ALL RESPONDING" else "${deadChannels.size} DEAD"
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        if (deadChannels.isEmpty()) {
-                                            "Every cached channel answered its last probe. Failed channels " +
-                                                "stay listed until you forget them."
-                                        } else {
-                                            "${deadChannels.size} channel(s) failed repeated probes and are hidden " +
-                                                "from Live. Forgetting them drops their entries and logos."
-                                        },
-                                        color = Cinema.TextSecondary,
-                                        fontSize = 11.sp,
-                                        lineHeight = 16.sp
-                                    )
-                                    if (deadEntries.isNotEmpty()) {
-                                        Spacer(Modifier.height(8.dp))
-                                        deadEntries.take(12).forEach { (key, entry) ->
-                                            Text(
-                                                "•  ${entry.label.ifBlank { key }} · " +
-                                                    "${entry.failures}/$DEAD_CHANNEL_FAILURES failed tries",
-                                                color = Cinema.Offline,
-                                                fontSize = 11.sp,
-                                                lineHeight = 15.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        if (deadEntries.size > 12) {
-                                            Text(
-                                                "+ ${deadEntries.size - 12} more",
-                                                color = Cinema.TextMuted,
-                                                fontSize = 10.sp
-                                            )
-                                        }
-                                    }
-                                }
-                                TvButton(
-                                    label = "FORGET DEAD",
-                                    glyph = "⌫",
-                                    style = TvButtonStyle.GHOST,
-                                    compact = true,
-                                    enabled = deadChannels.isNotEmpty(),
-                                    onClick = { vm.forgetDeadChannels(deadChannels) }
-                                )
-                            }
-                        }
                         SettingsGroup("Add a playlist", hint = "M3U · XSPF · STREAM") {
                         FieldLabel("Add an IPTV source")
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1662,149 +1294,6 @@ fun SettingsScreen(
                         )
                         }
 
-                        SettingsGroup("Full backup & restore", hint = "ALL APP DATA") {
-                        Text(
-                            "Export profiles, IPTV playlists, add-ons, settings, favorites, " +
-                                "watch history and live continue data in one JSON file. " +
-                                "Restore replaces all of this data on this TV.",
-                            color = Cinema.TextSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            "The backup contains API keys, the parental PIN hash and playlist links. " +
-                                "Keep the file private.",
-                            color = Cinema.TextMuted,
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            TvButton(
-                                label = "EXPORT FULL BACKUP .JSON",
-                                glyph = "⇩",
-                                style = TvButtonStyle.SECONDARY,
-                                enabled = !fullBackupBusy,
-                                onClick = {
-                                    fullBackupBusy = true
-                                    scope.launch {
-                                        val result = runCatching {
-                                            withContext(Dispatchers.IO) {
-                                                JsonBackup.writeToDownloads(
-                                                    context,
-                                                    "cinema-backup-${JsonBackup.timestamp()}.json",
-                                                    vm.exportFullBackup()
-                                                )
-                                            }
-                                        }
-                                        fullBackupBusy = false
-                                        result.onSuccess {
-                                            fullBackupFailed = false
-                                            fullBackupNotice = "Full backup exported → $it"
-                                        }.onFailure {
-                                            fullBackupFailed = true
-                                            fullBackupNotice = "Export failed: ${it.message ?: "unknown error"}"
-                                        }
-                                    }
-                                }
-                            )
-                            TvButton(
-                                label = "RESTORE FULL BACKUP .JSON",
-                                glyph = "⇧",
-                                style = TvButtonStyle.PRIMARY,
-                                enabled = !fullBackupBusy,
-                                onClick = {
-                                    fullBackupImport.launch(
-                                        arrayOf("application/json", "text/plain", "*/*")
-                                    )
-                                }
-                            )
-                        }
-                        fullBackupNotice?.let { notice ->
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                notice,
-                                color = if (fullBackupFailed) Cinema.Offline else Cinema.Online,
-                                fontSize = 11.sp
-                            )
-                        }
-                        }
-                        SettingsGroup("Settings transfer", hint = "JSON FILE") {
-                        Text(
-                            "Export only the app configuration — access, appearance, playback, " +
-                                "network, decoder and addons — as a JSON file, or restore a previous " +
-                                "settings export.",
-                            color = Cinema.TextSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            TvButton(
-                                label = "EXPORT SETTINGS .JSON",
-                                glyph = "⇩",
-                                style = TvButtonStyle.SECONDARY,
-                                onClick = {
-                                    val json = settingsJson(settings)
-                                    scope.launch {
-                                        val result = runCatching {
-                                            withContext(Dispatchers.IO) {
-                                                JsonBackup.writeToDownloads(
-                                                    context,
-                                                    "cinema-settings-${JsonBackup.timestamp()}.json",
-                                                    json
-                                                )
-                                            }
-                                        }
-                                        result.onSuccess {
-                                            backupFailed = false
-                                            backupNotice = "Settings exported → $it"
-                                        }.onFailure {
-                                            backupFailed = true
-                                            backupNotice = "Export failed: ${it.message ?: "unknown error"}"
-                                        }
-                                    }
-                                }
-                            )
-                            TvButton(
-                                label = "IMPORT SETTINGS .JSON",
-                                glyph = "⇧",
-                                style = TvButtonStyle.PRIMARY,
-                                onClick = {
-                                    settingsImport.launch(
-                                        arrayOf("application/json", "text/plain", "*/*")
-                                    )
-                                }
-                            )
-                        }
-                        backupNotice?.let { notice ->
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                notice,
-                                color = if (backupFailed) Cinema.Offline else Cinema.Online,
-                                fontSize = 11.sp
-                            )
-                        }
-                        }
-                        SettingsGroup("Scope & restore") {
-                        Text(
-                            "The settings export contains your TMDB key, proxy URL, PIN hash and " +
-                                "addon list. Keep the file private.",
-                            color = Cinema.TextMuted,
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "Restoring settings replaces only the current settings immediately. " +
-                                "Profiles, playlists, favorites and history stay — use Full backup " +
-                                "above to move all app data.",
-                            color = Cinema.TextMuted,
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp
-                        )
-                        }
 
                     }
                     SettingsSection.PARENTAL -> {
@@ -2415,6 +1904,349 @@ fun SettingsScreen(
                             lineHeight = 15.sp
                         )
                         }
+
+                    }
+                    SettingsSection.ADVANCED -> {
+                        // The same resolver the player builds from, so these
+                        // rows report what a stream will actually get rather
+                        // than re-deriving it beside the player.
+                        val lowRamResolved = settings.lowRamOverride ?: lowRamDevice
+                        val progressiveProfile = remember(settings, lowRamResolved, totalRamBytes) {
+                            playbackProfile(
+                                settings,
+                                settings.decoderType,
+                                adaptive = false,
+                                lowRam = lowRamResolved,
+                                totalRamBytes = totalRamBytes
+                            )
+                        }
+                        val adaptiveProfile = remember(settings, lowRamResolved, totalRamBytes) {
+                            playbackProfile(
+                                settings,
+                                settings.decoderType,
+                                adaptive = true,
+                                lowRam = lowRamResolved,
+                                totalRamBytes = totalRamBytes
+                            )
+                        }
+                        // Fast start keeps the low-latency gates for live only;
+                        // HLS/DASH VOD resolves the file-class window above.
+                        val adaptiveLiveProfile = remember(settings, lowRamResolved, totalRamBytes) {
+                            playbackProfile(
+                                settings,
+                                settings.decoderType,
+                                adaptive = true,
+                                lowRam = lowRamResolved,
+                                totalRamBytes = totalRamBytes,
+                                live = true
+                            )
+                        }
+                        SettingsGroup(
+                            "Playback details",
+                            hint = if (settings.lowRamOverride == null) "AUTO" else "MANUAL"
+                        ) {
+                        SettingsSelectRow(
+                            title = "Low-RAM mode",
+                            selected = settings.lowRamOverride,
+                            options = listOf(null, true, false),
+                            optionLabel = { value ->
+                                when (value) {
+                                    null -> "AUTO"
+                                    true -> "FORCE ON"
+                                    false -> "FORCE OFF"
+                                }
+                            },
+                            onSelect = { value ->
+                                vm.saveSettings { s -> s.copy(lowRamOverride = value) }
+                            },
+                            description = "Detected: ${if (lowRamDevice) "low-RAM" else "standard"} device"
+                        )
+                        SettingsInfoRow(
+                            title = "MP4 / MKV load control",
+                            value = describeBuffer(progressiveProfile)
+                        )
+                        SettingsInfoRow(
+                            title = "HLS / MPEG-DASH load control",
+                            value = describeBuffer(adaptiveProfile)
+                        )
+                        if (describeBuffer(adaptiveLiveProfile) != describeBuffer(adaptiveProfile)) {
+                            SettingsInfoRow(
+                                title = "Live channels load control",
+                                value = describeBuffer(adaptiveLiveProfile)
+                            )
+                        }
+                        SettingsInfoRow(
+                            title = "VLC / MPV cache (MP4 / MKV)",
+                            value = describeNativeCache(progressiveProfile)
+                        )
+                        SettingsInfoRow(
+                            title = "VLC / MPV cache (HLS / DASH)",
+                            value = describeNativeCache(adaptiveProfile)
+                        )
+                        if (describeNativeCache(adaptiveLiveProfile) != describeNativeCache(adaptiveProfile)) {
+                            SettingsInfoRow(
+                                title = "VLC / MPV cache (live)",
+                                value = describeNativeCache(adaptiveLiveProfile)
+                            )
+                        }
+                        SettingsInfoRow(
+                            title = "Buffer memory budget",
+                            value = describeMemoryBudget(progressiveProfile)
+                        )
+                        SettingsToggleRow(
+                            label = "Next up follows furthest watched",
+                            checked = settings.nextUpFurthestWatched,
+                            onChange = { vm.saveSettings { s -> s.copy(nextUpFurthestWatched = it) } },
+                            description = "Suggests the episode after the furthest one watched"
+                        )
+                        }
+                        SettingsGroup(
+                            "Hardware & display",
+                            hint = when {
+                                settings.amlogicFix && settings.frameRateMatching -> "FIX · AFR"
+                                settings.amlogicFix -> "AMLOGIC FIX"
+                                settings.frameRateMatching -> "AFR"
+                                else -> "STOCK"
+                            }
+                        ) {
+                        SettingsToggleRow(
+                            label = "Amlogic fix (tunneling)",
+                            checked = settings.amlogicFix,
+                            onChange = { vm.saveSettings { s -> s.copy(amlogicFix = it) } },
+                            description = "Forces the MediaCodec direct path in the built-in, VLC and MPV engines"
+                        )
+                        SettingsToggleRow(
+                            label = "Auto frame rate matching (AFR)",
+                            checked = settings.frameRateMatching,
+                            onChange = { vm.saveSettings { s -> s.copy(frameRateMatching = it) } },
+                            description = "Built-in, VLC and MPV match the display to the source rate (23.976 / 24 / 50 / 60 Hz); Android 12+ switches seamlessly on QMS-capable TVs"
+                        )
+                        SettingsToggleRow(
+                            label = "Unrestricted battery usage",
+                            checked = batteryExempt,
+                            onChange = { exempt ->
+                                batteryNotice = null
+                                if (exempt) {
+                                    if (!PowerPolicy.requestExemption(context)) {
+                                        batteryNotice =
+                                            "No battery panel on this device · wake locks still hold"
+                                    }
+                                } else {
+                                    PowerPolicy.openList(context)
+                                }
+                            },
+                            description = batteryNotice ?: if (batteryExempt) {
+                                "Doze exemption granted · background limits cannot cut sockets or clear buffers"
+                            } else {
+                                "Asks Android to exempt the player from Doze and background app limits"
+                            }
+                        )
+                        }
+                        SettingsGroup(
+                            "Storage",
+                            hint = cacheBreakdown?.let { formatCacheSize(it.totalBytes) }
+                        ) {
+                        SettingsToggleRow(
+                            label = "Clear caches on exit",
+                            checked = settings.clearCacheOnExit,
+                            onChange = { vm.saveSettings { s -> s.copy(clearCacheOnExit = it) } },
+                            description = "Drops the poster image cache and the app cache directory when you leave the home screen."
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TvButton(
+                                label = "CLEAR CACHE NOW",
+                                icon = AppIcon.CLOSE,
+                                style = TvButtonStyle.SECONDARY,
+                                compact = true,
+                                onClick = {
+                                    cacheNotice = null
+                                    scope.launch {
+                                        val freed = withContext(Dispatchers.IO) { CacheCleaner.clear(context) }
+                                        cacheBreakdown =
+                                            withContext(Dispatchers.IO) { CacheCleaner.breakdown(context) }
+                                        cacheNotice = "Freed ${formatCacheSize(freed)}"
+                                    }
+                                }
+                            )
+                            Text(
+                                cacheBreakdown?.let { "Cache ${formatCacheSize(it.totalBytes)}" }
+                                    ?: "Measuring cache…",
+                                color = Cinema.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                            cacheNotice?.let {
+                                Text(it, color = Cinema.Online, fontSize = 11.sp)
+                            }
+                        }
+                        cacheBreakdown?.let { breakdown ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Scratch ${formatCacheSize(breakdown.scratchBytes)} · " +
+                                    "IntroDB ${formatCacheSize(breakdown.introDbBytes)} · " +
+                                    "Transport ${formatCacheSize(breakdown.transportMemoryBytes)} · " +
+                                    "Health ${formatCacheSize(breakdown.channelHealthBytes)} · " +
+                                    "Episodes ${formatCacheSize(breakdown.episodeBytes)} · " +
+                                    "Logs ${formatCacheSize(breakdown.logBytes)}",
+                                color = Cinema.TextMuted,
+                                fontSize = 11.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TvButton(
+                                    label = "ARTWORK ${formatCacheSize(breakdown.imagesBytes)}",
+                                    glyph = "▤",
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    enabled = breakdown.imagesBytes > 0,
+                                    onClick = {
+                                        clearCachePart("Artwork cleared") {
+                                            CacheCleaner.clearImages(context)
+                                        }
+                                    }
+                                )
+                                TvButton(
+                                    label = "CHANNEL LISTS ${formatCacheSize(breakdown.channelBytes)}",
+                                    glyph = "≡",
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    enabled = breakdown.channelBytes > 0,
+                                    onClick = {
+                                        clearCachePart("Channel lists cleared") {
+                                            CacheCleaner.clearIptvChannelCaches(context)
+                                        }
+                                    }
+                                )
+                                TvButton(
+                                    label = "GUIDE INDEX ${formatCacheSize(breakdown.guideIndexBytes)}",
+                                    glyph = "◷",
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    enabled = breakdown.guideIndexBytes > 0,
+                                    onClick = {
+                                        clearCachePart("Guide index cleared") {
+                                            CacheCleaner.clearGuideIndex(context)
+                                        }
+                                    }
+                                )
+                                TvButton(
+                                    label = "EPISODE CACHE ${formatCacheSize(breakdown.episodeBytes)}",
+                                    glyph = "☰",
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    enabled = breakdown.episodeBytes > 0,
+                                    onClick = {
+                                        clearCachePart("Episode cache cleared") {
+                                            CacheCleaner.clearEpisodes(context)
+                                        }
+                                    }
+                                )
+                                TvButton(
+                                    label = "LOGS ${formatCacheSize(breakdown.logBytes)}",
+                                    glyph = "L",
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    enabled = breakdown.logBytes > 0,
+                                    onClick = {
+                                        clearCachePart("Logs cleared") {
+                                            CacheCleaner.clearLogs(context)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        }
+                        SettingsGroup("Subtitle providers", hint = "OPTIONAL") {
+                            FieldLabel("OpenSubtitles API key (optional)")
+                            TvTextField(
+                                value = openSubtitlesDraft,
+                                onValueChange = {
+                                    openSubtitlesDraft = it
+                                    vm.saveSettings { s -> s.copy(openSubtitlesApiKey = it.trim()) }
+                                },
+                                placeholder = "REST API v1 key"
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            FieldLabel("SubDL API key (optional)")
+                            TvTextField(
+                                value = subdlDraft,
+                                onValueChange = {
+                                    subdlDraft = it
+                                    vm.saveSettings { s -> s.copy(subdlApiKey = it.trim()) }
+                                },
+                                placeholder = "SubDL API key"
+                            )
+                        }
+                        SettingsGroup(
+                            "Player signature",
+                            hint = settings.playerUserAgent.label
+                        ) {
+                        SettingsSelectRow(
+                            title = "HTTP User-Agent",
+                            description = settings.userAgentString.ifBlank { "Stock ExoPlayer signature" },
+                            selected = settings.playerUserAgent,
+                            options = PlayerUaPreset.entries,
+                            optionLabel = { it.label },
+                            onSelect = { preset ->
+                                vm.saveSettings { it.copy(playerUserAgent = preset) }
+                            }
+                        )
+                        }
+                        SettingsGroup(
+                            "Channel health",
+                            hint = if (deadChannels.isEmpty()) "ALL RESPONDING" else "${deadChannels.size} DEAD"
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        if (deadChannels.isEmpty()) {
+                                            "Every cached channel answered its last probe. Failed channels " +
+                                                "stay listed until you forget them."
+                                        } else {
+                                            "${deadChannels.size} channel(s) failed repeated probes and are hidden " +
+                                                "from Live. Forgetting them drops their entries and logos."
+                                        },
+                                        color = Cinema.TextSecondary,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    if (deadEntries.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        deadEntries.take(12).forEach { (key, entry) ->
+                                            Text(
+                                                "•  ${entry.label.ifBlank { key }} · " +
+                                                    "${entry.failures}/$DEAD_CHANNEL_FAILURES failed tries",
+                                                color = Cinema.Offline,
+                                                fontSize = 11.sp,
+                                                lineHeight = 15.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (deadEntries.size > 12) {
+                                            Text(
+                                                "+ ${deadEntries.size - 12} more",
+                                                color = Cinema.TextMuted,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                    }
+                                }
+                                TvButton(
+                                    label = "FORGET DEAD",
+                                    glyph = "⌫",
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    enabled = deadChannels.isNotEmpty(),
+                                    onClick = { vm.forgetDeadChannels(deadChannels) }
+                                )
+                            }
+                        }
                         SettingsGroup(
                             "Source badges",
                             hint = if (badgeCatalog.isEmpty) "OPTIONAL"
@@ -2548,7 +2380,186 @@ fun SettingsScreen(
                             )
                         }
                         }
-
+                        SettingsGroup("Full backup & restore", hint = "ALL APP DATA") {
+                        Text(
+                            "Export profiles, IPTV playlists, add-ons, settings, favorites, " +
+                                "watch history and live continue data in one JSON file. " +
+                                "Restore replaces all of this data on this TV.",
+                            color = Cinema.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "The backup contains API keys, the parental PIN hash and playlist links. " +
+                                "Keep the file private.",
+                            color = Cinema.TextMuted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            TvButton(
+                                label = "EXPORT FULL BACKUP .JSON",
+                                glyph = "⇩",
+                                style = TvButtonStyle.SECONDARY,
+                                enabled = !fullBackupBusy,
+                                onClick = {
+                                    fullBackupBusy = true
+                                    scope.launch {
+                                        val result = runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                JsonBackup.writeToDownloads(
+                                                    context,
+                                                    "cinema-backup-${JsonBackup.timestamp()}.json",
+                                                    vm.exportFullBackup()
+                                                )
+                                            }
+                                        }
+                                        fullBackupBusy = false
+                                        result.onSuccess {
+                                            fullBackupFailed = false
+                                            fullBackupNotice = "Full backup exported → $it"
+                                        }.onFailure {
+                                            fullBackupFailed = true
+                                            fullBackupNotice = "Export failed: ${it.message ?: "unknown error"}"
+                                        }
+                                    }
+                                }
+                            )
+                            TvButton(
+                                label = "RESTORE FULL BACKUP .JSON",
+                                glyph = "⇧",
+                                style = TvButtonStyle.PRIMARY,
+                                enabled = !fullBackupBusy,
+                                onClick = {
+                                    fullBackupImport.launch(
+                                        arrayOf("application/json", "text/plain", "*/*")
+                                    )
+                                }
+                            )
+                        }
+                        fullBackupNotice?.let { notice ->
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                notice,
+                                color = if (fullBackupFailed) Cinema.Offline else Cinema.Online,
+                                fontSize = 11.sp
+                            )
+                        }
+                        }
+                        SettingsGroup("Settings transfer", hint = "JSON FILE") {
+                        Text(
+                            "Export only the app configuration — access, appearance, playback, " +
+                                "network, decoder and addons — as a JSON file, or restore a previous " +
+                                "settings export.",
+                            color = Cinema.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            TvButton(
+                                label = "EXPORT SETTINGS .JSON",
+                                glyph = "⇩",
+                                style = TvButtonStyle.SECONDARY,
+                                onClick = {
+                                    val json = settingsJson(settings)
+                                    scope.launch {
+                                        val result = runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                JsonBackup.writeToDownloads(
+                                                    context,
+                                                    "cinema-settings-${JsonBackup.timestamp()}.json",
+                                                    json
+                                                )
+                                            }
+                                        }
+                                        result.onSuccess {
+                                            backupFailed = false
+                                            backupNotice = "Settings exported → $it"
+                                        }.onFailure {
+                                            backupFailed = true
+                                            backupNotice = "Export failed: ${it.message ?: "unknown error"}"
+                                        }
+                                    }
+                                }
+                            )
+                            TvButton(
+                                label = "IMPORT SETTINGS .JSON",
+                                glyph = "⇧",
+                                style = TvButtonStyle.PRIMARY,
+                                onClick = {
+                                    settingsImport.launch(
+                                        arrayOf("application/json", "text/plain", "*/*")
+                                    )
+                                }
+                            )
+                        }
+                        backupNotice?.let { notice ->
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                notice,
+                                color = if (backupFailed) Cinema.Offline else Cinema.Online,
+                                fontSize = 11.sp
+                            )
+                        }
+                        }
+                        SettingsGroup("Scope & restore") {
+                        Text(
+                            "The settings export contains your TMDB key, proxy URL, PIN hash and " +
+                                "addon list. Keep the file private.",
+                            color = Cinema.TextMuted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "Restoring settings replaces only the current settings immediately. " +
+                                "Profiles, playlists, favorites and history stay — use Full backup " +
+                                "above to move all app data.",
+                            color = Cinema.TextMuted,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                        }
+                        SettingsGroup(
+                            "Diagnostics",
+                            hint = "${players.size} PLAYERS DETECTED"
+                        ) {
+                        FieldLabel("External player hand-off")
+                        Text(
+                            if (players.isEmpty()) {
+                                "No external video players detected. Install any video player " +
+                                    "(Just Player, VLC, MPV, MX Player, …); the system chooser still opens from " +
+                                    "OPEN WITH inside the player."
+                            } else {
+                                "OPEN WITH inside the player lists the system chooser first, then " +
+                                    players.joinToString { it.label } +
+                                    ". The app player pauses and resumes where it left off when you " +
+                                    "come back. Streams carrying headers are relayed on-device so " +
+                                    "players that ignore the header list still play them."
+                            },
+                            color = Cinema.TextMuted,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            TvButton(
+                                label = "PREVIEW HLS",
+                                icon = AppIcon.PLAY,
+                                style = TvButtonStyle.SECONDARY,
+                                onClick = { onPreviewStream(HLS_SAMPLE, "HLS Sample Stream") }
+                            )
+                            TvButton(
+                                label = "PREVIEW DASH",
+                                icon = AppIcon.PLAY,
+                                style = TvButtonStyle.SECONDARY,
+                                onClick = { onPreviewStream(DASH_SAMPLE, "MPEG-DASH Sample Stream") }
+                            )
+                        }
+                        }
                     }
                     SettingsSection.ABOUT -> {
                         val release = update.release

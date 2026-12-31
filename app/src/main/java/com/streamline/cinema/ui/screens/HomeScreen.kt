@@ -55,6 +55,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -73,7 +78,9 @@ import com.streamline.cinema.CinemaViewModel
 import com.streamline.cinema.StreamLineApp
 import com.streamline.cinema.data.LiveContinueStore
 import com.streamline.cinema.data.CatalogItem
+import com.streamline.cinema.data.ProviderTile
 import com.streamline.cinema.data.WatchProgress
+import com.streamline.cinema.data.curatedProviders
 import com.streamline.cinema.ui.player.liveContinueAllowed
 import com.streamline.cinema.data.sortedByNewest
 import com.streamline.cinema.ui.AppTab
@@ -98,6 +105,7 @@ import com.streamline.cinema.ui.LocalPosterStyle
 import com.streamline.cinema.ui.PosterCard
 import com.streamline.cinema.ui.PosterImage
 import com.streamline.cinema.ui.PosterRow
+import com.streamline.cinema.ui.ProviderRow
 import com.streamline.cinema.ui.ResumeBadge
 import com.streamline.cinema.ui.SectionHeader
 import com.streamline.cinema.ui.SkeletonRail
@@ -105,6 +113,7 @@ import com.streamline.cinema.ui.TvButton
 import com.streamline.cinema.ui.TvButtonStyle
 import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.focusScale
+import com.streamline.cinema.ui.isActivateKey
 import com.streamline.cinema.ui.formatRuntime
 import com.streamline.cinema.ui.glassSurface
 import kotlinx.coroutines.delay
@@ -115,6 +124,7 @@ fun HomeScreen(
     onOpenDetail: (CatalogItem) -> Unit,
     onPlay: (CatalogItem, Int?, Int?, String?) -> Unit,
     onContinueLive: (String) -> Unit = {},
+    onOpenProvider: (ProviderTile) -> Unit = {},
     onNavigate: (AppTab) -> Unit,
     onOpenProfiles: () -> Unit,
     entryFocus: FocusRequester,
@@ -133,6 +143,8 @@ fun HomeScreen(
     val approvedIds by vm.kidsMode.approved.collectAsState()
     val live by vm.live.collectAsState()
     val enriching by vm.enrichingTitle.collectAsState()
+    val providerLogos by vm.providerLogos.collectAsState()
+    val showProviders = settings.hasTmdbAccess
 
     val gridScroll = rememberScreenScrollState("home.scroll")
     val rowFocusRegistry = remember { mutableStateMapOf<String, List<FocusRequester>>() }
@@ -254,7 +266,14 @@ fun HomeScreen(
     LaunchedEffect(heroPicks.firstOrNull()?.key, focusSignal, focusReady) {
         if (!focusReady) return@LaunchedEffect
         val forced = focusSignal != handledSignal
-        val returningSurface = focusMemory.lastSurface?.takeIf { it.startsWith("home.") }
+        val lastSurface = focusMemory.lastSurface
+        val returningSurface = when {
+            lastSurface?.startsWith("home.") == true -> lastSurface
+            // Back from a provider page lands on the provider tile it came from.
+            lastSurface?.startsWith("provider.") == true &&
+                focusMemory.recall("home.providers") != null -> "home.providers"
+            else -> null
+        }
         handledSignal = focusSignal
         if (returningSurface != null && !forced) {
             delay(160)
@@ -273,6 +292,7 @@ fun HomeScreen(
     // Rails are rebuilt whenever the profile's library changes; the VM dedupes
     // the network-backed "Because you watched" rail by anchor and profile.
     LaunchedEffect(library.size, progress.size) { vm.refreshRecommendations() }
+    LaunchedEffect(settings.hasTmdbAccess) { vm.loadProviderLogos() }
 
     Box(
         Modifier
@@ -542,6 +562,25 @@ fun HomeScreen(
                 onAction = { onNavigate(AppTab.MOVIES) },
                 focusSurface = "home.because",
                 upFocusRow = if (hasPlayingToday) "home.playingToday" else "home.new",
+                downFocusRow = if (showProviders) "home.providers" else null,
+                rowFocusRegistry = rowFocusRegistry
+            )
+        }
+
+        if (showProviders) {
+            val providersUpRow = when {
+                home.becauseTitle != null && home.because.isNotEmpty() -> "home.because"
+                hasPlayingToday -> "home.playingToday"
+                home.newReleases.isNotEmpty() -> "home.new"
+                home.top10.isNotEmpty() -> "home.top10"
+                else -> null
+            }
+            ProviderRow(
+                providers = curatedProviders,
+                logoFor = { provider -> providerLogos[provider.id] },
+                onProviderClick = onOpenProvider,
+                subtitle = "Movies and TV shows on each service · US catalog",
+                upFocusRow = providersUpRow,
                 rowFocusRegistry = rowFocusRegistry
             )
         }
@@ -550,8 +589,7 @@ fun HomeScreen(
         HomeFooter(
             enriching = enriching,
             pending = pendingEnrichment,
-            total = library.size,
-            onSettings = { onNavigate(AppTab.SETTINGS) }
+            total = library.size
         )
         }
 
@@ -946,8 +984,7 @@ private fun LibraryHint(onImport: () -> Unit) {
 private fun HomeFooter(
     enriching: String?,
     pending: Int,
-    total: Int,
-    onSettings: () -> Unit
+    total: Int
 ) {
     Row(
         modifier = Modifier
@@ -972,8 +1009,6 @@ private fun HomeFooter(
             color = Cinema.TextMuted,
             fontSize = 11.sp
         )
-        Spacer(Modifier.weight(1f))
-        TvButton("SETTINGS", onSettings, style = TvButtonStyle.GHOST, compact = true)
     }
 }
 
@@ -1001,6 +1036,19 @@ private fun LiveContinueCard(
                 if (it.isFocused) sounds.focus()
             }
             .focusable()
+            .onKeyEvent { event ->
+                if (!isActivateKey(event.key)) return@onKeyEvent false
+                when (event.type) {
+                    KeyEventType.KeyDown -> true
+                    KeyEventType.KeyUp -> {
+                        runCatching { cardFocus.requestFocus() }
+                        sounds.select()
+                        onClick()
+                        true
+                    }
+                    else -> false
+                }
+            }
             .clickable {
                 runCatching { cardFocus.requestFocus() }
                 sounds.select()

@@ -3220,9 +3220,27 @@ fun PlayerScreen(
 
     LaunchedEffect(nativeError, options.size, searchInProgress) {
         if (nativeError == null) return@LaunchedEffect
-        // Do not auto-switch away from the error panel; the viewer chooses
-        // when to move on with the TRY NEXT SOURCE button.
-        failoverNote = if (searchInProgress) "Searching more sources…" else null
+        if (!isLive) {
+            // Movies and shows stay on the error panel; the viewer moves on
+            // with the TRY NEXT SOURCE button.
+            failoverNote = if (searchInProgress) "Searching more sources…" else null
+            return@LaunchedEffect
+        }
+        // A live channel switches to its next source by itself so the viewer
+        // does not have to leave the stream to keep watching.
+        if (searchInProgress) {
+            // Still probing sources: do not declare every source dead yet.
+            failoverNote = "Searching more sources…"
+            return@LaunchedEffect
+        }
+        val failedAt = optionIndex
+        delay(400)
+        if (optionIndex != failedAt || networkRecoveryBusy) return@LaunchedEffect
+        if (attemptFailover()) {
+            nativeError = null
+        } else {
+            failoverNote = if (options.size > 1) "All ${options.size} sources failed" else null
+        }
     }
 
     val playFocus = remember { FocusRequester() }
@@ -4702,8 +4720,9 @@ fun PlayerScreen(
         }
 
         val failure = if (exitRequested) null else nativeError
-        val hasNextSource = failure != null && nextFailoverIndex() != null
         if (failure != null) {
+            // Live switches source on its own; the button is for movies and shows.
+            val hasNextSource = !isLive && nextFailoverIndex() != null
             Box(
                 Modifier
                     .fillMaxSize()

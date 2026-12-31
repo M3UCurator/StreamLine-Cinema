@@ -1,3 +1,9 @@
+# StreamLine Cinema v12.220
+
+## New in 12.220 — Live failover fix
+
+- **Live channels switch source again.** When the error panel shows on a live channel, the player switches to the next source by itself. Movies and shows keep the TRY NEXT SOURCE button.
+
 # StreamLine Cinema v12.219
 
 ## New in 12.219 — Browse by Provider

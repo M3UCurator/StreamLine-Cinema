@@ -1,3 +1,9 @@
+# StreamLine Cinema v12.222
+
+## New in 12.222 — User accent colour
+
+- **Accent colour setting.** Settings -> Appearance now has an Accent colour field. Enter any hex colour (e.g. #F4B942) and press APPLY to recolour the app; RESET returns to the default.
+
 # StreamLine Cinema v12.221
 
 ## New in 12.221 — Solid Material surfaces and system accent

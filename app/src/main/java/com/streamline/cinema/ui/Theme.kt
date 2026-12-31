@@ -223,9 +223,49 @@ object CinemaDimens {
  *  scrim                          Color(0xFF07080D)
  */
 @Composable
-fun CinemaTheme(content: @Composable () -> Unit) {
+fun CinemaTheme(accentColor: String = "", content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val colorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val userAccent = runCatching { android.graphics.Color.parseColor(accentColor) }.getOrNull()
+    val colorScheme = if (userAccent != null) {
+        darkColorScheme(
+            primary = Color(userAccent),
+            onPrimary = Color(0xFF07080D),
+            primaryContainer = Color(userAccent).copy(alpha = 0.7f),
+            onPrimaryContainer = Color(0xFFF2F4F8),
+            secondary = Color(0xFFE94560),
+            onSecondary = Color.White,
+            secondaryContainer = Color(0xFF222736),
+            onSecondaryContainer = Color(0xFFF2F4F8),
+            tertiary = Color(0xFF01B4E4),
+            onTertiary = Color(0xFF07080D),
+            tertiaryContainer = Color(0xFF181C27),
+            onTertiaryContainer = Color(0xFFF2F4F8),
+            background = Color(0xFF07080D),
+            onBackground = Color(0xFFF2F4F8),
+            surface = Color(0xFF11141C),
+            onSurface = Color(0xFFF2F4F8),
+            surfaceVariant = Color(0xFF181C27),
+            onSurfaceVariant = Color(0xFFCFD6E4),
+            surfaceTint = Color(userAccent),
+            surfaceBright = Color(0xFF222736),
+            surfaceContainerLowest = Color(0xFF07080D),
+            surfaceContainerLow = Color(0xFF0C0E15),
+            surfaceContainer = Color(0xFF11141C),
+            surfaceContainerHigh = Color(0xFF181C27),
+            surfaceContainerHighest = Color(0xFF222736),
+            surfaceDim = Color(0xFF07080D),
+            outline = Color(0xFF2A3040),
+            outlineVariant = Color(0xFF222736),
+            error = Color(0xFFE5484D),
+            onError = Color.White,
+            errorContainer = Color(0xFF181C27),
+            onErrorContainer = Color(0xFFF2F4F8),
+            inverseSurface = Color(0xFFF2F4F8),
+            inverseOnSurface = Color(0xFF07080D),
+            inversePrimary = Color(userAccent).copy(alpha = 0.7f),
+            scrim = Color(0xFF07080D)
+        )
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         dynamicDarkColorScheme(context)
     } else {
         darkColorScheme(

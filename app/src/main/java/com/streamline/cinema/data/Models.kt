@@ -541,7 +541,9 @@ data class AppSettings(
      * Overrides the device's low-RAM detection for buffer sizing: null follows
      * the hardware, true forces low-RAM buffers, false forces standard buffers.
      */
-    val lowRamOverride: Boolean? = null
+    val lowRamOverride: Boolean? = null,
+    /** User-selected accent colour as #RRGGBB; blank follows system/fixed accent. */
+    val accentColor: String = ""
 ) {
     val hasTmdbAccess: Boolean get() = tmdbApiKey.isNotBlank() || proxyBaseUrl.isNotBlank()
 
@@ -660,6 +662,7 @@ data class AppSettings(
         put("preferLanguageSources", preferLanguageSources)
         put("autoUpdateCheck", autoUpdateCheck)
         lowRamOverride?.let { put("lowRamOverride", it) }
+        if (accentColor.isNotBlank()) put("accentColor", accentColor)
     }
 
     companion object {
@@ -728,7 +731,8 @@ data class AppSettings(
                 languageRule = LanguageRule.from(o.stringOrNull("languageRule")),
                 preferLanguageSources = o.optBoolean("preferLanguageSources", true),
                 autoUpdateCheck = o.optBoolean("autoUpdateCheck", true),
-                lowRamOverride = if (o.has("lowRamOverride")) o.optBoolean("lowRamOverride") else null
+                lowRamOverride = if (o.has("lowRamOverride")) o.optBoolean("lowRamOverride") else null,
+                accentColor = o.optString("accentColor")
             ).normalized()
         }
     }

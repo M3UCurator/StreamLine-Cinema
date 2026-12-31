@@ -853,6 +853,41 @@ fun SettingsScreen(
                                 }
                             )
                         }
+                        SettingsGroup("Accent colour", hint = if (settings.accentColor.isBlank()) "DEFAULT" else settings.accentColor) {
+                            var accentDraft by remember(settings.accentColor) { mutableStateOf(settings.accentColor) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    FieldLabel("Accent colour (hex, e.g. #F4B942)")
+                                    TvTextField(
+                                        value = accentDraft,
+                                        onValueChange = { accentDraft = it },
+                                        placeholder = "#F4B942"
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TvButton(
+                                    label = "APPLY",
+                                    icon = AppIcon.CHECK,
+                                    style = TvButtonStyle.PRIMARY,
+                                    compact = true,
+                                    onClick = {
+                                        vm.saveSettings { it.copy(accentColor = accentDraft.trim()) }
+                                    }
+                                )
+                                TvButton(
+                                    label = "RESET",
+                                    icon = AppIcon.CLOSE,
+                                    style = TvButtonStyle.GHOST,
+                                    compact = true,
+                                    onClick = {
+                                        accentDraft = ""
+                                        vm.saveSettings { it.copy(accentColor = "") }
+                                    }
+                                )
+                            }
+                        }
                         SettingsGroup("Interface") {
                             SettingsToggleRow(
                                 label = "UI sound effects",

@@ -10,6 +10,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import com.streamline.cinema.data.SettingsStore
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -25,7 +27,8 @@ class MainActivity : CinemaActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enterImmersive()
         setContent {
-            CinemaTheme {
+            val settings by (application as StreamLineApp).container.settingsStore.settings.collectAsState()
+            CinemaTheme(accentColor = settings.accentColor) {
                 // Remembered so a configuration change does not replay the
                 // intro; only a fresh launch shows it.
                 var splashDone by rememberSaveable { mutableStateOf(false) }

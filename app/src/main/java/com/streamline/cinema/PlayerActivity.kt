@@ -1,5 +1,8 @@
 package com.streamline.cinema
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -15,6 +18,7 @@ import com.streamline.cinema.data.LiveChannel
 import com.streamline.cinema.data.PlaybackHandoff
 import com.streamline.cinema.data.StreamMeta
 import com.streamline.cinema.data.StreamUrls
+import com.streamline.cinema.StreamLineApp
 import com.streamline.cinema.ui.CinemaTheme
 import com.streamline.cinema.ui.player.PlayerScreen
 import org.json.JSONObject
@@ -125,7 +129,8 @@ class PlayerActivity : CinemaActivity() {
         val channelIndex = intent.getIntExtra(EXTRA_CHANNEL_INDEX, -1)
 
         setContent {
-            CinemaTheme {
+            val settings by (application as StreamLineApp).container.settingsStore.settings.collectAsState()
+            CinemaTheme(accentColor = settings.accentColor) {
                 PlayerScreen(
                     item = item,
                     season = season,

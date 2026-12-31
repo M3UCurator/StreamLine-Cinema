@@ -126,6 +126,7 @@ internal class OsdOverflowItem(
     val value: String? = null,
     val closesMenu: Boolean = false,
     val testTag: String? = null,
+    val section: String? = null,
     val onSelect: () -> Unit
 )
 
@@ -1014,6 +1015,7 @@ private fun OsdOverflowMenu(
             delay(if (attempt == 0) 60L else OSD_FOCUS_RETRY_MS)
         }
     }
+    var lastSection: String? = null
     Column(
         modifier
             .fillMaxWidth(0.44f)
@@ -1026,6 +1028,16 @@ private fun OsdOverflowMenu(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         items.forEachIndexed { index, item ->
+            if (item.section != null && item.section != lastSection) {
+                lastSection = item.section
+                Text(
+                    text = item.section.uppercase(),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 4.dp)
+                )
+            }
             OsdOverflowRow(
                 item = item,
                 focusRequester = focusRequesters[index],

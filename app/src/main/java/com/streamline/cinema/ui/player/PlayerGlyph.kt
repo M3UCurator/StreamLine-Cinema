@@ -29,7 +29,7 @@ internal enum class PlayerGlyph {
     BACK, PLAY, PAUSE, PREVIOUS, NEXT, REWIND, FORWARD,
     SUBTITLES, DECODER, MORE,
     INFO, EXTERNAL, AUDIO, BOOST, STEREO, SOURCES, PIP, LOCK, RELOAD,
-    ASPECT, SPEED, TUNE, STATS
+    ASPECT, SPEED, TUNE, STATS, NETWORK, GUIDE, TIMER
 }
 
 /** Vector glyphs drawn in code so the player adds no icon dependency to the APK. */
@@ -246,6 +246,24 @@ private fun DrawScope.drawGlyph(glyph: PlayerGlyph, tint: Color) {
             drawRoundRect(tint, at(0.44f, 0.34f), Size(w * 0.12f, h * 0.46f), CornerRadius(sw * 0.4f))
             drawRoundRect(tint, at(0.68f, 0.18f), Size(w * 0.12f, h * 0.62f), CornerRadius(sw * 0.4f))
         }
+        PlayerGlyph.NETWORK -> {
+            // Signal bars.
+            drawRoundRect(tint, at(0.16f, 0.62f), Size(w * 0.16f, h * 0.22f), CornerRadius(sw * 0.4f))
+            drawRoundRect(tint, at(0.42f, 0.44f), Size(w * 0.16f, h * 0.4f), CornerRadius(sw * 0.4f))
+            drawRoundRect(tint, at(0.68f, 0.24f), Size(w * 0.16f, h * 0.6f), CornerRadius(sw * 0.4f))
+        }
+        PlayerGlyph.GUIDE -> {
+            drawRoundRect(tint, at(0.18f, 0.18f), Size(w * 0.64f, h * 0.64f), CornerRadius(sw * 0.6f), style = Stroke(sw))
+            drawLine(tint, at(0.5f, 0.18f), at(0.5f, 0.82f), sw * 0.7f, StrokeCap.Round)
+            drawLine(tint, at(0.28f, 0.34f), at(0.42f, 0.34f), sw * 0.7f, StrokeCap.Round)
+            drawLine(tint, at(0.58f, 0.34f), at(0.72f, 0.34f), sw * 0.7f, StrokeCap.Round)
+        }
+        PlayerGlyph.TIMER -> {
+            drawCircle(tint, w * 0.38f, at(0.5f, 0.5f), style = Stroke(sw))
+            drawLine(tint, at(0.5f, 0.5f), at(0.5f, 0.22f), sw, StrokeCap.Round)
+            drawLine(tint, at(0.5f, 0.5f), at(0.72f, 0.5f), sw, StrokeCap.Round)
+        }
+
     }
 }
 

@@ -1,3 +1,12 @@
+# StreamLine Cinema v12.225
+
+## New in 12.225 — Overflow menu grouping and Audio panel
+
+- **Overflow menu grouping.** Overflow items are grouped into sections with unique icons.
+- **Confirmation dialog.** Destructive actions ask for confirmation.
+- **Network submenu.** Reset network and Wi-Fi settings combined into one Network panel.
+- **Audio panel.** Refined section order and spacing.
+
 # StreamLine Cinema v12.224
 
 ## New in 12.224 — Overflow menu migration

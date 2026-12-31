@@ -219,7 +219,7 @@ private val AspectCycle = listOf(
     AspectMode.FIT, AspectMode.STRETCH, AspectMode.CROP, AspectMode.R16_9
 )
 
-private enum class OsdPanel { SUBTITLES, TOOLS, QUALITY, TRANSPORT, INFO, STATS }
+private enum class OsdPanel { SUBTITLES, TOOLS, QUALITY, TRANSPORT, INFO, STATS, NETWORK }
 
 private enum class OsdFocus { PLAY, TIMELINE, SKIP, BACK, MORE, CHANNELS }
 
@@ -623,6 +623,8 @@ fun PlayerScreen(
     var interaction by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf<OsdPanel?>(null) }
     var showEpgInfo by remember { mutableStateOf(false) }
+    var overflowConfirm by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var overflowConfirmText by remember { mutableStateOf("") }
     var channelSidebarOpen by remember { mutableStateOf(false) }
     var channelSidebarOpenToken by remember { mutableStateOf(0) }
     var osdFocusTarget by remember { mutableStateOf(OsdFocus.PLAY) }
@@ -5065,71 +5067,61 @@ fun PlayerScreen(
                         value: String? = null,
                         closesMenu: Boolean = false,
                         testTag: String? = null,
+                        section: String? = null,
                         onSelect: () -> Unit
                     ) {
-                        rows += OsdOverflowItem(glyph, label, value, closesMenu, testTag, onSelect)
+                        rows += OsdOverflowItem(glyph, label, value, closesMenu, testTag, section, onSelect)
                     }
-                    row(
-                        glyph = PlayerGlyph.SOURCES,
-                        label = "Playback source",
-                        value = current?.name ?: "Auto",
-                        closesMenu = true
-                    ) {
+                    fun confirm(label: String, action: () -> Unit) {
+                        overflowConfirmText = label
+                        overflowConfirm = action
+                    }
+                    // Playback
+                    row(PlayerGlyph.SOURCES, "Playback source", current?.name ?: "Auto", closesMenu = true, section = "Playback") {
                         showPicker = true
                         interaction++
                     }
-                    row(PlayerGlyph.DECODER, "Playback engine", engineLabel(settings.playbackEngine)) {
+                    row(PlayerGlyph.DECODER, "Playback engine", engineLabel(settings.playbackEngine), section = "Playback") {
                         cycleEngine()
                     }
-                    row(
-                        glyph = PlayerGlyph.EXTERNAL,
-                        label = "Open in external player",
-                        closesMenu = true
-                    ) { openOpenWith() }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        row(PlayerGlyph.PIP, "Picture in picture", closesMenu = true) { enterPip() }
-                    }
-                    if (proxyCapable) {
-                        row(
-                            glyph = PlayerGlyph.SOURCES,
-                            label = "Stream route",
-                            value = when {
-                                transportMode == TransportMode.DIRECT -> "Direct"
-                                transportMode == TransportMode.PROXY -> "Proxy"
-                                proxyStreamId != null -> "Auto · Proxy"
-                                else -> "Auto · Direct"
-                            }
-                        ) {
-                            panel = OsdPanel.TRANSPORT
-                            interaction++
-                        }
-                    }
-                    if (!isLive) {
-                        row(PlayerGlyph.SPEED, "Playback speed", speedLabel(playbackSpeed)) {
-                            cyclePlaybackSpeed()
-                        }
-                    }
                     if (qualityVisible) {
-                        row(PlayerGlyph.DECODER, "Stream quality", qualityBadge) {
+                        row(PlayerGlyph.ASPECT, "Stream quality", qualityBadge, section = "Playback") {
                             panel = OsdPanel.QUALITY
                             interaction++
                         }
                     }
-                    row(
-                        glyph = PlayerGlyph.AUDIO,
-                        label = "Audio & sound",
-                        value = audioChoices.firstOrNull { it.isSelected }?.label ?: "Auto"
-                    ) {
+                    if (!isLive) {
+                        row(PlayerGlyph.SPEED, "Playback speed", speedLabel(playbackSpeed), section = "Playback") {
+                            cyclePlaybackSpeed()
+                        }
+                    }
+                    row(PlayerGlyph.EXTERNAL, "Open in external player", closesMenu = true, section = "Playback") { openOpenWith() }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        row(PlayerGlyph.PIP, "Picture in picture", closesMenu = true, section = "Playback") { enterPip() }
+                    }
+                    // Audio
+                    row(PlayerGlyph.AUDIO, "Audio & sound", audioChoices.firstOrNull { it.isSelected }?.label ?: "Auto", section = "Audio") {
                         panel = OsdPanel.TOOLS
                         interaction++
                     }
+                    row(PlayerGlyph.SUBTITLES, "Subtitles", if (!dropSubtitles) "On" else "Off", section = "Audio") {
+                        panel = OsdPanel.SUBTITLES
+                        interaction++
+                    }
+                    // Stream
+                    if (proxyCapable) {
+                        row(PlayerGlyph.BOOST, "Stream route", when {
+                            transportMode == TransportMode.DIRECT -> "Direct"
+                            transportMode == TransportMode.PROXY -> "Proxy"
+                            proxyStreamId != null -> "Auto · Proxy"
+                            else -> "Auto · Direct"
+                        }, section = "Stream") {
+                            panel = OsdPanel.TRANSPORT
+                            interaction++
+                        }
+                    }
                     if (isLive) {
-                        row(
-                            glyph = PlayerGlyph.FORWARD,
-                            label = "Jump to live",
-                            value = "Live edge",
-                            closesMenu = true
-                        ) {
+                        row(PlayerGlyph.FORWARD, "Jump to live", "Live edge", closesMenu = true, section = "Stream") {
                             liveResumeHeld = false
                             if (jumpToLiveEdge(playerOrNull, isLive, userRequested = true)) {
                                 healthResetToken++
@@ -5138,60 +5130,65 @@ fun PlayerScreen(
                             interaction++
                         }
                     }
-                    row(PlayerGlyph.RELOAD, "Reload stream", closesMenu = true) {
-                        pendingSeekMs = if (isLive) null else resumePosition().takeIf { it > 1_000 }
-                        reconnectAttempt = 0
-                        reconnectNotice = null
-                        retryPlanMs = null
-                        reloadToken++
-                        interaction++
+                    row(PlayerGlyph.RELOAD, "Reload stream", closesMenu = true, section = "Stream") {
+                        confirm("Reload the stream?") {
+                            pendingSeekMs = if (isLive) null else resumePosition().takeIf { it > 1_000 }
+                            reconnectAttempt = 0
+                            reconnectNotice = null
+                            retryPlanMs = null
+                            reloadToken++
+                            interaction++
+                        }
                     }
-                    row(PlayerGlyph.INFO, "Stream info", "Codec & bitrate") {
+                    // Info
+                    row(PlayerGlyph.INFO, "Stream info", "Codec & bitrate", section = "Info") {
                         panel = OsdPanel.INFO
                         interaction++
                     }
-                    row(PlayerGlyph.STATS, "Stats for nerds", "Live counters") {
+                    row(PlayerGlyph.STATS, "Stats for nerds", "Live counters", section = "Info") {
                         panel = OsdPanel.STATS
                         interaction++
                     }
                     if (isLive) {
-                        row(
-                            glyph = PlayerGlyph.INFO,
-                            label = "Program guide",
-                            closesMenu = true,
-                            testTag = "overflow-program-guide"
-                        ) {
+                        row(PlayerGlyph.GUIDE, "Program guide", closesMenu = true, testTag = "overflow-program-guide", section = "Info") {
                             showEpgInfo = true
                         }
                     }
-                    row(
-                        glyph = PlayerGlyph.RELOAD,
-                        label = "Reset network",
-                        closesMenu = true,
-                        testTag = "overflow-reset-network"
-                    ) {
-                        if (!networkRecoveryBusy) startNetworkReset(false)
-                    }
-                    row(
-                        glyph = PlayerGlyph.EXTERNAL,
-                        label = "Wi-Fi settings",
-                        closesMenu = true,
-                        testTag = "overflow-wifi-settings"
-                    ) {
-                        if (!networkRecoveryBusy) openNetworkSettings()
-                    }
-                    row(
-                        glyph = PlayerGlyph.INFO,
-                        label = "Sleep timer",
-                        value = sleepTimerLabel
-                    ) {
+                    row(PlayerGlyph.TIMER, "Sleep timer", sleepTimerLabel, section = "Info") {
                         cycleSleepTimer()
                     }
-                    row(PlayerGlyph.LOCK, "Lock controls", closesMenu = true) { lockControls() }
+                    // Network
+                    row(PlayerGlyph.NETWORK, "Network", closesMenu = false, testTag = "overflow-network", section = "Network") {
+                        panel = OsdPanel.NETWORK
+                        interaction++
+                    }
+                    // System
+                    row(PlayerGlyph.LOCK, "Lock controls", closesMenu = true, section = "System") { lockControls() }
                     rows
                 },
                 modifier = Modifier.fillMaxSize()
             )
+            }
+        }
+        if (overflowConfirm != null) {
+            Dialog(onDismissRequest = { overflowConfirm = null }) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .clip(RoundedCornerShape(CinemaDimens.CardRadius))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(overflowConfirmText, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TvButton(label = "CONFIRM", style = TvButtonStyle.PRIMARY, compact = true, onClick = {
+                            overflowConfirm?.invoke()
+                            overflowConfirm = null
+                        })
+                        TvButton(label = "CANCEL", style = TvButtonStyle.GHOST, compact = true, onClick = { overflowConfirm = null })
+                    }
+                }
             }
         }
         if (showEpgInfo) {
@@ -5342,6 +5339,7 @@ fun PlayerScreen(
                 OsdPanel.TRANSPORT -> "Stream route"
                 OsdPanel.INFO -> "Stream info"
                 OsdPanel.STATS -> "Playback stats"
+                OsdPanel.NETWORK -> "Network"
             },
             onDismiss = {
                 panel = null
@@ -5518,32 +5516,6 @@ fun PlayerScreen(
                     }
                 }
                 OsdPanel.TOOLS -> {
-                    SectionRow("Disable / override")
-                    Chip(
-                        label = if (dropSubtitles) "Subtitles dropped" else "Drop subtitles",
-                        selected = dropSubtitles,
-                        onClick = {
-                            if (dropSubtitles) enableCaptions() else selectText(null)
-                        }
-                    )
-                    Chip(
-                        label = "Lock touch / controls",
-                        selected = osd.locked,
-                        onClick = { lockControls() }
-                    )
-                    Chip(
-                        label = if (gesturesEnabled) "Gestures enabled" else "Gestures overridden",
-                        selected = !gesturesEnabled,
-                        onClick = {
-                            gesturesEnabled = !gesturesEnabled
-                            interaction++
-                        }
-                    )
-                    Text(
-                        "Gestures drive tap-to-show and drag-to-seek. Locking hides every control until you hold the unlock key.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp
-                    )
                     SectionRow("Audio track")
                     Chip(
                         label = "Auto · ABR preferred",
@@ -5564,25 +5536,6 @@ fun PlayerScreen(
                         label = "Stereo downmix " + if (settings.forceStereoDownmix) "ON" else "OFF",
                         selected = settings.forceStereoDownmix,
                         onClick = { toggleStereoDownmix() }
-                    )
-                    SectionRow("Picture & sound")
-                    StepperRow(
-                        label = "Brightness",
-                        value = "${(brightness * 100).toInt()}%",
-                        onDecrease = { brightness = (brightness - 0.1f).coerceIn(0.3f, 1f) },
-                        onIncrease = { brightness = (brightness + 0.1f).coerceIn(0.3f, 1f) }
-                    )
-                    StepperRow(
-                        label = "Contrast",
-                        value = "${(contrast * 100).toInt()}%",
-                        onDecrease = { contrast = (contrast - 0.1f).coerceIn(0.6f, 1.4f) },
-                        onIncrease = { contrast = (contrast + 0.1f).coerceIn(0.6f, 1.4f) }
-                    )
-                    StepperRow(
-                        label = "Saturation",
-                        value = "${(saturation * 100).toInt()}%",
-                        onDecrease = { saturation = (saturation - 0.1f).coerceIn(0.5f, 1.5f) },
-                        onIncrease = { saturation = (saturation + 0.1f).coerceIn(0.5f, 1.5f) }
                     )
                     SectionRow("Equalizer")
                     WinampEqPreset.AllPresets.chunked(3).forEach { presetRow ->
@@ -5635,6 +5588,51 @@ fun PlayerScreen(
                             "above it makeup gain lifts quiet film dialogue.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp
+                    )
+                    SectionRow("Picture & sound")
+                    StepperRow(
+                        label = "Brightness",
+                        value = "${(brightness * 100).toInt()}%",
+                        onDecrease = { brightness = (brightness - 0.1f).coerceIn(0.3f, 1f) },
+                        onIncrease = { brightness = (brightness + 0.1f).coerceIn(0.3f, 1f) }
+                    )
+                    StepperRow(
+                        label = "Contrast",
+                        value = "${(contrast * 100).toInt()}%",
+                        onDecrease = { contrast = (contrast - 0.1f).coerceIn(0.6f, 1.4f) },
+                        onIncrease = { contrast = (contrast + 0.1f).coerceIn(0.6f, 1.4f) }
+                    )
+                    StepperRow(
+                        label = "Saturation",
+                        value = "${(saturation * 100).toInt()}%",
+                        onDecrease = { saturation = (saturation - 0.1f).coerceIn(0.5f, 1.5f) },
+                        onIncrease = { saturation = (saturation + 0.1f).coerceIn(0.5f, 1.5f) }
+                    )
+                    SectionRow("Disable / override")
+                    Chip(
+                        label = if (dropSubtitles) "Subtitles dropped" else "Drop subtitles",
+                        selected = dropSubtitles,
+                        onClick = {
+                            if (dropSubtitles) enableCaptions() else selectText(null)
+                        }
+                    )
+                    Chip(
+                        label = "Lock touch / controls",
+                        selected = osd.locked,
+                        onClick = { lockControls() }
+                    )
+                    Chip(
+                        label = if (gesturesEnabled) "Gestures enabled" else "Gestures overridden",
+                        selected = !gesturesEnabled,
+                        onClick = {
+                            gesturesEnabled = !gesturesEnabled
+                            interaction++
+                        }
+                    )
+                    Text(
+                        "Gestures drive tap-to-show and drag-to-seek. Locking hides every control until you hold the unlock key.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Chip(
@@ -5917,6 +5915,34 @@ fun PlayerScreen(
                         fontSize = 11.sp
                     )
                 }
+                OsdPanel.NETWORK -> {
+                    TvButton(
+                        label = "RESET NETWORK",
+                        style = TvButtonStyle.SECONDARY,
+                        compact = true,
+                        onClick = {
+                            overflowConfirmText = "Reset the network?"
+                            overflowConfirm = {
+                                if (!networkRecoveryBusy) {
+                                    startNetworkReset(false)
+                                    panel = null
+                                }
+                            }
+                        }
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    TvButton(
+                        label = "WI-FI SETTINGS",
+                        style = TvButtonStyle.SECONDARY,
+                        compact = true,
+                        onClick = {
+                            if (!networkRecoveryBusy) {
+                                openNetworkSettings()
+                                panel = null
+                            }
+                        }
+                    )
+                }
                 OsdPanel.INFO -> {
                     val rows = infoRows
                     if (rows == null) {
@@ -6043,7 +6069,7 @@ private fun SectionRow(label: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 10.sp,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(top = 6.dp)
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
     )
 }
 

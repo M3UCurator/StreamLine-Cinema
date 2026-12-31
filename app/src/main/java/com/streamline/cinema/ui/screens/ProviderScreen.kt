@@ -3,6 +3,7 @@ package com.streamline.cinema.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,8 @@ import com.streamline.cinema.ui.rememberScreenGridState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+
+private val GridGap = 20.dp
 
 /**
  * One provider's US catalog: the movies and TV shows returned by TMDB's
@@ -203,36 +206,45 @@ fun ProviderScreen(
                     actionLabel = "GO BACK",
                     onAction = onBack
                 )
-                else -> LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Adaptive(posterStyle.gridCellWidth),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(22.dp)
-                ) {
-                    itemsIndexed(items, key = { _, item -> item.key + item.source }) { index, item ->
-                        PosterCard(
-                            item = item,
-                            onClick = { onOpenDetail(item) },
-                            focusRequester = if (index == 0) firstCardFocus else null,
-                            upFocus = backFocus,
-                            focusSurface = "provider.${provider.id}"
-                        )
+                else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                    // The column count uses the same rule as GridCells.Adaptive. UP stays
+                    // on the same column in the row above, except on the first row, which
+                    // moves to the BACK button.
+                    val gridColumns = remember(maxWidth, posterStyle.gridCellWidth) {
+                        (((maxWidth + GridGap) / (posterStyle.gridCellWidth + GridGap)).toInt())
+                            .coerceAtLeast(1)
                     }
-                    if (loadingMore) {
-                        item(key = "provider-loading-more", span = { GridItemSpan(maxLineSpan) }) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 20.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    color = Cinema.Gold,
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(28.dp)
-                                )
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Adaptive(posterStyle.gridCellWidth),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
+                        horizontalArrangement = Arrangement.spacedBy(GridGap),
+                        verticalArrangement = Arrangement.spacedBy(22.dp)
+                    ) {
+                        itemsIndexed(items, key = { _, item -> item.key + item.source }) { index, item ->
+                            PosterCard(
+                                item = item,
+                                onClick = { onOpenDetail(item) },
+                                focusRequester = if (index == 0) firstCardFocus else null,
+                                upFocus = if (index < gridColumns) backFocus else null,
+                                focusSurface = "provider.${provider.id}"
+                            )
+                        }
+                        if (loadingMore) {
+                            item(key = "provider-loading-more", span = { GridItemSpan(maxLineSpan) }) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 20.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = Cinema.Gold,
+                                        strokeWidth = 3.dp,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
                             }
                         }
                     }

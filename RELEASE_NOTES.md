@@ -1,3 +1,15 @@
+# StreamLine Cinema v12.219
+
+## New in 12.219 — Browse by Provider
+
+- **Browse by Provider.** Home now has a Browse by Provider row with service logos. Select a service to open a full page of its US movies and TV shows.
+- **More titles as you scroll.** The provider page loads the next page when you scroll near the end of the grid. It keeps your place and your focus while the new titles load.
+- **D-pad UP in provider titles.** UP moves to the poster in the row above, and the grid scrolls to it. Only the first row moves to BACK.
+- **Back returns to the provider.** Leaving a provider page puts focus back on the same provider tile on Home.
+- **Prime Video provider fix.** Prime Video now uses provider id 9.
+- **Rail order.** Playing Today, More Like This and provider titles show current-year titles first, then the newest.
+- **Settings and Home cleanup.** Settings groups are reordered, and the bottom SETTINGS button is gone from Home.
+
 # StreamLine Cinema v12.202
 
 ## New in 12.202 — Sleep timer and cache-at-exit

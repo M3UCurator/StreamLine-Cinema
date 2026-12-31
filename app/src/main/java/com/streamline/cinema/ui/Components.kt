@@ -1597,6 +1597,20 @@ fun ProviderRow(
     val snap = rememberSnapFlingBehavior(lazyListState = rowState)
     val focusMemory = LocalFocusMemory.current
     val tileWidth = style.channelWidth
+    // Re-claim the provider tile the viewer left. Scroll the row to it first
+    // when it is off-screen, then focus it once it is composed and placed.
+    LaunchedEffect(focusSurface, focusMemory.restoreTick(focusSurface)) {
+        val rememberedId = focusMemory.recall(focusSurface)?.toIntOrNull()
+            ?: return@LaunchedEffect
+        val index = providers.indexOfFirst { it.id == rememberedId }
+        if (index < 0) return@LaunchedEffect
+        delay(90)
+        if (rowState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+            rowState.scrollToItem(index)
+            delay(60)
+        }
+        runCatching { requesters.getOrNull(index)?.requestFocus() }
+    }
     Column(modifier.fillMaxWidth().padding(bottom = 26.dp)) {
         SectionHeader(title = "Browse by Provider", subtitle = subtitle)
         LazyRow(
@@ -1614,12 +1628,6 @@ fun ProviderRow(
                 val requester = requesters[index]
                 var focused by remember { mutableStateOf(false) }
                 val sounds = LocalUiSounds.current
-                LaunchedEffect(focusSurface, focusMemory.restoreTick(focusSurface), provider.id) {
-                    if (focusMemory.recall(focusSurface) == provider.id.toString()) {
-                        delay(90)
-                        runCatching { requester.requestFocus() }
-                    }
-                }
                 Column(
                     modifier = Modifier
                         .width(tileWidth)

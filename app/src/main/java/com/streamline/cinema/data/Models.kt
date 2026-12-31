@@ -1024,7 +1024,7 @@ data class ProviderPage(
 /** Services offered in the Home browse row, in display order. */
 val curatedProviders = listOf(
     ProviderTile(8, "Netflix"),
-    ProviderTile(119, "Prime Video"), // Use 119 for non-US regions
+    ProviderTile(9, "Prime Video"),
     ProviderTile(337, "Disney+"),
     ProviderTile(350, "Apple TV+"),
     ProviderTile(15, "Hulu"),

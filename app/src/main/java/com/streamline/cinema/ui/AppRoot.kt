@@ -107,6 +107,8 @@ fun AppRoot(vm: CinemaViewModel) {
 
     fun closeProvider() {
         providerBrowse = null
+        // Back lands on the provider tile the viewer came from.
+        focusMemory.requestRestore("home.providers")
     }
 
     // The gate holds focus while it is open; removing it leaves nothing focused,
@@ -266,7 +268,10 @@ fun AppRoot(vm: CinemaViewModel) {
                             vm = vm,
                             onOpenDetail = { detail = it },
                             onPlay = openPlayer,
-                            onOpenProvider = { providerBrowse = it },
+                            onOpenProvider = { provider ->
+                                focusMemory.record("home.providers", provider.id.toString())
+                                providerBrowse = provider
+                            },
                             onContinueLive = { channelId ->
                                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
                                     // Use the cached channel when possible so OK responds instantly;

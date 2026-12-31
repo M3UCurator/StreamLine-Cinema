@@ -1,3 +1,9 @@
+# StreamLine Cinema v12.224
+
+## New in 12.224 — Overflow menu migration
+
+- **Overflow menu.** Migrated the OSD overflow menu and its rows to solid Material surfaces.
+
 # StreamLine Cinema v12.223
 
 ## New in 12.223 — Accent colour and subtitle provider checks

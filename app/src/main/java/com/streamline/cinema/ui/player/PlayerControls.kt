@@ -4,6 +4,7 @@ import android.view.KeyEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
@@ -75,6 +76,7 @@ import com.streamline.cinema.ui.CinemaDimens
 import com.streamline.cinema.ui.FocusScale
 import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.glassSurface
+import com.streamline.cinema.ui.solidSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -1017,10 +1019,8 @@ private fun OsdOverflowMenu(
             .fillMaxWidth(0.44f)
             .widthIn(max = 380.dp)
             .heightIn(max = 400.dp)
-            .glassSurface(
-                shape = RoundedCornerShape(CinemaDimens.CardRadius),
-                base = MaterialTheme.colorScheme.surfaceContainerHigh
-            )
+            .clip(RoundedCornerShape(CinemaDimens.CardRadius))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .verticalScroll(rememberScrollState())
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1067,7 +1067,7 @@ private fun OsdOverflowRow(
                 left = FocusRequester.Cancel
                 right = FocusRequester.Cancel
             }
-            .glassSurface(
+            .solidSurface(
                 shape = OsdMenuRowShape,
                 focused = focused,
                 scale = FocusScale.ROW,

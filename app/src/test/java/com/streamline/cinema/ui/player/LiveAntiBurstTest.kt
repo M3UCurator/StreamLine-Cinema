@@ -4,6 +4,7 @@ import com.streamline.cinema.data.AppSettings
 import com.streamline.cinema.data.BandwidthCap
 import com.streamline.cinema.data.BufferTier
 import com.streamline.cinema.data.DecoderType
+import com.streamline.cinema.data.StreamQualityPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

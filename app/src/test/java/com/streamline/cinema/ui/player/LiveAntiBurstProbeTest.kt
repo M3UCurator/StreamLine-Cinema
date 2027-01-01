@@ -3,6 +3,7 @@ package com.streamline.cinema.ui.player
 import androidx.media3.common.Player
 import com.streamline.cinema.data.AppSettings
 import com.streamline.cinema.data.DecoderType
+import com.streamline.cinema.data.StreamQualityPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

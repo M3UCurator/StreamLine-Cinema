@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.229
+
+## New in 12.229 — Saved quality preset
+
+- **Remembered Quality pill.** The OSD Quality pill now saves your choice (AUTO, FHD, HD or SD) and uses it on every stream and live channel.
+- **Anti-burst respects your quality.** The live guard keeps the chosen quality's target bitrate: 10 Mbps for FHD, 5 Mbps for HD and 2 Mbps for SD. AUTO still lets the guard lower the bitrate freely.
+
 # StreamLine Cinema v12.228
 
 ## New in 12.228 — Live Continue always plays the live edge

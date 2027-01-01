@@ -129,6 +129,35 @@ enum class QualityLimit(val label: String, val cutoffHeight: Int) {
 }
 
 /**
+ * Quick-toggle stream quality presets for the OSD Quality pill. A preset caps
+ * the player's video track size and bitrate; AUTO removes the preset cap.
+ * [targetBitrateBps] is the bitrate the live anti-burst guard protects so it
+ * never drops playback below the quality the viewer picked.
+ */
+enum class StreamQualityPreset(
+    val badge: String,
+    val maxWidth: Int,
+    val maxHeight: Int,
+    val maxBitrate: Int = Int.MAX_VALUE,
+    val targetBitrateBps: Int = 0
+) {
+    AUTO("AUTO", Int.MAX_VALUE, Int.MAX_VALUE),
+    FHD("FHD", 1920, 1080, targetBitrateBps = 10_000_000),
+    HD("HD", 1280, 720, targetBitrateBps = 5_000_000),
+    SD("SD", 854, 480, targetBitrateBps = 2_000_000);
+
+    fun next(): StreamQualityPreset {
+        val values = entries
+        return values[(ordinal + 1) % values.size]
+    }
+
+    companion object {
+        fun from(raw: String?): StreamQualityPreset =
+            entries.firstOrNull { it.name == raw } ?: AUTO
+    }
+}
+
+/**
  * Ceiling for a source's stated file size. Low-end boxes stall on remux-sized
  * streams, so the cap skips anything heavier than the selected tier. Sources
  * without a size tag still play, and the full list comes back when every source
@@ -464,6 +493,8 @@ data class AppSettings(
     val parentalPinHash: String = "",
     val playbackEngine: PlaybackEngine = PlaybackEngine.AUTO,
     val qualityLimit: QualityLimit = QualityLimit.OFF,
+    /** Last stream quality picked from the OSD Quality pill; reused on every stream. */
+    val streamQualityPreset: StreamQualityPreset = StreamQualityPreset.AUTO,
     /** Skips discovered sources above the stated file size; OFF keeps every source. */
     val sourceSizeLimit: SourceSizeLimit = SourceSizeLimit.OFF,
     /**
@@ -623,6 +654,7 @@ data class AppSettings(
         put("parentalPinHash", parentalPinHash)
         put("playbackEngine", playbackEngine.name)
         put("qualityLimit", qualityLimit.name)
+        put("streamQualityPreset", streamQualityPreset.name)
         put("sourceSizeLimit", sourceSizeLimit.name)
         put("externalVodPlayer", externalVodPlayer)
         put("lowLatency", lowLatency)
@@ -684,6 +716,7 @@ data class AppSettings(
                 playbackEngine = runCatching { PlaybackEngine.valueOf(o.optString("playbackEngine")) }
                     .getOrDefault(PlaybackEngine.AUTO),
                 qualityLimit = QualityLimit.from(o.stringOrNull("qualityLimit")),
+                streamQualityPreset = StreamQualityPreset.from(o.stringOrNull("streamQualityPreset")),
                 sourceSizeLimit = SourceSizeLimit.from(o.stringOrNull("sourceSizeLimit")),
                 externalVodPlayer = o.optString("externalVodPlayer"),
                 lowLatency = o.optBoolean("lowLatency", true),

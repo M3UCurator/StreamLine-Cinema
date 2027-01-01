@@ -162,6 +162,7 @@ import com.streamline.cinema.data.SourceResolution
 import com.streamline.cinema.data.StreamBadgeCatalog
 import com.streamline.cinema.data.StreamKind
 import com.streamline.cinema.data.StreamMeta
+import com.streamline.cinema.data.StreamQualityPreset
 import com.streamline.cinema.data.StreamSearchEvent
 import com.streamline.cinema.data.StreamSearchPhase
 import com.streamline.cinema.data.StreamSearchStep
@@ -772,7 +773,9 @@ fun PlayerScreen(
                 .map { it.key to it.value }
         }
     }
-    var qualityPreset by remember(current?.url) { mutableStateOf(StreamQualityPreset.AUTO) }
+    // The OSD Quality pill choice is a user setting: it survives source changes,
+    // live zaps and app restarts instead of resetting to AUTO on every URL.
+    val qualityPreset = settings.streamQualityPreset
     var onlineSubtitlesOn by remember(current?.url, itemKey) { mutableStateOf(false) }
     // ON · auto is a standing request: a live tune (or a zap on the retained
     // engine) can publish its text groups after the viewer pressed it, and a
@@ -3586,12 +3589,8 @@ fun PlayerScreen(
     // The stream quality limit row shows whenever presets are supported, so a
     // VOD title with several sources can still select a limit and keep it on
     // the pill's preset cycle. Source quality stays as its own row below.
-    // If the ladder or quality limit changes so the selected preset is no
-    // longer offered, fall back to AUTO so the pill and panel match the player.
-    LaunchedEffect(qualityPresetChoices) {
-        if (qualityPreset != StreamQualityPreset.AUTO && qualityPreset !in qualityPresetChoices) {
-            qualityPreset = StreamQualityPreset.AUTO
-        }
+    fun selectQualityPreset(preset: StreamQualityPreset) {
+        settingsStore?.update { it.copy(streamQualityPreset = preset) }
     }
     val qualityBadge = compactQualityBadge(qualityLabel, videoPixelSize)
     LaunchedEffect(qualityBadge) { osd.qualityBadge = qualityBadge }
@@ -4988,7 +4987,7 @@ fun PlayerScreen(
                         // quality preset. ExoPlayer applies the ceiling at once;
                         // VLC and MPV rebuild with the new cap and resume.
                         QualityPillAction.CYCLE_PRESET -> {
-                            qualityPreset = if (exo != null) {
+                            val next = if (exo != null) {
                                 cycleStreamQuality(
                                     exo,
                                     qualityPreset,
@@ -5000,6 +4999,7 @@ fun PlayerScreen(
                             } else {
                                 nextQualityPreset(qualityPresetChoices, qualityPreset)
                             }
+                            selectQualityPreset(next)
                             interaction++
                         }
                         // Never open an empty quality panel.
@@ -5691,7 +5691,7 @@ fun PlayerScreen(
                                         if (qualityPreset == preset) "  ·  ON" else "",
                                     selected = qualityPreset == preset,
                                     onClick = {
-                                        qualityPreset = preset
+                                        selectQualityPreset(preset)
                                         (playerOrNull as? ExoPlayer)?.let { exo ->
                                             applyVideoCeiling(
                                                 exo,
@@ -5715,8 +5715,8 @@ fun PlayerScreen(
                                         "the stream at the new limit; Auto lets the engine use " +
                                         "the full ladder."
                                 isLive ->
-                                    "Caps the live stream at this rendition. ABR can still step " +
-                                        "below it when bandwidth drops; Auto lets it use the full " +
+                                    "Caps the live stream at this rendition and remembers your choice. " +
+                                        "The live guard protects this quality; Auto lets it use the full " +
                                         "ladder."
                                 nativePlayerActive ->
                                     "Caps the stream at this rendition. VLC and MPV reload the " +

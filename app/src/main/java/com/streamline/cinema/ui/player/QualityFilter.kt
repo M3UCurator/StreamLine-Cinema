@@ -1,34 +1,12 @@
 package com.streamline.cinema.ui.player
 
-import androidx.compose.runtime.Immutable
 import androidx.media3.common.C
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import com.streamline.cinema.data.PlaybackOption
 import com.streamline.cinema.data.QualityLimit
 import com.streamline.cinema.data.SourceSizeLimit
-
-/**
- * Quick-toggle stream quality presets for the top-bar Quality pill. A preset
- * caps the player's video track size and bitrate; AUTO removes the preset cap.
- */
-@Immutable
-enum class StreamQualityPreset(
-    val badge: String,
-    val maxWidth: Int,
-    val maxHeight: Int,
-    val maxBitrate: Int = Int.MAX_VALUE
-) {
-    AUTO("AUTO", Int.MAX_VALUE, Int.MAX_VALUE),
-    FHD("FHD", 1920, 1080),
-    HD("HD", 1280, 720),
-    SD("SD", 854, 480);
-
-    fun next(): StreamQualityPreset {
-        val values = entries
-        return values[(ordinal + 1) % values.size]
-    }
-}
+import com.streamline.cinema.data.StreamQualityPreset
 
 /** Distinct supported video heights in a stream, lowest first. */
 internal fun videoTrackHeights(tracks: Tracks?): List<Int> {
@@ -108,12 +86,7 @@ internal fun nativeMpvHlsBitrate(
     profile: PlaybackProfile,
     preset: StreamQualityPreset
 ): String? {
-    val presetCap = when (preset) {
-        StreamQualityPreset.AUTO -> null
-        StreamQualityPreset.FHD -> 10_000_000L
-        StreamQualityPreset.HD -> 5_000_000L
-        StreamQualityPreset.SD -> 2_000_000L
-    }
+    val presetCap = preset.targetBitrateBps.takeIf { it > 0 }?.toLong()
     val explicitCap = preset.maxBitrate.takeIf { it != Int.MAX_VALUE }?.toLong()
     return listOfNotNull(
         profile.mpvHlsBitrate?.toLongOrNull(),
@@ -221,10 +194,19 @@ internal fun effectiveVideoCeiling(
         preset.maxHeight,
         droppedFrameCapHeight.takeIf { it > 0 } ?: Int.MAX_VALUE
     ).minOrNull() ?: Int.MAX_VALUE
+    // AUTO lets the live guard cap freely. A fixed preset keeps the guard at or
+    // above its target bitrate, so it never forces the stream below the quality
+    // picked on the Quality pill; ABR can still step down on a slow line.
+    val guardCap = antiBurstCapBps.takeIf { it > 0 } ?: Int.MAX_VALUE
+    val guardedBitrate = if (preset.targetBitrateBps > 0) {
+        maxOf(guardCap, preset.targetBitrateBps)
+    } else {
+        guardCap
+    }
     val maxBitrate = listOf(
         profile.bandwidthCap.bitsPerSecond.takeIf { it > 0 } ?: Int.MAX_VALUE,
         preset.maxBitrate,
-        antiBurstCapBps.takeIf { it > 0 } ?: Int.MAX_VALUE
+        guardedBitrate
     ).minOrNull() ?: Int.MAX_VALUE
     return VideoCeiling(
         maxWidth = maxWidth,

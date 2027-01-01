@@ -7,6 +7,8 @@ import com.streamline.cinema.data.PlaybackOption
 import com.streamline.cinema.data.QualityLimit
 import com.streamline.cinema.data.SourceSizeLimit
 import com.streamline.cinema.data.StreamMeta
+import com.streamline.cinema.data.StreamQualityPreset
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -397,6 +399,69 @@ class QualityFilterTest {
         assertEquals("5000000", nativeMpvHlsBitrate(capped, StreamQualityPreset.FHD))
         assertEquals("5000000", nativeMpvHlsBitrate(capped, StreamQualityPreset.HD))
         assertEquals("2000000", nativeMpvHlsBitrate(capped, StreamQualityPreset.SD))
+    }
+
+    @Test
+    fun selectedQualityPresetIsStoredInSettingsAndSurvivesJson() {
+        val saved = AppSettings(streamQualityPreset = StreamQualityPreset.HD)
+        assertEquals(StreamQualityPreset.HD, AppSettings.fromJson(saved.toJson()).streamQualityPreset)
+        assertEquals(
+            StreamQualityPreset.AUTO,
+            AppSettings.fromJson(JSONObject()).streamQualityPreset
+        )
+    }
+
+    @Test
+    fun antiBurstGuardStaysOnTheSelectedQualityTarget() {
+        val profile = playbackProfile(
+            settings = AppSettings(),
+            decoder = DecoderType.AUTO,
+            adaptive = true,
+            lowRam = false
+        )
+        // AUTO lets the live guard cap to the measured line rate.
+        assertEquals(
+            1_400_000,
+            effectiveVideoCeiling(
+                StreamQualityPreset.AUTO,
+                profile,
+                antiBurstCapBps = 1_400_000
+            ).maxBitrate
+        )
+        // A fixed OSD preset protects its own target bitrate from the guard.
+        assertEquals(
+            10_000_000,
+            effectiveVideoCeiling(
+                StreamQualityPreset.FHD,
+                profile,
+                antiBurstCapBps = 1_400_000
+            ).maxBitrate
+        )
+        assertEquals(
+            5_000_000,
+            effectiveVideoCeiling(
+                StreamQualityPreset.HD,
+                profile,
+                antiBurstCapBps = 1_400_000
+            ).maxBitrate
+        )
+        assertEquals(
+            2_000_000,
+            effectiveVideoCeiling(
+                StreamQualityPreset.SD,
+                profile,
+                antiBurstCapBps = 1_400_000
+            ).maxBitrate
+        )
+        // A bandwidth cap lower than the preset still applies.
+        assertEquals(
+            5_000_000,
+            effectiveVideoCeiling(
+                StreamQualityPreset.FHD,
+                profile.copy(bandwidthCap = BandwidthCap.MBPS5),
+                antiBurstCapBps = 1_400_000
+            ).maxBitrate
+        )
     }
 
     @Test

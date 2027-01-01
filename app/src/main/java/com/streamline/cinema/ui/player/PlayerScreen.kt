@@ -983,10 +983,11 @@ fun PlayerScreen(
     val kindChecked = remember(current) { current?.kindChecked == true }
     // HLS can play either from the origin or through the loopback proxy, which
     // re-sends playlists, keys and segments with the configured browser profile.
-    // AUTO starts direct and falls back to the proxy when the origin refuses the
-    // request or the tune does not start; the answer is remembered per origin,
-    // so a header-gated provider is only learned once. The manual pin is kept
-    // for the current player session.
+    // A progressive link uses the proxy only when VLC needs the relay for its
+    // headers. AUTO starts direct and falls back to the proxy when the origin
+    // refuses the request or the tune does not start; the answer is remembered
+    // per origin, so a header-gated provider is only learned once. The manual
+    // pin is kept for the current player session.
     var transportMode by remember { mutableStateOf(TransportMode.AUTO) }
     // Per source: the route this prepare actually took, and whether the direct
     // attempt already failed, so AUTO falls back exactly once.
@@ -1009,8 +1010,9 @@ fun PlayerScreen(
     // answer lets the adaptive window apply from the first prepare and stops a
     // rebuild from resolving the same link a second time.
     var discoveredSource by remember(playbackUrl) { mutableStateOf<SourceResolution?>(null) }
-    // Only HLS has a proxy alternative; a progressive MP4/Matroska link always
-    // plays from the origin, so the route control is hidden for it.
+    // Only HLS offers a manual proxy route; a progressive link uses the relay
+    // only when the engine cannot send its required headers, so the route
+    // control is hidden for it.
     val proxyCapable = isHlsUrl(playbackUrl, playbackKind ?: discoveredSource?.kind)
     // Raw IP transport (udp/rtp) has no Media3 data source: libVLC joins the
     // group, so the profile engine is forced while the configured engine is
@@ -1233,8 +1235,9 @@ fun PlayerScreen(
         }
     }
     // VLC and Media3 open HTTPS themselves; MPV routes everything through the
-    // loopback proxy, so the DIRECT pin cannot change its route.
-    val engineCanDirect = playerOrNull?.canBypassProxy() ?: true
+    // loopback proxy, and VLC does too when its headers need more than
+    // User-Agent and Referer. The DIRECT pin cannot change such a route.
+    val engineCanDirect = playerOrNull?.canBypassProxy(playbackHeaders) ?: true
     // VOD resumes where the replaced player stopped; live re-tunes to the edge.
     var carryOverPositionMs by remember(playbackUrl) { mutableLongStateOf(0L) }
     DisposableEffect(playerOrNull, isLive) {
@@ -1674,7 +1677,7 @@ fun PlayerScreen(
             transportMode = transportMode,
             retryPending = retryPlanMs != null || liveStallRetryMs != null,
             directFailed = directFailed,
-            canBypassProxy = playerOrNull?.canBypassProxy() ?: true,
+            canBypassProxy = playerOrNull?.canBypassProxy(playbackHeaders) ?: true,
             requiresBrowserMask = proxyStreamId?.let {
                 NativeStreamProxy.requiresBrowserMask(it)
             } == true
@@ -1682,9 +1685,10 @@ fun PlayerScreen(
         when (action) {
             ProxyRecoveryAction.NONE -> return
             ProxyRecoveryAction.RETRY_SAME_SOURCE -> {
-                // Proxy-only engines (mpv) have no direct fallback. Retry the
-                // same source through the proxy instead of waiting for the
-                // loader to give up on its own.
+                // Engines that need the relay (mpv, or VLC with headers it
+                // cannot send) have no direct fallback. Retry the same source
+                // through the proxy instead of waiting for the loader to give
+                // up on its own.
                 recoverStalledPlayback(
                     title = if (isLive) "Channel stalled" else "Playback stalled",
                     detail = "The provider stopped answering through the proxy."
@@ -1717,7 +1721,7 @@ fun PlayerScreen(
         val nextDirect = transportUsesDirect(
             mode = mode,
             verdict = if (mode == TransportMode.AUTO) currentVerdict else null,
-            canDirect = target?.canBypassProxy() ?: true,
+            canDirect = target?.canBypassProxy(playbackHeaders) ?: true,
             autoDirectFailed = false
         )
         val routeChanges = proxyCapable && nextDirect != directRoute
@@ -2653,9 +2657,11 @@ fun PlayerScreen(
         // a fallback would interrupt healthy playback. AUTO opens direct,
         // skips a route the origin already refused (learned verdict), and stays
         // on the proxy once this tune's direct attempt failed. DIRECT and PROXY
-        // are pins: they ignore both the verdict and the fallbacks.
-        val canDirect = target.canBypassProxy()
-        val direct = proxyFallback || transportUsesDirect(
+        // are pins: they ignore both the verdict and the fallbacks. A VLC
+        // stream whose headers need the relay stays on the proxy in every mode.
+        val canDirect = target.canBypassProxy(playbackHeaders)
+        val relayRequired = target is VlcEnginePlayer && vlcNeedsRelay(playbackHeaders)
+        val direct = (proxyFallback && !relayRequired) || transportUsesDirect(
             mode = transportMode,
             verdict = if (transportMode == TransportMode.AUTO) {
                 app?.container?.transportMemory?.verdict(transportOrigin)
@@ -2669,11 +2675,13 @@ fun PlayerScreen(
             direct = direct,
             canBypassProxy = canDirect,
             url = resolvedUrl,
-            kind = resolvedKind
+            kind = resolvedKind,
+            relayRequired = relayRequired
         )
         if (proxyRoute == ProxyRoute.UNSUPPORTED_MANIFEST) {
-            // MPV cannot open HTTPS itself and the relay cannot rewrite DASH
-            // or SmoothStreaming child URLs. Surface that before the engine
+            // The engine needs the relay (MPV over HTTPS, or VLC with headers
+            // it cannot send), but the relay cannot rewrite DASH or
+            // SmoothStreaming child URLs. Surface that before the engine
             // receives a URL it can never play.
             runCatching { target.stop() }
             directRoute = false
@@ -2686,10 +2694,10 @@ fun PlayerScreen(
             failoverNote = null
             nativeError = PlaybackFailure(
                 kind = FailureKind.SOURCE,
-                title = "Not supported on MPV",
-                detail = "MPV needs the local relay for HTTPS streams, but the " +
-                    "relay cannot follow DASH or SmoothStreaming URLs.",
-                action = "Switch to VLC or the built-in player, or choose another source."
+                title = "Not supported through the relay",
+                detail = "This stream needs the local relay for its headers or HTTPS, " +
+                    "but the relay cannot follow DASH or SmoothStreaming URLs.",
+                action = "Switch to the built-in player, or choose another source."
             )
             return@LaunchedEffect
         }
@@ -2707,8 +2715,9 @@ fun PlayerScreen(
             ProxyRoute.NONE, ProxyRoute.UNSUPPORTED_MANIFEST -> null
         }
         if (!canDirect && proxyRoute != ProxyRoute.NONE && proxied == null) {
-            // MPV must never fall back to a direct HTTPS URL when the relay
-            // failed to start; that only produces an opaque TLS failure.
+            // An engine or header set that needs the relay must never fall
+            // back to a direct URL when the relay failed to start; that only
+            // produces an opaque TLS failure or missing headers.
             runCatching { target.stop() }
             directRoute = false
             proxyFallback = false
@@ -2721,7 +2730,7 @@ fun PlayerScreen(
             nativeError = PlaybackFailure(
                 kind = FailureKind.NETWORK,
                 title = "Local relay unavailable",
-                detail = "MPV needs the local relay for HTTPS streams, but it could not start.",
+                detail = "This engine needs the local relay for this stream, but it could not start.",
                 action = "Reload, or choose another source."
             )
             return@LaunchedEffect
@@ -5799,8 +5808,8 @@ fun PlayerScreen(
                     )
                     if (!engineCanDirect) {
                         Text(
-                            "This engine cannot fetch HTTPS streams itself, so playback stays " +
-                                "on the proxy in every mode.",
+                            "This engine cannot open this stream directly (HTTPS or required " +
+                                "headers), so playback stays on the proxy in every mode.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
                         )

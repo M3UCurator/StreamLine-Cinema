@@ -2,6 +2,8 @@ package com.streamline.cinema.ui.player
 
 import com.streamline.cinema.data.StreamKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProxyRoutingTest {
@@ -68,6 +70,61 @@ class ProxyRoutingTest {
         assertEquals(
             ProxyRoute.HLS,
             proxyRouteFor(direct = false, canBypassProxy = false, url = url, kind = StreamKind.HLS)
+        )
+    }
+
+    @Test
+    fun vlcNeedsRelayOnlyForHeadersItCannotSend() {
+        assertFalse(vlcNeedsRelay(emptyMap()))
+        assertFalse(vlcNeedsRelay(mapOf("User-Agent" to "A", "Referer" to "https://r/")))
+        assertFalse(vlcNeedsRelay(mapOf("user-agent" to "A", "referer" to "https://r/")))
+        assertTrue(vlcNeedsRelay(mapOf("User-Agent" to "A", "Cookie" to "s=1")))
+        assertTrue(vlcNeedsRelay(mapOf("Origin" to "https://site")))
+    }
+
+    @Test
+    fun relayRequiredHeadersRouteVlcStreamsThroughTheRelay() {
+        // Progressive streams over http and https both use the relay when VLC
+        // cannot send the headers itself.
+        assertEquals(
+            ProxyRoute.STREAM,
+            proxyRouteFor(
+                direct = true,
+                canBypassProxy = true,
+                url = "http://cdn.example/movie.mp4",
+                kind = null,
+                relayRequired = true
+            )
+        )
+        assertEquals(
+            ProxyRoute.STREAM,
+            proxyRouteFor(
+                direct = true,
+                canBypassProxy = true,
+                url = "https://cdn.example/movie.mp4",
+                kind = null,
+                relayRequired = true
+            )
+        )
+        assertEquals(
+            ProxyRoute.HLS,
+            proxyRouteFor(
+                direct = false,
+                canBypassProxy = true,
+                url = "https://cdn.example/live/index.m3u8",
+                kind = StreamKind.HLS,
+                relayRequired = true
+            )
+        )
+        assertEquals(
+            ProxyRoute.UNSUPPORTED_MANIFEST,
+            proxyRouteFor(
+                direct = false,
+                canBypassProxy = true,
+                url = "https://cdn.example/movie/manifest.mpd",
+                kind = StreamKind.DASH,
+                relayRequired = true
+            )
         )
     }
 

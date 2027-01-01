@@ -30,9 +30,16 @@ import com.google.common.util.concurrent.ListenableFuture
 private const val ENGINE_POLL_MS = 500L
 private const val SEEKABLE_STEP_MS = 10_000L
 
-/** False when retrying the origin directly cannot work for this engine. */
-internal fun Player.canBypassProxy(): Boolean =
-    (this as? NativeEnginePlayer)?.canPlayDirectHttps ?: true
+/**
+ * False when the origin cannot be reached directly for this engine and these
+ * headers: MPV cannot open HTTPS itself, and VLC cannot send headers other
+ * than User-Agent and Referer.
+ */
+internal fun Player.canBypassProxy(headers: Map<String, String> = emptyMap()): Boolean {
+    val engine = this as? NativeEnginePlayer ?: return true
+    if (engine is VlcEnginePlayer && vlcNeedsRelay(headers)) return false
+    return engine.canPlayDirectHttps
+}
 
 /**
  * Media3 [Player] facade over a native engine (libVLC / libmpv).

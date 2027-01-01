@@ -277,12 +277,6 @@ internal class VlcEnginePlayer(
                 .firstOrNull { it.key.equals("Referer", true) }
                 ?.value
                 ?.let { addOption(":http-referrer=$it") }
-            // libVLC's HTTP access sends Origin only as an explicit input
-            // option; the value is already normalised to scheme://host[:port].
-            requestHeaders.entries
-                .firstOrNull { it.key.equals("Origin", true) }
-                ?.value
-                ?.let { addOption(":http-origin=$it") }
             if (!play) addOption(":start-paused")
         }
         media?.release()

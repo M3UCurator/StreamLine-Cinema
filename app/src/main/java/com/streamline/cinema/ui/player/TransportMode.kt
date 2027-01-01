@@ -44,22 +44,36 @@ internal enum class ProxyRoute {
 }
 
 /**
+ * True when headers carry anything libVLC cannot send itself (only
+ * User-Agent and Referer), so the stream must go through the loopback relay.
+ */
+internal fun vlcNeedsRelay(headers: Map<String, String>): Boolean =
+    StreamUrls.sanitize(headers).keys.any { name ->
+        !name.equals("User-Agent", ignoreCase = true) &&
+            !name.equals("Referer", ignoreCase = true)
+    }
+
+/**
  * Picks the relay route for one attempt. An engine that cannot open HTTPS
- * itself (MPV) must use the relay for every secure stream: HLS as a playlist,
- * progressive as a stream, and DASH/SmoothStreaming rejected with a clear
- * error instead of being handed over directly.
+ * itself (MPV), or a VLC stream whose headers need the relay, must use it:
+ * HLS as a playlist, progressive as a stream (over http or https), and
+ * DASH/SmoothStreaming rejected with a clear error instead of being handed
+ * over directly.
  */
 internal fun proxyRouteFor(
     direct: Boolean,
     canBypassProxy: Boolean,
     url: String,
-    kind: StreamKind?
+    kind: StreamKind?,
+    relayRequired: Boolean = false
 ): ProxyRoute {
-    if (direct) return ProxyRoute.NONE
+    if (direct && !relayRequired) return ProxyRoute.NONE
     val resolvedKind = kind ?: StreamUrls.kindOf(url)
     if (resolvedKind == StreamKind.HLS) return ProxyRoute.HLS
-    if (canBypassProxy) return ProxyRoute.NONE
-    if (!url.startsWith("https://", ignoreCase = true)) return ProxyRoute.NONE
+    if (!relayRequired) {
+        if (canBypassProxy) return ProxyRoute.NONE
+        if (!url.startsWith("https://", ignoreCase = true)) return ProxyRoute.NONE
+    }
     return when (resolvedKind) {
         StreamKind.DASH, StreamKind.SMOOTH -> ProxyRoute.UNSUPPORTED_MANIFEST
         else -> ProxyRoute.STREAM

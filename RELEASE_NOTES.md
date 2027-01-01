@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.232
+
+## New in 12.232 — VLC relay for extra headers
+
+- **VLC sends Cookie, Origin and other headers.** When a stream needs headers that libVLC cannot send itself (only User-Agent and Referer), VLC now plays through the local relay. This works for HLS and for progressive http/https streams.
+- **Direct play stays direct.** VLC with only User-Agent and Referer still plays direct. DASH and SmoothStreaming with extra headers show a clear relay error instead of dropping the headers.
+
 # StreamLine Cinema v12.231
 
 ## New in 12.231 — #EXTVLCOPT playlist fix

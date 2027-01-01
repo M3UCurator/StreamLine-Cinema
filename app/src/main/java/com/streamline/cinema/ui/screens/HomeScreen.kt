@@ -1001,7 +1001,7 @@ private fun HomeFooter(
     }
 }
 
-/** Continue Watching card for the last live channel: logo, live tag and resume badge. */
+/** Continue Watching card for the last live channel: logo and live tag. */
 @Composable
 private fun LiveContinueCard(
     entry: LiveContinueStore.Entry,
@@ -1087,11 +1087,6 @@ private fun LiveContinueCard(
                     .background(MaterialTheme.colorScheme.error)
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             )
-            ResumeBadge(
-                label = "RESUME",
-                compact = true,
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-            )
             Column(
                 Modifier
                     .align(Alignment.BottomStart)
@@ -1107,13 +1102,8 @@ private fun LiveContinueCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val resumeDetail = if (entry.positionMs > 0) {
-                    "Resume from ${formatSavedLivePosition(entry.positionMs)}"
-                } else {
-                    "Press OK to resume"
-                }
                 Text(
-                    text = resumeDetail,
+                    text = "Watch live now",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = style.metaSize,
                     maxLines = 1,
@@ -1124,15 +1114,3 @@ private fun LiveContinueCard(
     }
 }
 
-private fun formatSavedLivePosition(ms: Long): String {
-    val total = (ms / 1000L).coerceAtLeast(0L)
-    val hours = total / 3600L
-    val minutes = (total % 3600L) / 60L
-    val seconds = total % 60L
-    val tail = seconds.toString().padStart(2, '0')
-    return if (hours > 0) {
-        "$hours:${minutes.toString().padStart(2, '0')}:$tail"
-    } else {
-        "$minutes:$tail"
-    }
-}

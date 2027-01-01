@@ -99,7 +99,6 @@ import com.streamline.cinema.ui.focusOnPointerPress
 import com.streamline.cinema.ui.solidSurface
 import com.streamline.cinema.ui.rememberScreenListState
 import com.streamline.cinema.ui.player.liveContinueAllowed
-import com.streamline.cinema.ui.player.liveContinueResumePosition
 import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -748,20 +747,12 @@ fun LiveScreen(
                                         onClick = {
                                             vm.resolveLive(liveContinueChannel) { option ->
                                                 if (option != null) {
-                                                    val entry = liveContinueEntry
-                                                    val resumeMs = if (entry != null && entry.channelId == liveContinueChannel.key) {
-                                                        liveContinueResumePosition(
-                                                            entry.savedAtMs,
-                                                            System.currentTimeMillis(),
-                                                            entry.positionMs
-                                                        )
-                                                    } else -1L
                                                     onPlay(
                                                         option,
                                                         liveContinueChannel.name,
                                                         playerChannels,
                                                         playerChannels.indexOfFirst { it.key == liveContinueChannel.key }.coerceAtLeast(0),
-                                                        resumeMs
+                                                        -1L
                                                     )
                                                 }
                                             }

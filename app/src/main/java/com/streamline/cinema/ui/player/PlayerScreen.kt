@@ -657,17 +657,6 @@ fun PlayerScreen(
     // own resume point and is consumed once so reloads do not jump again.
     var startOverrideMs by remember(itemKey, directUrl) { mutableStateOf(startPositionOverrideMs) }
     var startOverrideApplied by remember(itemKey, directUrl) { mutableStateOf(false) }
-    // A live continue resumes behind the edge; keep the drift watcher from
-    // pulling it forward until the viewer seeks or picks Jump to live.
-    var liveResumeHeld by remember(itemKey, directUrl) { mutableStateOf(false) }
-    // The channel key this player was opened on with a saved live position.
-    var liveResumeChannelKey by remember(channels) {
-        mutableStateOf(
-            if (channels.isNotEmpty() && startPositionOverrideMs != null && startPositionOverrideMs > 0) {
-                channels.getOrNull(liveIndex)?.key
-            } else null
-        )
-    }
     var lastLiveContinueSaveAt by remember { mutableLongStateOf(0L) }
 
     var brightness by remember { mutableFloatStateOf(1f) }
@@ -1173,9 +1162,9 @@ fun PlayerScreen(
         val now = System.currentTimeMillis()
         if (!force && now - lastLiveContinueSaveAt < LIVE_CONTINUE_SAVE_INTERVAL_MS) return
         lastLiveContinueSaveAt = now
-        val livePosition = runCatching { playerOrNull?.currentPosition ?: 0L }.getOrDefault(0L)
-        val position = maxOf(lastKnownPositionMs, livePosition).coerceAtLeast(0L)
-        app?.container?.liveContinue?.save(ch.key, ch.name, position, now, ch.poster)
+        // Live continue only remembers the channel. It never stores a position;
+        // the card always tunes the latest edge.
+        app?.container?.liveContinue?.save(ch.key, ch.name, now, ch.poster)
     }
     // Save before leaving so the player is still alive when its position and
     // duration are read. Waiting for composition disposal can read them after
@@ -2387,7 +2376,7 @@ fun PlayerScreen(
         onDispose { target.removeListener(listener) }
     }
 
-    LiveDriftWatcher(playerOrNull, isLive, isPlaying, lastUserSeekAt, liveResumeHeld) {
+    LiveDriftWatcher(playerOrNull, isLive, isPlaying, lastUserSeekAt) {
         healthResetToken++
         externalMessage = "Jumped to live"
     }
@@ -2841,7 +2830,6 @@ fun PlayerScreen(
                 target.seekTo(seek)
                 if (isLive) {
                     lastUserSeekAt = SystemClock.elapsedRealtime()
-                    if (override != null) liveResumeHeld = override > 0
                 }
             }
             target.playWhenReady = true
@@ -3110,10 +3098,7 @@ fun PlayerScreen(
     LaunchedEffect(liveChannel?.key, isLive, tunedIndex) {
         val ch = liveChannel ?: return@LaunchedEffect
         if (!shouldSaveLiveContinue(isLive, liveIndex, tunedIndex)) return@LaunchedEffect
-        // A resume already carries a playhead; do not replace it with zero
-        // while the first seek is still on its way.
-        if (ch.key == liveResumeChannelKey) return@LaunchedEffect
-        app?.container?.liveContinue?.save(ch.key, ch.name, 0L, System.currentTimeMillis(), ch.poster)
+        app?.container?.liveContinue?.save(ch.key, ch.name, System.currentTimeMillis(), ch.poster)
     }
     LaunchedEffect(isLive, tunedIndex) {
         if (!isLive) return@LaunchedEffect
@@ -3175,7 +3160,6 @@ fun PlayerScreen(
                 val limit = if (active.duration > 0) active.duration else Long.MAX_VALUE
                 active.seekTo((active.currentPosition + 10_000).coerceAtMost(limit))
                 lastUserSeekAt = SystemClock.elapsedRealtime()
-                liveResumeHeld = false
                 healthResetToken++
                 interaction++
                 true
@@ -3183,7 +3167,6 @@ fun PlayerScreen(
             KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> {
                 active.seekTo((active.currentPosition - 10_000).coerceAtLeast(0))
                 lastUserSeekAt = SystemClock.elapsedRealtime()
-                liveResumeHeld = false
                 healthResetToken++
                 interaction++
                 true
@@ -3354,7 +3337,6 @@ fun PlayerScreen(
         positionMs = target
         notePlayhead(target)
         lastUserSeekAt = SystemClock.elapsedRealtime()
-        liveResumeHeld = false
         healthResetToken++
         saveProgressThrottled()
         interaction++
@@ -3393,12 +3375,10 @@ fun PlayerScreen(
         }
         val skippedDead = deadChannelsBetween(liveIndex, target)
         saveLiveContinue(force = true)
-        liveResumeChannelKey = null
         skipNotice = null
         numberBuffer = ""
         numberBufferJob?.cancel()
         numberBufferJob = null
-        liveResumeHeld = false
         liveIndex = target
         optionIndex = 0
         failedIndices = emptySet()
@@ -3417,7 +3397,6 @@ fun PlayerScreen(
     fun tuneTo(index: Int) {
         if (!isLive || index !in channels.indices || index == liveIndex) return
         saveLiveContinue(force = true)
-        liveResumeChannelKey = null
         // A new tune cancels the previous prefetch. The tuned channel is not
         // prefetched here: the tune effect resolves it through liveStream,
         // which shares an in-flight prefetch for the same channel. This keeps
@@ -3428,7 +3407,6 @@ fun PlayerScreen(
         numberBuffer = ""
         numberBufferJob?.cancel()
         numberBufferJob = null
-        liveResumeHeld = false
         liveIndex = index
         optionIndex = 0
         failedIndices = emptySet()
@@ -5097,7 +5075,6 @@ fun PlayerScreen(
                     }
                     isScrubbing = false
                     lastUserSeekAt = SystemClock.elapsedRealtime()
-                    liveResumeHeld = false
                     if (wasPlayingBeforeScrub) active?.play()
                     interaction++
                 },
@@ -5166,7 +5143,6 @@ fun PlayerScreen(
                     }
                     if (isLive) {
                         row(PlayerGlyph.FORWARD, "Jump to live", "Live edge", closesMenu = true, section = "Stream") {
-                            liveResumeHeld = false
                             if (jumpToLiveEdge(playerOrNull, isLive, userRequested = true)) {
                                 healthResetToken++
                                 externalMessage = "Jumped to live"
@@ -6628,13 +6604,12 @@ private fun LiveDriftWatcher(
     isLive: Boolean,
     isPlaying: Boolean,
     lastUserSeekAt: Long,
-    autoJumpPaused: Boolean,
     onJumped: () -> Unit
 ) {
     val jump by rememberUpdatedState(onJumped)
     val lastSeek by rememberUpdatedState(lastUserSeekAt)
-    LaunchedEffect(player, isLive, isPlaying, autoJumpPaused) {
-        if (!isLive || !isPlaying || autoJumpPaused) return@LaunchedEffect
+    LaunchedEffect(player, isLive, isPlaying) {
+        if (!isLive || !isPlaying) return@LaunchedEffect
         while (isActive) {
             delay(LIVE_DRIFT_CHECK_MS)
             if (SystemClock.elapsedRealtime() - lastSeek < LIVE_AUTO_JUMP_QUIET_MS) continue

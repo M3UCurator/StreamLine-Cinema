@@ -61,10 +61,8 @@ import com.streamline.cinema.ui.screens.ProfileGateScreen
 import com.streamline.cinema.ui.screens.ProfilePinDialog
 import com.streamline.cinema.ui.screens.ProviderScreen
 import com.streamline.cinema.ui.screens.SettingsScreen
-import com.streamline.cinema.StreamLineApp
 import com.streamline.cinema.ui.player.shouldWaitForLiveRefresh
 import com.streamline.cinema.ui.player.liveContinueAllowed
-import com.streamline.cinema.ui.player.liveContinueResumePosition
 import kotlinx.coroutines.launch
 
 @Composable
@@ -292,8 +290,6 @@ fun AppRoot(vm: CinemaViewModel) {
                                     }
                                     if (channel == null) return@launch
                                     if (!liveContinueAllowed(profile.isKids, approvedLiveIds, channel.key)) return@launch
-                                    val entry = (context.applicationContext as StreamLineApp).container.liveContinue.load()
-                                    val resumePosition = if (entry != null && entry.channelId == channelId) liveContinueResumePosition(entry.savedAtMs, System.currentTimeMillis(), entry.positionMs) else -1L
                                     vm.resolveLive(channel) { option ->
                                         if (option != null) {
                                             PlayerActivity.launchUrl(
@@ -305,7 +301,8 @@ fun AppRoot(vm: CinemaViewModel) {
                                                 channelIndex = vm.live.value.allChannels.indexOfFirst { it.key == channel.key }.coerceAtLeast(0),
                                                 drm = option.drm,
                                                 meta = option.meta,
-                                                startPositionMs = resumePosition
+                                                // Continue watching for Live always tunes the latest edge.
+                                                startPositionMs = -1L
                                             )
                                         }
                                     }

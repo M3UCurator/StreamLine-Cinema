@@ -1,6 +1,7 @@
 package com.streamline.cinema.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -21,18 +22,26 @@ class LiveContinueStoreTest {
     @Test
     fun saveAndLoadRoundTrip() {
         val store = LiveContinueStore(File(temp.root, "live_continue.json"))
-        store.save("ch-1", "Channel One", 1234L, 0L)
-        assertEquals(LiveContinueStore.Entry("ch-1", "Channel One", 1234L, 0L), store.load())
+        store.save("ch-1", "Channel One", 0L)
+        assertEquals(LiveContinueStore.Entry("ch-1", "Channel One", 0L), store.load())
     }
 
     @Test
     fun posterSurvivesRoundTrip() {
         val store = LiveContinueStore(File(temp.root, "live_continue.json"))
-        store.save("ch-1", "Channel One", 1234L, 0L, "https://image.example/logo.png")
+        store.save("ch-1", "Channel One", 0L, "https://image.example/logo.png")
         assertEquals(
-            LiveContinueStore.Entry("ch-1", "Channel One", 1234L, 0L, "https://image.example/logo.png"),
+            LiveContinueStore.Entry("ch-1", "Channel One", 0L, "https://image.example/logo.png"),
             store.load()
         )
+    }
+
+    @Test
+    fun positionIsNotStored() {
+        val store = LiveContinueStore(File(temp.root, "live_continue.json"))
+        store.save("ch-1", "Channel One")
+        val raw = File(temp.root, "live_continue.json").readText()
+        assertFalse(raw.contains("positionMs"))
     }
 
     @Test
@@ -46,7 +55,7 @@ class LiveContinueStoreTest {
     @Test
     fun backupAndRestoreRoundTrip() {
         val store = LiveContinueStore(File(temp.root, "live_continue.json"))
-        store.save("ch-1", "Channel One", 1234L, 55L, "https://image.example/logo.png")
+        store.save("ch-1", "Channel One", 55L, "https://image.example/logo.png")
         val backup = store.backupJson()
         store.clear()
         assertNull(store.load())
@@ -55,7 +64,6 @@ class LiveContinueStoreTest {
             LiveContinueStore.Entry(
                 "ch-1",
                 "Channel One",
-                1234L,
                 55L,
                 "https://image.example/logo.png"
             ),
@@ -63,6 +71,19 @@ class LiveContinueStoreTest {
         )
         store.restoreBackup(null)
         assertNull(store.load())
+    }
+
+    @Test
+    fun oldBackupPositionIsIgnored() {
+        val store = LiveContinueStore(File(temp.root, "live_continue.json"))
+        val old = org.json.JSONObject()
+            .put("channelId", "ch-1")
+            .put("channelName", "Channel One")
+            .put("positionMs", 1234L)
+            .put("savedAtMs", 55L)
+        store.restoreBackup(old)
+        assertEquals(LiveContinueStore.Entry("ch-1", "Channel One", 55L), store.load())
+        assertFalse(File(temp.root, "live_continue.json").readText().contains("positionMs"))
     }
 
     @Test

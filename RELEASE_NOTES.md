@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.228
+
+## New in 12.228 — Live Continue always plays the live edge
+
+- **Always live.** Live Continue Watching in Home and in the Live tab now always opens the latest edge of the channel.
+- **No saved live position.** The app no longer stores a playhead for live channels. The card shows a simple "Watch live now" label. Old saved positions and old backups are ignored.
+
 # StreamLine Cinema v12.227
 
 ## New in 12.227 — Live memory cap on roomy devices

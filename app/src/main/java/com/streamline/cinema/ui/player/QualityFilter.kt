@@ -176,19 +176,24 @@ internal fun applyStreamQuality(player: ExoPlayer, preset: StreamQualityPreset) 
 
 /**
  * Cycles to the next preset. With a [profile], the combined ceiling (preset
- * plus quality limit, bandwidth cap and dropped-frame cap) is applied at once,
- * so cycling back to AUTO never briefly lifts the app's own limits.
+ * plus quality limit, bandwidth cap, dropped-frame cap and live anti-burst cap)
+ * is applied at once, so cycling back to AUTO never briefly lifts the app's own
+ * limits.
  */
 internal fun cycleStreamQuality(
     player: ExoPlayer,
     current: StreamQualityPreset,
     available: List<StreamQualityPreset> = getAvailableQualityPresets(player),
     profile: PlaybackProfile? = null,
-    droppedFrameCapHeight: Int = 0
+    droppedFrameCapHeight: Int = 0,
+    antiBurstCapBps: Int = Int.MAX_VALUE
 ): StreamQualityPreset {
     val next = nextQualityPreset(available, current)
     if (profile != null) {
-        applyVideoCeiling(player, effectiveVideoCeiling(next, profile, droppedFrameCapHeight))
+        applyVideoCeiling(
+            player,
+            effectiveVideoCeiling(next, profile, droppedFrameCapHeight, antiBurstCapBps)
+        )
     } else {
         applyStreamQuality(player, next)
     }
@@ -206,7 +211,8 @@ internal data class VideoCeiling(
 internal fun effectiveVideoCeiling(
     preset: StreamQualityPreset,
     profile: PlaybackProfile,
-    droppedFrameCapHeight: Int = 0
+    droppedFrameCapHeight: Int = 0,
+    antiBurstCapBps: Int = Int.MAX_VALUE
 ): VideoCeiling {
     val cap = profile.maxResolution
     val maxWidth = minOf(cap.maxWidth, preset.maxWidth)
@@ -217,7 +223,8 @@ internal fun effectiveVideoCeiling(
     ).minOrNull() ?: Int.MAX_VALUE
     val maxBitrate = listOf(
         profile.bandwidthCap.bitsPerSecond.takeIf { it > 0 } ?: Int.MAX_VALUE,
-        preset.maxBitrate
+        preset.maxBitrate,
+        antiBurstCapBps.takeIf { it > 0 } ?: Int.MAX_VALUE
     ).minOrNull() ?: Int.MAX_VALUE
     return VideoCeiling(
         maxWidth = maxWidth,

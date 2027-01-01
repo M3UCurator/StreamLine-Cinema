@@ -39,14 +39,15 @@ internal data class BufferWindow(
 private const val START_MS = 3_500
 private const val REBUFFER_MS = 8_000
 
-// Live IPTV (HLS .m3u8 and TS .ts) profile for fast channel switching: a
-// 3–10 s forward window, a 1.2 s start gate and a 3 s re-buffer gate, with no
-// rewind tail. Both live gates are lower than the VOD gates (2.5 s / 5 s), so a
-// zap or a recovery does not wait for a VOD-sized cushion.
-internal const val LIVE_MIN_BUFFER_MS = 3_000
-internal const val LIVE_MAX_BUFFER_MS = 10_000
-private const val LIVE_START_MS = 1_200
-private const val LIVE_REBUFFER_MS = 3_000
+// Live IPTV (HLS .m3u8 and TS .ts) anti-burst profile: a deep 15–60 s forward
+// window rides out a bursty line without draining the buffer, with a 1.5 s
+// start gate for fast zapping and an 8 s re-buffer gate so a recovery waits
+// for a real cushion instead of oscillating into micro-stutters. No rewind
+// tail: live streams do not use rewind.
+internal const val LIVE_MIN_BUFFER_MS = 15_000
+internal const val LIVE_MAX_BUFFER_MS = LIVE_ANTI_BURST_MAX_BUFFER_MS
+private const val LIVE_START_MS = 1_500
+private const val LIVE_REBUFFER_MS = 8_000
 
 internal val LIVE_IPTV_WINDOW = BufferWindow(
     minBufferMs = LIVE_MIN_BUFFER_MS,
@@ -122,12 +123,12 @@ internal val HIGH_CAPACITY_VOD_WINDOW = BufferWindow(
 /**
  * [live] selects the Live IPTV (HLS .m3u8 and TS .ts) profile first, whatever
  * the VOD tier and the high-capacity switch say:
- *  - normal RAM uses [LIVE_IPTV_WINDOW] (3–10 s, 1.2 s start, 3 s re-buffer)
+ *  - normal RAM uses [LIVE_IPTV_WINDOW] (15–60 s, 1.5 s start, 8 s re-buffer)
  *    for live HLS and live TS, with two exceptions:
- *      - adaptive LEAN live keeps its shorter 2–15 s window with 1 s / 2 s
+ *      - adaptive LEAN live keeps its shorter 10–30 s window with 2 s / 6 s
  *        gates for weak lines;
- *      - adaptive live with fast start off keeps the relaxed 6–30 s window
- *        with the 3.5 s / 6 s gates.
+ *      - adaptive live with fast start off keeps the full 15–60 s window
+ *        with the 3.5 s / 8 s gates.
  *  - low-RAM live uses [LIVE_IPTV_WINDOW] with time priority off, so the byte
  *    budget binds and [planBuffer] shortens the window to what fits.
  *  - every live window keeps a 0 s back buffer: live streams do not use rewind.
@@ -157,11 +158,11 @@ internal fun bufferWindow(
         return when {
             lowRam -> LIVE_IPTV_WINDOW.copy(prioritizeTimeOverSizeThresholds = false)
             adaptive && tier == BufferTier.LEAN ->
-                BufferWindow(2_000, 15_000, 1_000, 2_000, 0)
+                BufferWindow(10_000, 30_000, 2_000, 6_000, 0)
             adaptive && !lowLatency ->
-                // Relaxed live keeps the smaller live window, not the VOD one,
+                // Relaxed live keeps the deep live window, not the VOD one,
                 // and still no rewind tail.
-                BufferWindow(6_000, 30_000, START_MS, 6_000)
+                BufferWindow(15_000, LIVE_MAX_BUFFER_MS, START_MS, LIVE_REBUFFER_MS)
             else -> LIVE_IPTV_WINDOW
         }
     }

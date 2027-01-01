@@ -30,9 +30,12 @@ class BufferTuningTest {
         assertEquals(VOD_TUNED_WINDOW, progressive)
     }
 
-    /** Fast start gives live HLS the 3–10 s fast-zap profile; VOD keeps its own gates. */
+    /**
+     * Live keeps the deeper anti-burst window, a faster start gate and no
+     * rewind tail; VOD keeps its own gates and the 15 s keyframe tail.
+     */
     @Test
-    fun adaptiveFastStartSplitsLiveFromVod() {
+    fun liveKeepsDeeperWindowAndFastStartWhileVodKeepsRewindTail() {
         val vod = bufferWindow(BufferTier.BALANCED, adaptive = true, lowLatency = true, lowRam = false)
         val live = bufferWindow(
             BufferTier.BALANCED,
@@ -42,18 +45,22 @@ class BufferTuningTest {
             live = true
         )
         assertEquals(LIVE_IPTV_WINDOW, live)
-        assertEquals(3_000, live.minBufferMs)
-        assertEquals(10_000, live.maxBufferMs)
-        assertEquals(1_200, live.bufferForPlaybackMs)
-        assertEquals(3_000, live.bufferForPlaybackAfterRebufferMs)
+        assertEquals(15_000, live.minBufferMs)
+        assertEquals(60_000, live.maxBufferMs)
+        assertEquals(1_500, live.bufferForPlaybackMs)
+        assertEquals(8_000, live.bufferForPlaybackAfterRebufferMs)
         assertEquals(0, live.backBufferMs)
         assertTrue(!live.retainBackBufferFromKeyframe)
         assertTrue(live.prioritizeTimeOverSizeThresholds)
+        // VOD keeps the 15 s keyframe rewind tail that live must not have.
+        assertEquals(VOD_BACK_BUFFER_MS, vod.backBufferMs)
+        assertTrue(vod.retainBackBufferFromKeyframe)
 
-        assertTrue(live.minBufferMs < vod.minBufferMs)
-        assertTrue(live.maxBufferMs < vod.maxBufferMs)
+        assertTrue(live.maxBufferMs > vod.maxBufferMs)
         assertTrue(live.bufferForPlaybackMs < vod.bufferForPlaybackMs)
-        assertTrue(live.bufferForPlaybackAfterRebufferMs < vod.bufferForPlaybackAfterRebufferMs)
+        // Live waits for a deeper cushion after a stall, so a bursty line does
+        // not oscillate into micro-stutters.
+        assertTrue(live.bufferForPlaybackAfterRebufferMs > vod.bufferForPlaybackAfterRebufferMs)
 
         // Fast start off relaxes live, but VOD keeps the VOD-tuned window.
         val relaxedVod = bufferWindow(BufferTier.BALANCED, adaptive = true, lowLatency = false, lowRam = false)
@@ -65,13 +72,20 @@ class BufferTuningTest {
             live = true
         )
         assertEquals(VOD_TUNED_WINDOW, relaxedVod)
-        assertEquals(6_000, relaxedLive.minBufferMs)
-        assertEquals(30_000, relaxedLive.maxBufferMs)
+        assertEquals(15_000, relaxedLive.minBufferMs)
+        assertEquals(60_000, relaxedLive.maxBufferMs)
         assertEquals(3_500, relaxedLive.bufferForPlaybackMs)
-        assertEquals(6_000, relaxedLive.bufferForPlaybackAfterRebufferMs)
+        assertEquals(8_000, relaxedLive.bufferForPlaybackAfterRebufferMs)
         assertEquals(0, relaxedLive.backBufferMs)
-        assertTrue(relaxedVod.minBufferMs > relaxedLive.minBufferMs)
-        assertTrue(relaxedVod.bufferForPlaybackAfterRebufferMs <= relaxedLive.bufferForPlaybackAfterRebufferMs)
+        assertTrue(!relaxedLive.retainBackBufferFromKeyframe)
+        assertEquals(VOD_BACK_BUFFER_MS, relaxedVod.backBufferMs)
+        assertTrue(relaxedVod.retainBackBufferFromKeyframe)
+        assertTrue(relaxedLive.maxBufferMs > relaxedVod.maxBufferMs)
+        // Relaxed live trades the 1.5 s zap gate for a 3.5 s start, but still
+        // waits longer after a stall and drops the rewind tail.
+        assertEquals(3_500, relaxedLive.bufferForPlaybackMs)
+        assertTrue(relaxedLive.bufferForPlaybackAfterRebufferMs > relaxedVod.bufferForPlaybackAfterRebufferMs)
+        assertTrue(relaxedVod.bufferForPlaybackMs <= relaxedLive.bufferForPlaybackMs)
 
         // TS .ts live is not adaptive; it gets the live profile, not the VOD window.
         val fileLive = bufferWindow(
@@ -103,20 +117,20 @@ class BufferTuningTest {
         val leanLive = bufferWindow(
             BufferTier.LEAN, adaptive = true, lowLatency = true, lowRam = false, live = true
         )
-        assertEquals(2_000, leanLive.minBufferMs)
-        assertEquals(15_000, leanLive.maxBufferMs)
-        assertEquals(1_000, leanLive.bufferForPlaybackMs)
-        assertEquals(2_000, leanLive.bufferForPlaybackAfterRebufferMs)
+        assertEquals(10_000, leanLive.minBufferMs)
+        assertEquals(30_000, leanLive.maxBufferMs)
+        assertEquals(2_000, leanLive.bufferForPlaybackMs)
+        assertEquals(6_000, leanLive.bufferForPlaybackAfterRebufferMs)
         assertEquals(0, leanLive.backBufferMs)
 
         // Low-RAM live uses the live profile with the byte budget binding.
         val lowRamLive = bufferWindow(
             BufferTier.BALANCED, adaptive = true, lowLatency = true, lowRam = true, live = true
         )
-        assertEquals(3_000, lowRamLive.minBufferMs)
-        assertEquals(10_000, lowRamLive.maxBufferMs)
-        assertEquals(1_200, lowRamLive.bufferForPlaybackMs)
-        assertEquals(3_000, lowRamLive.bufferForPlaybackAfterRebufferMs)
+        assertEquals(15_000, lowRamLive.minBufferMs)
+        assertEquals(60_000, lowRamLive.maxBufferMs)
+        assertEquals(1_500, lowRamLive.bufferForPlaybackMs)
+        assertEquals(8_000, lowRamLive.bufferForPlaybackAfterRebufferMs)
         assertEquals(0, lowRamLive.backBufferMs)
         assertTrue(!lowRamLive.prioritizeTimeOverSizeThresholds)
 

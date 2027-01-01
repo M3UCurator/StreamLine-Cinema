@@ -1,3 +1,11 @@
+# StreamLine Cinema v12.226
+
+## New in 12.226 — Live anti-burst
+
+- **Deeper live buffer.** Live streams now buffer up to 60 s to ride out bursty lines.
+- **Automatic bitrate guard.** The player watches live delivery and lowers the video bitrate when the line bursts or drops, then raises it again when the buffer is healthy.
+- **Low-RAM safe.** The byte budget still caps memory on low-RAM boxes, and the buffer thresholds follow the planned window.
+
 # StreamLine Cinema v12.225
 
 ## New in 12.225 — Overflow menu grouping and Audio panel

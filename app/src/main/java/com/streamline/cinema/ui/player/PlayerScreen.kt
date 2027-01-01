@@ -1306,12 +1306,30 @@ fun PlayerScreen(
     // can say whether a stall came from a load error, an ABR switch or a
     // decoder drop.
     val rebufferProbe = remember(playbackUrl) { RebufferCauseProbe() }
+    // Watches live segment delivery for bursts and rebuffers, and lowers the
+    // video bitrate ceiling when the line cannot keep up.
+    val antiBurstProbe = remember(playbackUrl, isLive, profile.window, profile.byteBudget, profile.bandwidthCap) {
+        if (!isLive) return@remember null
+        // Low-RAM live gets its 15-60 s window shortened to the seconds the byte
+        // budget holds, so the buffer thresholds follow the planned window.
+        val plannedMaxBufferMs = planBuffer(
+            profile.window,
+            profile.byteBudget,
+            profile.bandwidthCap.bitsPerSecond
+        ).window.maxBufferMs
+        LiveAntiBurstProbe(
+            LiveAntiBurstMonitor(
+                lowBufferMs = liveAntiBurstLowBufferMs(plannedMaxBufferMs),
+                healthyBufferMs = liveAntiBurstHealthyBufferMs(plannedMaxBufferMs)
+            )
+        )
+    }
     val healthMonitor = remember(playbackUrl) { PlaybackHealthMonitor() }
     var lastHealthIssue by remember(playbackUrl) { mutableStateOf<PlaybackHealthIssue?>(null) }
     // Bumped by every user seek, scrub, live jump and reload so the health
     // monitor restarts its baseline and never reports that jump as a fault.
     var healthResetToken by remember { mutableIntStateOf(0) }
-    DisposableEffect(playerOrNull, decoderProbe, healthProbe, rebufferProbe) {
+    DisposableEffect(playerOrNull, decoderProbe, healthProbe, rebufferProbe, antiBurstProbe) {
         // Analytics counters only exist on the built-in engine; native engines
         // report what they can through the same Player state instead.
         val target = playerOrNull as? ExoPlayer ?: return@DisposableEffect onDispose { }
@@ -1319,11 +1337,13 @@ fun PlayerScreen(
         target.addAnalyticsListener(decoderProbe)
         target.addAnalyticsListener(healthProbe)
         target.addAnalyticsListener(rebufferProbe)
+        antiBurstProbe?.let { target.addAnalyticsListener(it) }
         onDispose {
             target.removeAnalyticsListener(playbackStatsListener)
             target.removeAnalyticsListener(decoderProbe)
             target.removeAnalyticsListener(healthProbe)
             target.removeAnalyticsListener(rebufferProbe)
+            antiBurstProbe?.let { target.removeAnalyticsListener(it) }
         }
     }
     // Polled once a second while the panel is open, and refreshed with it so
@@ -1333,6 +1353,10 @@ fun PlayerScreen(
     // Set when the decoder cannot keep up with the selected rendition; the
     // video ceiling then drops to 720p for the rest of this source.
     var droppedFrameCapHeight by remember(playbackUrl) { mutableIntStateOf(0) }
+    // Live anti-burst ceiling in bits/s; Int.MAX_VALUE means the monitor has
+    // not lowered it. The video ceiling effect combines it with the preset,
+    // bandwidth cap and dropped-frame cap.
+    var liveRateCapBps by remember(playbackUrl, isLive) { mutableIntStateOf(Int.MAX_VALUE) }
     LaunchedEffect(playerOrNull, playbackUrl) {
         if (playerOrNull !is ExoPlayer) return@LaunchedEffect
         while (isActive) {
@@ -1351,6 +1375,21 @@ fun PlayerScreen(
                 droppedFrameCapHeight = DROPPED_FRAME_FALLBACK_HEIGHT
                 return@LaunchedEffect
             }
+        }
+    }
+    // Live anti-burst: samples the forward buffer once a second and lets the
+    // monitor lower or raise the video bitrate ceiling when segment delivery
+    // bursts or the buffer drains.
+    LaunchedEffect(playerOrNull, playbackUrl, antiBurstProbe) {
+        val probe = antiBurstProbe ?: return@LaunchedEffect
+        val exo = playerOrNull as? ExoPlayer ?: return@LaunchedEffect
+        while (isActive) {
+            delay(LIVE_ANTI_BURST_SAMPLE_MS)
+            val bufferMs = runCatching {
+                (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)
+            }.getOrDefault(0L)
+            probe.onBufferLevel(SystemClock.elapsedRealtime(), bufferMs)
+            liveRateCapBps = probe.rateCapBps
         }
     }
 
@@ -3001,10 +3040,14 @@ fun PlayerScreen(
         profile.maxResolution,
         profile.bandwidthCap,
         profile.abr,
-        droppedFrameCapHeight
+        droppedFrameCapHeight,
+        liveRateCapBps
     ) {
         val target = playerOrNull as? ExoPlayer ?: return@LaunchedEffect
-        applyVideoCeiling(target, effectiveVideoCeiling(qualityPreset, profile, droppedFrameCapHeight))
+        applyVideoCeiling(
+            target,
+            effectiveVideoCeiling(qualityPreset, profile, droppedFrameCapHeight, liveRateCapBps)
+        )
     }
 
     LaunchedEffect(playerOrNull, current?.url) {
@@ -4973,7 +5016,8 @@ fun PlayerScreen(
                                     qualityPreset,
                                     qualityPresetChoices,
                                     profile,
-                                    droppedFrameCapHeight
+                                    droppedFrameCapHeight,
+                                    liveRateCapBps
                                 )
                             } else {
                                 nextQualityPreset(qualityPresetChoices, qualityPreset)
@@ -5678,7 +5722,8 @@ fun PlayerScreen(
                                                 effectiveVideoCeiling(
                                                     preset,
                                                     profile,
-                                                    droppedFrameCapHeight
+                                                    droppedFrameCapHeight,
+                                                    liveRateCapBps
                                                 )
                                             )
                                         }

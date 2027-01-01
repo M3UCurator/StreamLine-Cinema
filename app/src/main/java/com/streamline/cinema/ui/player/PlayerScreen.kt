@@ -775,7 +775,7 @@ fun PlayerScreen(
     }
     // The OSD Quality pill choice is a user setting: it survives source changes,
     // live zaps and app restarts instead of resetting to AUTO on every URL.
-    val qualityPreset = settings.streamQualityPreset
+    val savedQualityPreset = settings.streamQualityPreset
     var onlineSubtitlesOn by remember(current?.url, itemKey) { mutableStateOf(false) }
     // ON · auto is a standing request: a live tune (or a zap on the retained
     // engine) can publish its text groups after the viewer pressed it, and a
@@ -1097,7 +1097,7 @@ fun PlayerScreen(
             profile.engine == PlaybackEngine.MPV
     )
     val nativeQualityPreset = if (nativeEngineSelected) {
-        qualityPreset
+        effectiveQualityPreset(savedQualityPreset, nativeQualityPresets(settings.qualityLimit))
     } else {
         StreamQualityPreset.AUTO
     }
@@ -1128,6 +1128,21 @@ fun PlayerScreen(
         }
     }
     val playerOrNull: Player? = builtPlayer?.player
+    // The saved preset applies only when the current stream offers it. AUTO
+    // covers the rest without overwriting the saved choice.
+    val nativePlayerActive = playerOrNull is NativeEnginePlayer
+    val qualityPresetChoices = remember(
+        tracks,
+        settings.qualityLimit,
+        nativePlayerActive
+    ) {
+        if (nativePlayerActive) {
+            nativeQualityPresets(settings.qualityLimit)
+        } else {
+            getAvailableQualityPresets(tracks, settings.qualityLimit)
+        }
+    }
+    val qualityPreset = effectiveQualityPreset(savedQualityPreset, qualityPresetChoices)
     LaunchedEffect(playerOrNull, playbackSpeed, isLive) {
         val target = playerOrNull ?: return@LaunchedEffect
         runCatching {
@@ -2380,6 +2395,7 @@ fun PlayerScreen(
     }
 
     LiveDriftWatcher(playerOrNull, isLive, isPlaying, lastUserSeekAt) {
+        antiBurstProbe?.onUserSeek(SystemClock.elapsedRealtime())
         healthResetToken++
         externalMessage = "Jumped to live"
     }
@@ -3162,14 +3178,18 @@ fun PlayerScreen(
             KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                 val limit = if (active.duration > 0) active.duration else Long.MAX_VALUE
                 active.seekTo((active.currentPosition + 10_000).coerceAtMost(limit))
-                lastUserSeekAt = SystemClock.elapsedRealtime()
+                val now = SystemClock.elapsedRealtime()
+                lastUserSeekAt = now
+                antiBurstProbe?.onUserSeek(now)
                 healthResetToken++
                 interaction++
                 true
             }
             KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> {
                 active.seekTo((active.currentPosition - 10_000).coerceAtLeast(0))
-                lastUserSeekAt = SystemClock.elapsedRealtime()
+                val now = SystemClock.elapsedRealtime()
+                lastUserSeekAt = now
+                antiBurstProbe?.onUserSeek(now)
                 healthResetToken++
                 interaction++
                 true
@@ -3339,7 +3359,9 @@ fun PlayerScreen(
         active.seekTo(target)
         positionMs = target
         notePlayhead(target)
-        lastUserSeekAt = SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
+        lastUserSeekAt = now
+        antiBurstProbe?.onUserSeek(now)
         healthResetToken++
         saveProgressThrottled()
         interaction++
@@ -3558,23 +3580,10 @@ fun PlayerScreen(
         }
     }
     // Live HLS/DASH and adaptive VOD publish their renditions as video tracks.
-    // VLC and MPV expose only the active track, so for adaptive streams they
-    // offer the standard ladder under the configured quality limit instead; a
-    // change rebuilds the engine with the new cap. The top-bar Quality pill
-    // cycles these presets on every engine.
-    val nativePlayerActive = playerOrNull is NativeEnginePlayer
-    val qualityPresetChoices = remember(
-        tracks,
-        settings.qualityLimit,
-        profileAdaptive,
-        nativePlayerActive
-    ) {
-        if (nativePlayerActive && profileAdaptive) {
-            nativeQualityPresets(settings.qualityLimit)
-        } else {
-            getAvailableQualityPresets(tracks, settings.qualityLimit)
-        }
-    }
+    // VLC and MPV expose only the active track, so they offer the standard
+    // ladder under the configured quality limit instead; a change rebuilds the
+    // engine with the new cap. The top-bar Quality pill cycles these presets
+    // on every engine.
     val qualityLabel = when {
         qualityPreset != StreamQualityPreset.AUTO -> qualityPreset.badge
         isLive -> "AUTO"
@@ -5056,6 +5065,7 @@ fun PlayerScreen(
                         if (now - lastScrubSeekAt >= SCRUB_PREVIEW_INTERVAL_MS) {
                             lastScrubSeekAt = now
                             active.seekTo(target)
+                            antiBurstProbe?.onUserSeek(now)
                             healthResetToken++
                             positionMs = target
                             notePlayhead(target)
@@ -5074,7 +5084,9 @@ fun PlayerScreen(
                         saveProgressThrottled()
                     }
                     isScrubbing = false
-                    lastUserSeekAt = SystemClock.elapsedRealtime()
+                    val now = SystemClock.elapsedRealtime()
+                    lastUserSeekAt = now
+                    antiBurstProbe?.onUserSeek(now)
                     if (wasPlayingBeforeScrub) active?.play()
                     interaction++
                 },
@@ -5144,6 +5156,7 @@ fun PlayerScreen(
                     if (isLive) {
                         row(PlayerGlyph.FORWARD, "Jump to live", "Live edge", closesMenu = true, section = "Stream") {
                             if (jumpToLiveEdge(playerOrNull, isLive, userRequested = true)) {
+                                antiBurstProbe?.onUserSeek(SystemClock.elapsedRealtime())
                                 healthResetToken++
                                 externalMessage = "Jumped to live"
                             }

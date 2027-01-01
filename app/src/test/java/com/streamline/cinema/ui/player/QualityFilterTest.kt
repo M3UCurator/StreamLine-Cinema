@@ -214,6 +214,23 @@ class QualityFilterTest {
     }
 
     @Test
+    fun effectivePresetFallsBackToAutoWhenTheStreamDoesNotOfferTheSavedChoice() {
+        val available = listOf(
+            StreamQualityPreset.AUTO,
+            StreamQualityPreset.HD,
+            StreamQualityPreset.SD
+        )
+        // A saved FHD is not offered here, so AUTO runs without losing the choice.
+        assertEquals(StreamQualityPreset.AUTO, effectiveQualityPreset(StreamQualityPreset.FHD, available))
+        assertEquals(StreamQualityPreset.HD, effectiveQualityPreset(StreamQualityPreset.HD, available))
+        assertEquals(
+            StreamQualityPreset.AUTO,
+            effectiveQualityPreset(StreamQualityPreset.SD, listOf(StreamQualityPreset.AUTO, StreamQualityPreset.FHD))
+        )
+        assertEquals(StreamQualityPreset.AUTO, effectiveQualityPreset(StreamQualityPreset.AUTO, available))
+    }
+
+    @Test
     fun selectedStreamLimitKeepsThePillOnThePresetCycle() {
         // A selected stream limit keeps changing stream quality even on a VOD
         // title with several sources.

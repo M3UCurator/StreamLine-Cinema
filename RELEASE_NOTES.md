@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.230
+
+## New in 12.230 — Quality preset and live guard fixes
+
+- **Preset fits the stream.** A saved preset now applies only when the current stream offers it. On other streams the player uses AUTO and the pill, panel and cycle follow that. The saved choice is kept for streams that offer it.
+- **Seeks do not lower live quality.** The live anti-burst guard ignores throughput, rebuffer and buffer checks for 10 seconds after a user seek, a scrub or Jump to live. A real burst after that still lowers the cap.
+
 # StreamLine Cinema v12.229
 
 ## New in 12.229 — Saved quality preset

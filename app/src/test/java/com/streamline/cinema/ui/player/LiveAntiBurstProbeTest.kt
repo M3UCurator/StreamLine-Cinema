@@ -91,6 +91,26 @@ class LiveAntiBurstProbeTest {
     }
 
     @Test
+    fun userSeekIgnoresRebufferAndLowBufferUntilTheQuietWindowEnds() {
+        val probe = probe()
+        repeat(6) { index -> probe.feedLoad(index * 1_000L, 8_000_000L) }
+        probe.onBufferLevel(4_000L, 30_000L)
+        probe.onPlaybackState(200L, Player.STATE_READY)
+
+        probe.onUserSeek(1_000L)
+        // A seek can look like a throughput burst, a rebuffer or a low buffer.
+        probe.feedLoad(1_000L, 20_000_000L)
+        probe.feedLoad(2_000L, 1_000_000L)
+        probe.onPlaybackState(2_500L, Player.STATE_BUFFERING)
+        probe.onBufferLevel(3_000L, 1_000L)
+        assertEquals(Int.MAX_VALUE, probe.rateCapBps)
+
+        // After the quiet window, a real rebuffer lowers the cap again.
+        probe.onPlaybackState(12_000L, Player.STATE_BUFFERING)
+        assertEquals(5_600_000, probe.rateCapBps)
+    }
+
+    @Test
     fun probeRateCapReachesTheVideoCeilingAndRecoversWithTheBuffer() {
         val profile = playbackProfile(
             settings = AppSettings(),

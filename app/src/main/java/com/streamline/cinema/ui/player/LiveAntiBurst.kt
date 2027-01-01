@@ -40,6 +40,7 @@ internal const val LIVE_ANTI_BURST_RECOVERY_FACTOR = 1.25
 internal const val LIVE_ANTI_BURST_MIN_BITRATE_BPS = 400_000L
 internal const val LIVE_ANTI_BURST_SAMPLE_COUNT = 7
 internal const val LIVE_ANTI_BURST_STARTUP_GRACE_MS = 15_000L
+internal const val LIVE_ANTI_BURST_SEEK_GRACE_MS = 10_000L
 
 /**
  * Buffer thresholds scaled to the planned live window. A low-RAM box plans a
@@ -243,6 +244,14 @@ internal class LiveAntiBurstProbe(
     @Volatile var rateCapBps: Int = monitor.currentCapBps
         private set
     private var reachedReady = false
+    private var seekQuietUntilMs = Long.MIN_VALUE
+
+    /** A user seek or Jump to live can refill the buffer without a real burst. */
+    fun onUserSeek(nowMs: Long) {
+        seekQuietUntilMs = nowMs + LIVE_ANTI_BURST_SEEK_GRACE_MS
+    }
+
+    private fun seekQuiet(nowMs: Long): Boolean = nowMs < seekQuietUntilMs
 
     override fun onPlaybackStateChanged(
         eventTime: AnalyticsListener.EventTime,
@@ -268,6 +277,7 @@ internal class LiveAntiBurstProbe(
         totalBytesLoaded: Long,
         bitrateEstimate: Long
     ) {
+        if (seekQuiet(realtimeMs)) return
         val measured = if (totalLoadTimeMs > 0 && totalBytesLoaded > 0L) {
             totalBytesLoaded * 8_000L / totalLoadTimeMs
         } else {
@@ -280,14 +290,18 @@ internal class LiveAntiBurstProbe(
     internal fun onPlaybackState(realtimeMs: Long, playbackState: Int) {
         when (playbackState) {
             Player.STATE_READY -> reachedReady = true
-            Player.STATE_BUFFERING -> if (reachedReady) {
+            Player.STATE_BUFFERING -> if (reachedReady && !seekQuiet(realtimeMs)) {
                 publish(monitor.onRebuffer(realtimeMs))
             }
         }
     }
 
     fun onBufferLevel(nowMs: Long, bufferMs: Long): LiveAntiBurstDecision =
-        monitor.onBufferLevel(nowMs, bufferMs).also(::publish)
+        if (seekQuiet(nowMs)) {
+            LiveAntiBurstDecision(rateCapBps, LiveAntiBurstAction.NONE, burstDetected = false, reason = "user seek")
+        } else {
+            monitor.onBufferLevel(nowMs, bufferMs).also(::publish)
+        }
 
     private fun publish(decision: LiveAntiBurstDecision) {
         rateCapBps = decision.capBps

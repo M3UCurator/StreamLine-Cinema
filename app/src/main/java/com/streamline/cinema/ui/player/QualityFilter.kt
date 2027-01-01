@@ -106,6 +106,16 @@ internal fun nextQualityPreset(
     return available[nextIndex]
 }
 
+/**
+ * The saved preset when the current stream offers it, otherwise AUTO. The saved
+ * setting stays untouched, so it applies again on a stream that offers it.
+ */
+internal fun effectiveQualityPreset(
+    saved: StreamQualityPreset,
+    available: List<StreamQualityPreset>
+): StreamQualityPreset =
+    if (saved in available) saved else StreamQualityPreset.AUTO
+
 /** What one OK press on the OSD Quality pill does. */
 internal enum class QualityPillAction {
     /** Switch to the next source that carries another resolution. */

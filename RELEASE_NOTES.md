@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.231
+
+## New in 12.231 — #EXTVLCOPT playlist fix
+
+- **Options above #EXTINF.** `#EXTVLCOPT` headers placed before `#EXTINF` now apply to the next channel. They end with that channel.
+- **Pipe suffix merge.** `#EXTVLCOPT` headers now merge into a URL that already has a pipe suffix. The suffix value wins on a shared name, and only missing names are added.
+
 # StreamLine Cinema v12.230
 
 ## New in 12.230 — Quality preset and live guard fixes

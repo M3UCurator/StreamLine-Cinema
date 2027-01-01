@@ -530,7 +530,8 @@ object IptvParser {
                     } else {
                         pending = parsed
                     }
-                    pendingHeaders = LinkedHashMap()
+                    // Options before #EXTINF stay for the following URL; they
+                    // are cleared once that channel is built.
                 }
                 line.startsWith("#EXTGRP:", ignoreCase = true) -> {
                     pendingGroup = line.substringAfter(':').trim().ifBlank { null }
@@ -549,11 +550,13 @@ object IptvParser {
                     if (channels.size >= MAX_IPTV_CHANNELS) {
                         skipped++
                         pending = null
+                        pendingHeaders.clear()
                         return@forEach
                     }
                     val resolved = resolveUrl(line, baseUrl) ?: run {
                         malformed++
                         pending = null
+                        pendingHeaders.clear()
                         return@forEach
                     }
                     val headers = LinkedHashMap<String, String>()
@@ -845,13 +848,20 @@ object IptvParser {
     }
 
     internal fun withPipeHeaders(url: String, headers: Map<String, String>): String {
-        if (headers.isEmpty() || url.contains('|')) return url
-        val encoded = headers.entries
-            .filter { (name, value) -> name.isNotBlank() && value.isNotBlank() }
-            .joinToString("&") { (name, value) ->
-                "${encode(name)}=${encode(value)}"
-            }
-        return if (encoded.isEmpty()) url else "$url|$encoded"
+        val clean = StreamUrls.sanitize(headers)
+        if (clean.isEmpty()) return url
+        val existing = if (url.contains('|')) StreamUrls.parse(url) else null
+        // A URL that already carries a pipe suffix keeps its values; only
+        // headers the suffix lacks are added to the same suffix.
+        if (existing != null && existing.headers.isEmpty()) return url
+        val extra = if (existing == null) clean else clean.filter { (name, _) ->
+            existing.headers.keys.none { it.equals(name, ignoreCase = true) }
+        }
+        if (extra.isEmpty()) return url
+        val fields = extra.entries.joinToString("&") { (name, value) ->
+            "${encode(name)}=${encode(value)}"
+        }
+        return if (existing == null) "$url|$fields" else "$url&$fields"
     }
 
     /**

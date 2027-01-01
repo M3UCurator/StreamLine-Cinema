@@ -115,6 +115,61 @@ class IptvParserTest {
     }
 
     @Test
+    fun vlcOptionsBeforeExtinfApplyToTheNextChannelOnly() {
+        val m3u = """
+            #EXTM3U
+            #EXTVLCOPT:http-user-agent=Above/1.0
+            #EXTVLCOPT:http-referrer=https://above.example/
+            #EXTINF:-1,Above
+            http://stream.example/above.m3u8
+            #EXTINF:-1,Plain
+            http://stream.example/plain.m3u8
+        """.trimIndent()
+
+        val channels = IptvParser.parseM3u(m3u, "src").channels
+        val above = StreamUrls.parse(channels[0].streamUrl!!)
+        assertEquals("http://stream.example/above.m3u8", above.url)
+        assertEquals("Above/1.0", above.headers["User-Agent"])
+        assertEquals("https://above.example/", above.headers["Referer"])
+
+        // The options end with the channel they preceded.
+        val plain = StreamUrls.parse(channels[1].streamUrl!!)
+        assertTrue(plain.headers.isEmpty())
+        assertEquals("http://stream.example/plain.m3u8", channels[1].streamUrl)
+    }
+
+    @Test
+    fun vlcOptionsMergeIntoAnAlreadyPipedUrl() {
+        val original = "http://stream.example/piped.m3u8|User-Agent=Custom&Referer=https://keep.example/"
+        val m3u = """
+            #EXTM3U
+            #EXTINF:-1,Piped
+            #EXTVLCOPT:http-user-agent=VLC/4.0
+            #EXTVLCOPT:http-cookie=session=xyz
+            $original
+            #EXTINF:-1,Kept
+            #EXTVLCOPT:http-user-agent=Same/1.0
+            http://stream.example/kept.m3u8|User-Agent=Keep/2.0
+        """.trimIndent()
+
+        val channels = IptvParser.parseM3u(m3u, "src").channels
+        // The pipe suffix wins on a shared name; missing headers are added.
+        val piped = StreamUrls.parse(channels[0].streamUrl!!)
+        assertEquals("http://stream.example/piped.m3u8", piped.url)
+        assertEquals("Custom", piped.headers["User-Agent"])
+        assertEquals("https://keep.example/", piped.headers["Referer"])
+        assertEquals("session=xyz", piped.headers["Cookie"])
+        assertEquals(3, piped.headers.size)
+        assertTrue(channels[0].streamUrl!!.startsWith("$original&"))
+
+        // Nothing new to add leaves the original URL untouched.
+        assertEquals(
+            "http://stream.example/kept.m3u8|User-Agent=Keep/2.0",
+            channels[1].streamUrl
+        )
+    }
+
+    @Test
     fun spacesInDeclaredHeadersSurviveThePipeRoundTrip() {
         val agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"

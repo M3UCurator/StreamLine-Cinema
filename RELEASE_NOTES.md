@@ -1,3 +1,9 @@
+# StreamLine Cinema v12.227
+
+## New in 12.227 — Live memory cap on roomy devices
+
+- **Bounded live memory.** On roomy devices live now has a 192 MiB byte cap, half the app heap at most. The 60 s window still fits at 1080p and at 4K up to about 26 Mbps. Higher bitrates stop at the cap, so a 4K feed cannot use the whole heap.
+
 # StreamLine Cinema v12.226
 
 ## New in 12.226 — Live anti-burst

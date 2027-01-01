@@ -79,9 +79,15 @@ internal const val LOW_RAM_PROGRESSIVE_BUFFER_BYTES = 24L * 1024 * 1024
 // unbounded: time alone can otherwise grow past the RAM budget at high
 // bitrates. On a non-low-RAM device (memoryClass > 256) the half-heap divisor
 // never bites the 128 MiB preset, so the cap is not cut short. Roomy devices
-// get no byte cap at all so the 30–60 s time window is the only limit.
+// get no byte cap for VOD, where the time window is the only limit.
+// Live is different: its 60 s window at 4K/50 Mbps would hold about 375 MB of
+// heap. A live byte cap keeps the full 60 s at 1080p and at 4K up to about
+// 26 Mbps, and stops the loader at 192 MiB above that. The half-heap divisor
+// lowers the cap on small heaps (a 256 MiB heap holds 128 MiB of it).
 internal const val TIGHT_RAM_BUFFER_BYTES = 128L * 1024 * 1024
+internal const val ROOMY_LIVE_BUFFER_BYTES = 192L * 1024 * 1024
 internal const val TIGHT_RAM_MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024
+internal const val ROOMY_LIVE_HEAP_DIVISOR = 2
 internal const val TIGHT_RAM_HEAP_DIVISOR = 2
 internal const val LOW_RAM_HEAP_DIVISOR = 16
 

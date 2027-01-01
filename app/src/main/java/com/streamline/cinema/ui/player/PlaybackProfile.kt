@@ -130,8 +130,9 @@ private fun widthFor(height: Int): Int = when {
  * [maxMemoryBytes] is injectable so tests resolve the same budget on any host.
  * [totalRamBytes] is the device's physical RAM (see `DeviceProfile.totalRamBytes`):
  * a 1–2 GB box gets an explicit 128 MiB byte cap, while a roomier device leaves
- * the byte cap off (a target above any allocatable buffer) so the time window
- * is the only limit.
+ * the byte cap off for VOD (a target above any allocatable buffer) so the time
+ * window is the only limit. Live on a roomy device gets a heap-aware 192 MiB
+ * cap, because a 60 s window at 4K bitrates can hold hundreds of megabytes.
  */
 internal fun playbackProfile(
     settings: AppSettings,
@@ -160,7 +161,7 @@ internal fun playbackProfile(
     normalizeVolume = settings.normalizeVolume,
     amlogicFix = settings.amlogicFix,
     window = bufferWindow(tier, adaptive, lowLatency, lowRam, highCapacityVod, live),
-    byteBudget = resolveByteBudget(adaptive, lowRam, maxMemoryBytes, totalRamBytes),
+    byteBudget = resolveByteBudget(adaptive, lowRam, maxMemoryBytes, totalRamBytes, live),
     native = nativeCache(tier, highCapacityVod = highCapacityVod && !adaptive, live = live),
     abr = settings.abrEnabled,
     bandwidthCap = settings.bandwidthCap,
@@ -175,16 +176,18 @@ internal fun playbackProfile(
  * Low-RAM devices keep their small heap-clamped presets. A 1–2 GB box that
  * the system does not mark low-RAM gets a generous explicit 128 MiB cap, so
  * Media3 cannot silently stop short of the 30–60 s window on a tight heap.
- * Every other device gets no byte budget: the loader receives
+ * Roomy devices get no byte budget for VOD: the loader receives
  * `UNBOUNDED_BUFFER_BYTES` (`Int.MAX_VALUE`, because Media3's `C.LENGTH_UNSET`
  * still calculates a track-based target) and time-based buffering is the only
- * limit.
+ * limit. Room live gets the 192 MiB heap-aware cap so a 4K feed cannot use
+ * the whole heap in its 60 s window.
  */
 private fun resolveByteBudget(
     adaptive: Boolean,
     lowRam: Boolean,
     maxMemoryBytes: Long,
-    totalRamBytes: Long
+    totalRamBytes: Long,
+    live: Boolean
 ): ByteBudget? = when {
     lowRam -> byteBudget(
         presetBytes = if (adaptive) {
@@ -199,6 +202,11 @@ private fun resolveByteBudget(
         presetBytes = TIGHT_RAM_BUFFER_BYTES,
         maxMemoryBytes = maxMemoryBytes,
         heapDivisor = TIGHT_RAM_HEAP_DIVISOR
+    )
+    live -> byteBudget(
+        presetBytes = ROOMY_LIVE_BUFFER_BYTES,
+        maxMemoryBytes = maxMemoryBytes,
+        heapDivisor = ROOMY_LIVE_HEAP_DIVISOR
     )
     else -> null
 }

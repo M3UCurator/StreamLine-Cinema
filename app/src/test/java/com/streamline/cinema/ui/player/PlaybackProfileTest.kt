@@ -30,7 +30,8 @@ class PlaybackProfileTest {
         maxMemoryBytes: Long = ROOMY_HEAP_BYTES,
         totalRamBytes: Long = ROOMY_TOTAL_RAM_BYTES,
         forceBuiltIn: Boolean = false,
-        forceEngine: PlaybackEngine? = null
+        forceEngine: PlaybackEngine? = null,
+        live: Boolean = false
     ) = playbackProfile(
         settings = settings.copy(playbackEngine = engine),
         decoder = decoder,
@@ -40,7 +41,8 @@ class PlaybackProfileTest {
         maxMemoryBytes = maxMemoryBytes,
         totalRamBytes = totalRamBytes,
         forceBuiltIn = forceBuiltIn,
-        forceEngine = forceEngine
+        forceEngine = forceEngine,
+        live = live
     )
 
     private companion object {
@@ -271,6 +273,59 @@ class PlaybackProfileTest {
 
         // Unknown total RAM (0) is treated as roomy, never as tight.
         assertNull(profile(totalRamBytes = 0L).byteBudget)
+    }
+
+    @Test
+    fun roomyLiveGetsAHeapAwareByteCapThatKeepsSixtySecondsAtNormalBitrates() {
+        // Roomy live: 192 MiB cap (half-heap limit on a 512 MiB heap) while
+        // VOD on the same box stays uncapped.
+        val live = profile(live = true, maxMemoryBytes = 512L * 1024 * 1024)
+        val budget = requireNotNull(live.byteBudget)
+        assertEquals(ROOMY_LIVE_BUFFER_BYTES, budget.presetBytes)
+        assertEquals(ROOMY_LIVE_BUFFER_BYTES, budget.effectiveBytes)
+        assertEquals(ROOMY_LIVE_HEAP_DIVISOR, budget.heapDivisor)
+        assertFalse(budget.clamped)
+        assertNull(profile(live = false, maxMemoryBytes = 512L * 1024 * 1024).byteBudget)
+
+        // A smaller heap clamps the live cap to half the heap.
+        val smallHeap = requireNotNull(
+            profile(live = true, maxMemoryBytes = 256L * 1024 * 1024).byteBudget
+        )
+        assertEquals(128L * 1024 * 1024, smallHeap.effectiveBytes)
+        assertTrue(smallHeap.clamped)
+
+        // The 60 s live window fits the cap at the 20 Mbps reference, keeps the
+        // byte target and turns time priority off so the target binds.
+        val load = loadControlSettings(live)
+        assertEquals(60_000, load.maxBufferMs)
+        assertEquals(ROOMY_LIVE_BUFFER_BYTES.toInt(), load.targetBufferBytes)
+        assertFalse(load.prioritizeTimeOverSizeThresholds)
+        assertEquals(0, load.backBufferMs)
+        assertTrue(describeMemoryBudget(live).contains("192.0 MiB preset"))
+
+        // A 50 Mbps 4K peak cannot fit 60 s in the cap: the plan shortens the
+        // window to the seconds the bytes hold, so the loader stays bounded.
+        val peak = 50_000_000L
+        val plan = planBuffer(
+            live.window,
+            budget,
+            live.bandwidthCap.bitsPerSecond,
+            peakBitrateBps = peak
+        )
+        assertTrue(plan.windowExceedsBudget)
+        val held = plan.window.maxBufferMs.toLong() * (peak / 8_000)
+        assertTrue(held <= budget.effectiveBytes)
+        assertTrue(plan.window.maxBufferMs < 60_000)
+
+        // Tight-RAM and low-RAM live keep their own smaller caps.
+        val tight = requireNotNull(
+            profile(live = true, maxMemoryBytes = 512L * 1024 * 1024, totalRamBytes = TIGHT_RAM_BYTES).byteBudget
+        )
+        assertEquals(TIGHT_RAM_BUFFER_BYTES, tight.effectiveBytes)
+        val lowRam = requireNotNull(
+            profile(live = true, lowRam = true, maxMemoryBytes = 256L * 1024 * 1024).byteBudget
+        )
+        assertEquals(LOW_RAM_ADAPTIVE_BUFFER_BYTES, lowRam.effectiveBytes)
     }
 
     @Test

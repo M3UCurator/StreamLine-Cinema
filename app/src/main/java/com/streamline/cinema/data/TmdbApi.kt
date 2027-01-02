@@ -336,6 +336,11 @@ class TmdbApiService(private val settingsStore: SettingsStore) {
         val mapped = (firstPages + extraPages)
             .mapNotNull { (mediaType, page) -> page?.let { mediaType to it.results.orEmpty() } }
             .flatMap { (mediaType, items) -> items.map { item -> mediaType to item } }
+            // Keep only titles that carry every requested genre id. TMDB already
+            // ANDs the ids, but this drops any result that misses one.
+            .filter { (mediaType, item) ->
+                tmdbGenreIdsMatch(item.genreIds, filters.getValue(mediaType).first)
+            }
             .sortedByDescending { (_, item) -> item.popularity ?: 0.0 }
             .mapNotNull { (mediaType, item) -> item.toCatalogItem(mediaType, catalog) }
             .distinctBy { it.key }

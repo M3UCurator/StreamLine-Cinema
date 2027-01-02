@@ -127,8 +127,11 @@ class CinemaRepository(
     /** Addon manifests fetched this session, keyed by normalized addon url. */
     private val addonManifestCache = ConcurrentHashMap<String, AddonManifest>()
 
-    /** IMDb → TMDB ids resolved from addon catalogs, keyed by media type and IMDb id. */
-    private val addonTmdbIdCache = ConcurrentHashMap<String, Int>()
+    /** TMDB records resolved for addon IMDb ids, keyed by media type and IMDb id. */
+    private val addonRecordCache = ConcurrentHashMap<String, CatalogItem>()
+
+    /** TMDB details fetched to fill bare addon catalog cards, keyed by media type and TMDB id. */
+    private val addonMetadataCache = ConcurrentHashMap<String, CatalogItem>()
 
     init {
         startEnrichmentQueue()
@@ -874,13 +877,14 @@ class CinemaRepository(
                 } else {
                     addonCatalogSkip[pageKey] = skip + channels.size
                     for (channel in channels) {
-                        val resolvedTmdbId = resolveAddonTmdbId(channel.id, type)
-                        collected += channel.toCatalogItem(
+                        val resolved = resolveAddonRecord(channel.id, type)
+                        val item = channel.toCatalogItem(
                             label,
                             type,
-                            tmdbId = resolvedTmdbId,
+                            tmdbId = resolved?.tmdbId,
                             imdbId = if (channel.id.startsWith("tt", ignoreCase = true)) channel.id else null
                         )
+                        collected += fillAddonMetadata(item, resolved)
                     }
                 }
             }
@@ -888,14 +892,31 @@ class CinemaRepository(
         return collected.distinctBy { it.key }
     }
 
-    private suspend fun resolveAddonTmdbId(id: String, type: MediaType): Int? {
-        id.toIntOrNull()?.let { return it }
+    private suspend fun resolveAddonRecord(id: String, type: MediaType): CatalogItem? {
         if (!id.startsWith("tt", ignoreCase = true)) return null
         val cacheKey = "${type.name}|${id.lowercase(Locale.ROOT)}"
-        addonTmdbIdCache[cacheKey]?.let { return it }
-        val resolved = runCatching { tmdb.findByImdb(id, type)?.tmdbId }.getOrNull() ?: return null
-        addonTmdbIdCache[cacheKey] = resolved
+        addonRecordCache[cacheKey]?.let { return it }
+        val resolved = runCatching { tmdb.findByImdb(id, type) }.getOrNull() ?: return null
+        addonRecordCache[cacheKey] = resolved
         return resolved
+    }
+
+    /**
+     * Fills a bare addon catalog card from TMDB. The IMDb lookup record is used
+     * first because it costs no extra request; a numeric TMDB id, or a lookup
+     * that still leaves poster or metadata empty, asks for the full detail.
+     */
+    private suspend fun fillAddonMetadata(item: CatalogItem, resolved: CatalogItem?): CatalogItem {
+        if (!item.needsAddonMetadata()) return item
+        if (item.tmdbId <= 0 || !settingsStore.settings.value.hasTmdbAccess) return item
+        var filled = resolved?.let { item.fillAddonMetadataFrom(it) } ?: item
+        if (!filled.needsAddonMetadata()) return filled
+        val cacheKey = "${item.type.name}|${item.tmdbId}"
+        val detail = addonMetadataCache[cacheKey] ?: runCatching {
+            tmdb.details(item.tmdbId, item.type)
+        }.getOrNull()?.also { addonMetadataCache[cacheKey] = it } ?: return filled
+        filled = filled.fillAddonMetadataFrom(detail)
+        return filled
     }
 
     suspend fun liveCatalogs(refreshIptv: Boolean = false): LiveCatalogLoad {

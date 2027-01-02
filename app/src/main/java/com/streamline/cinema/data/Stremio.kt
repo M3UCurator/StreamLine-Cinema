@@ -469,13 +469,45 @@ fun LiveChannel.toCatalogItem(
         tmdbId = resolvedTmdbId,
         type = type,
         title = name,
-        year = releaseInfo?.take(4),
+        year = releaseInfo?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) },
         overview = description.orEmpty(),
         posterUrl = poster,
         imdbId = resolvedImdbId,
         source = addonName
     )
 }
+
+/** True when an addon catalog card lacks a poster or basic metadata. */
+fun CatalogItem.needsAddonMetadata(): Boolean =
+    posterUrl.isNullOrBlank() || overview.isBlank() || rating == null ||
+        yearLabel.isBlank() || genres.isEmpty()
+
+/**
+ * Fills the fields an addon catalog entry left empty with values from the TMDB
+ * record for the same title. Values the addon already supplied, plus its source
+ * and stream data, stay in place.
+ */
+fun CatalogItem.fillAddonMetadataFrom(tmdb: CatalogItem): CatalogItem = copy(
+    title = title.ifBlank { tmdb.title },
+    year = year?.takeIf { it.isNotBlank() } ?: tmdb.year,
+    releaseDate = releaseDate?.takeIf { it.isNotBlank() } ?: tmdb.releaseDate,
+    overview = overview.ifBlank { tmdb.overview },
+    tagline = tagline.ifBlank { tmdb.tagline },
+    posterUrl = posterUrl?.takeIf { it.isNotBlank() } ?: tmdb.posterUrl,
+    backdropUrl = backdropUrl?.takeIf { it.isNotBlank() } ?: tmdb.backdropUrl,
+    imdbId = imdbId.ifBlank { tmdb.imdbId },
+    rating = rating ?: tmdb.rating,
+    voteCount = voteCount ?: tmdb.voteCount,
+    certification = certification ?: tmdb.certification,
+    originalLanguage = originalLanguage.ifBlank { tmdb.originalLanguage },
+    originCountries = originCountries.ifEmpty { tmdb.originCountries },
+    genres = genres.ifEmpty { tmdb.genres },
+    runtimeMinutes = runtimeMinutes ?: tmdb.runtimeMinutes,
+    logoUrl = logoUrl?.takeIf { it.isNotBlank() } ?: tmdb.logoUrl,
+    cast = cast.ifEmpty { tmdb.cast },
+    director = director.ifBlank { tmdb.director },
+    seasons = seasons.ifEmpty { tmdb.seasons }
+)
 
 /**
  * Outcome of a live channel lookup: a probed playable source, the addon's external

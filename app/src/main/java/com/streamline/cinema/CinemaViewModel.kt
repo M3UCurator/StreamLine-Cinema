@@ -47,8 +47,8 @@ import com.streamline.cinema.data.UnavailableTitles
 import com.streamline.cinema.data.UpdateUiState
 import com.streamline.cinema.data.WatchProgress
 import com.streamline.cinema.data.allowedFor
+import com.streamline.cinema.data.browseGenreNamesMatch
 import com.streamline.cinema.data.filterKnownOtherLanguages
-import com.streamline.cinema.data.localNames
 import com.streamline.cinema.data.tmdbLanguageTag
 import com.streamline.cinema.data.isNewerVersion
 import com.streamline.cinema.data.rankByLanguage
@@ -940,12 +940,13 @@ class CinemaViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun localGenreMatches(filter: MediaType?, chips: Set<String>): List<CatalogItem> {
-        val names = chips.flatMapTo(mutableSetOf()) { chip ->
-            BROWSE_GENRES.firstOrNull { it.name == chip }?.localNames(filter).orEmpty()
+        val selected = chips.filterTo(linkedSetOf()) { chip ->
+            BROWSE_GENRES.any { it.name == chip }
         }
-        if (names.isEmpty()) return emptyList()
+        if (selected.isEmpty()) return emptyList()
         return playroomResults(library.value.filter { item ->
-            (filter == null || item.type == filter) && item.genres.any { it in names }
+            (filter == null || item.type == filter) &&
+                browseGenreNamesMatch(item.genres, selected, item.type)
         })
     }
 

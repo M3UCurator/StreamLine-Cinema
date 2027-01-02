@@ -177,6 +177,49 @@ class StremioAddonTest {
     }
 
     @Test
+    fun bareAddonCardFillsPosterAndMetadataFromTmdb() {
+        val addonItem = LiveChannel(
+            id = "tt123", name = "The Movie", type = "movie",
+            addonUrl = "https://cinemeta/manifest.json"
+        ).toCatalogItem("Cinemeta", MediaType.MOVIE, tmdbId = 42)
+        assertTrue(addonItem.needsAddonMetadata())
+        val tmdb = CatalogItem(
+            tmdbId = 42, type = MediaType.MOVIE, title = "The Movie",
+            year = "2024", releaseDate = "2024-05-01",
+            overview = "Overview", posterUrl = "https://poster",
+            rating = 7.5, genres = listOf("Action")
+        )
+        val filled = addonItem.fillAddonMetadataFrom(tmdb)
+        assertEquals("https://poster", filled.posterUrl)
+        assertEquals("Overview", filled.overview)
+        assertEquals(7.5, filled.rating!!, 0.0)
+        assertEquals("2024", filled.year)
+        assertEquals(listOf("Action"), filled.genres)
+        assertEquals("Cinemeta", filled.source)
+        assertEquals(42, filled.tmdbId)
+        assertFalse(filled.needsAddonMetadata())
+    }
+
+    @Test
+    fun addonCardKeepsItsOwnPosterAndTitle() {
+        val addonItem = LiveChannel(
+            id = "tt123", name = "Addon Title", type = "movie",
+            addonUrl = "https://cinemeta/manifest.json",
+            poster = "https://addon-poster", description = "Addon overview"
+        ).toCatalogItem("Cinemeta", MediaType.MOVIE, tmdbId = 42)
+        val tmdb = CatalogItem(
+            tmdbId = 42, type = MediaType.MOVIE, title = "TMDB Title",
+            overview = "TMDB overview", posterUrl = "https://tmdb-poster",
+            rating = 7.5, year = "2024", genres = listOf("Action")
+        )
+        val filled = addonItem.fillAddonMetadataFrom(tmdb)
+        assertEquals("Addon Title", filled.title)
+        assertEquals("https://addon-poster", filled.posterUrl)
+        assertEquals("Addon overview", filled.overview)
+        assertEquals(7.5, filled.rating!!, 0.0)
+    }
+
+    @Test
     fun addonSupportedExtrasDropsUnsupportedFilters() {
         val extras = mapOf("genre" to "Action", "country" to "US", "language" to "en")
         assertEquals(

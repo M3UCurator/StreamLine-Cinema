@@ -50,6 +50,25 @@ internal fun browseKeywordNames(names: Collection<String>, type: MediaType): Lis
     BROWSE_GENRES.filter { it.name in names && it.needsKeyword(type) }
         .mapNotNull { it.keyword }
 
+/** True when an item's genre ids cover every required id; empty requirement passes. */
+internal fun tmdbGenreIdsMatch(itemGenreIds: Collection<Int>?, requiredIds: Set<Int>): Boolean =
+    requiredIds.isEmpty() || itemGenreIds.orEmpty().containsAll(requiredIds)
+
+/** True when a title carries the genre label of every selected chip for its scope. */
+internal fun browseGenreNamesMatch(
+    genres: Collection<String>,
+    selected: Collection<String>,
+    type: MediaType
+): Boolean {
+    if (selected.isEmpty()) return true
+    val normalized = genres.map { it.trim().lowercase() }
+    return selected.all { name ->
+        val chip = BROWSE_GENRES.firstOrNull { it.name == name } ?: return@all false
+        val labels = chip.localNames(type).map { it.trim().lowercase() }
+        normalized.any { it in labels }
+    }
+}
+
 /** Genre labels as they appear on catalog items, plus the chip's own label. */
 internal fun BrowseGenre.localNames(type: MediaType?): Set<String> {
     val movie = movieIds.mapNotNull { Genres.movie[it] }

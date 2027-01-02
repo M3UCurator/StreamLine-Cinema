@@ -1,6 +1,7 @@
 package com.streamline.cinema.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,5 +60,23 @@ class GenreBrowsingTest {
 
         val biography = BROWSE_GENRES.first { it.name == "Biography" }
         assertEquals(setOf("Biography"), biography.localNames(MediaType.MOVIE))
+    }
+
+    @Test
+    fun selectedGenresMustAllMatchTheTitle() {
+        assertTrue(browseGenreNamesMatch(listOf("Drama", "Comedy"), listOf("Drama", "Comedy"), MediaType.MOVIE))
+        assertFalse(browseGenreNamesMatch(listOf("Drama"), listOf("Drama", "Comedy"), MediaType.MOVIE))
+        assertTrue(browseGenreNamesMatch(listOf("Action & Adventure"), listOf("Action"), MediaType.TV))
+        assertFalse(browseGenreNamesMatch(listOf("Science Fiction"), listOf("Action"), MediaType.MOVIE))
+        assertFalse(browseGenreNamesMatch(listOf("Drama"), listOf("Unknown"), MediaType.TV))
+        assertTrue(browseGenreNamesMatch(emptyList(), emptyList(), MediaType.TV))
+    }
+
+    @Test
+    fun tmdbItemsMustCarryEveryRequestedGenreId() {
+        assertTrue(tmdbGenreIdsMatch(listOf(28, 12), setOf(28, 12)))
+        assertFalse(tmdbGenreIdsMatch(listOf(28), setOf(28, 12)))
+        assertFalse(tmdbGenreIdsMatch(null, setOf(28)))
+        assertTrue(tmdbGenreIdsMatch(listOf(28), emptySet()))
     }
 }

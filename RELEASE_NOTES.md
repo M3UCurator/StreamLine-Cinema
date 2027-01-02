@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.233
+
+## New in 12.233 — Playroom genre filters and addon metadata
+
+- **Genres match all selected chips.** Playroom genre filters now require every selected genre to match a title. The same rule applies to TMDB discover results.
+- **Addon cards fill from TMDB.** Addon catalog cards with a resolved TMDB id now get missing posters, overview, rating, genres and year from TMDB. Addon values that already exist stay in place.
+
 # StreamLine Cinema v12.232
 
 ## New in 12.232 — VLC relay for extra headers

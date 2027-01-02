@@ -736,6 +736,8 @@ fun SettingsScreen(
                                 "(LEAN live: 2–15 s, 1 s start, 2 s re-buffer); " +
                                 "HLS with fast start off relaxes to 6–30 s, 3.5 s start, 6 s re-buffer · " +
                                 "HLS/DASH VOD uses the VOD window (15 s / 50 s, 2.5 s start, 5 s re-buffer) · " +
+                                "Live anti-burst lowers the video ceiling when the forward buffer drops below 10 s " +
+                                "at 720p, 1080p or 4K, and recovers after 30 s of healthy buffer · " +
                                 "no LL-HLS/LL-DASH part loading · VLC and MPV use their own live cache"
                         )
                         SettingsToggleRow(

@@ -6133,7 +6133,8 @@ fun PlayerScreen(
                             InfoRow(
                                 label = label,
                                 value = value,
-                                focusRequester = if (index == 0) infoFirstFocus else null
+                                focusRequester = if (index == 0) infoFirstFocus else null,
+                                copyable = label == "URL"
                             )
                         }
                         LaunchedEffect(rows) { runCatching { infoFirstFocus.requestFocus() } }
@@ -7825,7 +7826,7 @@ private suspend fun loadStreamInfo(
 
     val url = source?.url
     if (!url.isNullOrBlank() && url.startsWith("http")) {
-        rows += "URL" to (if (url.length > 76) url.take(76) + "…" else url)
+        rows += "URL" to url
         val contentLength = withTimeoutOrNull(2_500L) {
             runCatching {
                 // A HEAD reply carries no body; awaitText still closes it on the

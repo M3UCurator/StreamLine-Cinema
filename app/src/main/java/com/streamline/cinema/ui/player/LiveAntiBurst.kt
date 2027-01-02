@@ -27,12 +27,12 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
  */
 internal const val LIVE_ANTI_BURST_MAX_BUFFER_MS = 60_000
 internal const val LIVE_ANTI_BURST_SAMPLE_MS = 1_000L
-internal const val LIVE_ANTI_BURST_LOW_BUFFER_MS = 6_000L
-internal const val LIVE_ANTI_BURST_HEALTHY_BUFFER_MS = 20_000L
+internal const val LIVE_ANTI_BURST_LOW_BUFFER_MS = 10_000L
+internal const val LIVE_ANTI_BURST_HEALTHY_BUFFER_MS = 30_000L
 internal const val LIVE_ANTI_BURST_SPIKE_RATIO = 1.8
 internal const val LIVE_ANTI_BURST_DROP_RATIO = 0.6
 internal const val LIVE_ANTI_BURST_SPIKE_WINDOW_MS = 8_000L
-internal const val LIVE_ANTI_BURST_HEADROOM = 0.70
+internal const val LIVE_ANTI_BURST_HEADROOM = 0.60
 internal const val LIVE_ANTI_BURST_REDUCE_COOLDOWN_MS = 2_000L
 internal const val LIVE_ANTI_BURST_RECOVERY_HOLD_MS = 20_000L
 internal const val LIVE_ANTI_BURST_RECOVERY_STEP_MS = 12_000L

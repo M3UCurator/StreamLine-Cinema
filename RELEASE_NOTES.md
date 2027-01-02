@@ -1,3 +1,13 @@
+# StreamLine Cinema v12.238
+
+## New in 12.238 — Full stream URL in info and stronger live anti-burst
+
+- **Full stream URL in Stream info.** The URL row now shows the complete URL instead of a shortened one. A COPY button copies the URL to the clipboard.
+- **Earlier live bitrate reduction.** The live anti-burst guard now lowers the video ceiling when the forward buffer drops below 10 s instead of 6 s.
+- **Slower recovery.** Recovery waits for 30 s of healthy buffer instead of 20 s.
+- **Safer bitrate target.** The reduced ceiling is 60% of the measured rate instead of 70%.
+- These changes apply at 720p, 1080p and 4K.
+
 # StreamLine Cinema v12.237
 
 ## New in 12.237 — Pipe headers reach every request and quality pill shows track detail

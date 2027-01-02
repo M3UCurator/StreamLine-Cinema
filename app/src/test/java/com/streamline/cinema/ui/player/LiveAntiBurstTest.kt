@@ -55,8 +55,8 @@ class LiveAntiBurstTest {
         val drop = monitor.onThroughput(7_000L, 2_000_000L)
         assertTrue(drop.burstDetected)
         assertEquals(LiveAntiBurstAction.REDUCE, drop.action)
-        assertEquals(1_400_000, drop.capBps)
-        assertEquals(1_400_000, monitor.currentCapBps)
+        assertEquals(1_200_000, drop.capBps)
+        assertEquals(1_200_000, monitor.currentCapBps)
     }
 
     @Test
@@ -65,7 +65,7 @@ class LiveAntiBurstTest {
         repeat(6) { monitor.onThroughput(it * 1_000L, 8_000_000L) }
         val decision = monitor.onRebuffer(6_000L)
         assertEquals(LiveAntiBurstAction.REDUCE, decision.action)
-        assertEquals(5_600_000, decision.capBps)
+        assertEquals(4_800_000, decision.capBps)
     }
 
     @Test
@@ -73,23 +73,23 @@ class LiveAntiBurstTest {
         val monitor = LiveAntiBurstMonitor()
         repeat(6) { monitor.onThroughput(it * 1_000L, 8_000_000L) }
         // A healthy buffer arms the low-buffer detector.
-        assertEquals(LiveAntiBurstAction.NONE, monitor.onBufferLevel(4_000L, 25_000L).action)
+        assertEquals(LiveAntiBurstAction.NONE, monitor.onBufferLevel(4_000L, 30_000L).action)
 
         val low = monitor.onBufferLevel(5_000L, 3_000L)
         assertEquals(LiveAntiBurstAction.REDUCE, low.action)
-        assertEquals(5_600_000, low.capBps)
+        assertEquals(4_800_000, low.capBps)
 
         // Still inside the recovery hold: no rise.
         assertEquals(LiveAntiBurstAction.NONE, monitor.onBufferLevel(20_000L, 30_000L).action)
-        assertEquals(5_600_000, monitor.currentCapBps)
+        assertEquals(4_800_000, monitor.currentCapBps)
 
         // After the hold and the step interval the ceiling climbs 25%.
         val recovered = monitor.onBufferLevel(30_000L, 30_000L)
         assertEquals(LiveAntiBurstAction.RECOVER, recovered.action)
-        assertEquals(7_000_000, recovered.capBps)
+        assertEquals(6_000_000, recovered.capBps)
         val second = monitor.onBufferLevel(45_000L, 30_000L)
         assertEquals(LiveAntiBurstAction.RECOVER, second.action)
-        assertEquals(8_750_000, second.capBps)
+        assertEquals(7_500_000, second.capBps)
     }
 
     @Test
@@ -129,7 +129,7 @@ class LiveAntiBurstTest {
         // A buffer that stays low past the grace time is a symptom.
         val late = monitor.onBufferLevel(25_000L, 2_000L)
         assertEquals(LiveAntiBurstAction.REDUCE, late.action)
-        assertEquals(5_600_000, late.capBps)
+        assertEquals(4_800_000, late.capBps)
     }
 
     @Test
@@ -172,7 +172,7 @@ class LiveAntiBurstTest {
         // A drained buffer still lowers the cap.
         val drained = monitor.onBufferLevel(6_000L, 1_000L)
         assertEquals(LiveAntiBurstAction.REDUCE, drained.action)
-        assertEquals(5_600_000, drained.capBps)
+        assertEquals(4_800_000, drained.capBps)
         // And a buffer near the planned ceiling recovers after the hold.
         assertEquals(LiveAntiBurstAction.NONE, monitor.onBufferLevel(20_000L, 5_000L).action)
         assertEquals(LiveAntiBurstAction.RECOVER, monitor.onBufferLevel(27_000L, 5_000L).action)

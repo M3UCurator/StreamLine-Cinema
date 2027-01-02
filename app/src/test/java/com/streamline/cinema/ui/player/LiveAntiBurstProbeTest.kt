@@ -36,7 +36,7 @@ class LiveAntiBurstProbeTest {
 
         // The slow load after the spike lowers the ceiling: 2 Mbps * 0.7.
         probe.feedLoad(7_000L, 2_000_000L)
-        assertEquals(1_400_000, probe.rateCapBps)
+        assertEquals(1_200_000, probe.rateCapBps)
     }
 
     @Test
@@ -62,18 +62,18 @@ class LiveAntiBurstProbeTest {
 
         // A low forward buffer lowers the ceiling: 8 Mbps * 0.7.
         probe.onBufferLevel(5_000L, 3_000L)
-        assertEquals(5_600_000, probe.rateCapBps)
+        assertEquals(4_800_000, probe.rateCapBps)
 
         // Still inside the recovery hold: no change.
         probe.onBufferLevel(20_000L, 30_000L)
-        assertEquals(5_600_000, probe.rateCapBps)
+        assertEquals(4_800_000, probe.rateCapBps)
 
         // Healthy buffer past the hold: one 25% step up.
         probe.onBufferLevel(30_000L, 30_000L)
-        assertEquals(7_000_000, probe.rateCapBps)
+        assertEquals(6_000_000, probe.rateCapBps)
 
         probe.onBufferLevel(45_000L, 30_000L)
-        assertEquals(8_750_000, probe.rateCapBps)
+        assertEquals(7_500_000, probe.rateCapBps)
     }
 
     @Test
@@ -87,7 +87,7 @@ class LiveAntiBurstProbeTest {
 
         probe.onPlaybackState(200L, Player.STATE_READY)
         probe.onPlaybackState(6_000L, Player.STATE_BUFFERING)
-        assertEquals(5_600_000, probe.rateCapBps)
+        assertEquals(4_800_000, probe.rateCapBps)
     }
 
     @Test
@@ -107,7 +107,7 @@ class LiveAntiBurstProbeTest {
 
         // After the quiet window, a real rebuffer lowers the cap again.
         probe.onPlaybackState(12_000L, Player.STATE_BUFFERING)
-        assertEquals(5_600_000, probe.rateCapBps)
+        assertEquals(4_800_000, probe.rateCapBps)
     }
 
     @Test
@@ -122,7 +122,7 @@ class LiveAntiBurstProbeTest {
         repeat(6) { index -> probe.feedLoad(index * 1_000L, 6_000_000L) }
         probe.feedLoad(6_000L, 14_000_000L)
         probe.feedLoad(7_000L, 2_000_000L)
-        assertEquals(1_400_000, probe.rateCapBps)
+        assertEquals(1_200_000, probe.rateCapBps)
 
         // The probe's cap becomes the video ceiling ABR works under.
         val capped = effectiveVideoCeiling(
@@ -130,17 +130,17 @@ class LiveAntiBurstProbeTest {
             profile,
             antiBurstCapBps = probe.rateCapBps
         )
-        assertEquals(1_400_000, capped.maxBitrate)
+        assertEquals(1_200_000, capped.maxBitrate)
 
         // A healthy buffer lifts the ceiling, and the next ceiling follows it.
         probe.onBufferLevel(27_000L, 30_000L)
-        assertEquals(1_750_000, probe.rateCapBps)
+        assertEquals(1_500_000, probe.rateCapBps)
         val recovered = effectiveVideoCeiling(
             StreamQualityPreset.AUTO,
             profile,
             antiBurstCapBps = probe.rateCapBps
         )
-        assertEquals(1_750_000, recovered.maxBitrate)
+        assertEquals(1_500_000, recovered.maxBitrate)
         assertTrue(recovered.maxBitrate > capped.maxBitrate)
     }
 }

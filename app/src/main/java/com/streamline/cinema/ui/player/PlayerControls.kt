@@ -46,7 +46,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import com.streamline.cinema.ui.TvButton
+import com.streamline.cinema.ui.TvButtonStyle
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -1150,8 +1154,14 @@ private fun OsdOverflowRow(
 }
 
 @Composable
-internal fun InfoRow(label: String, value: String, focusRequester: FocusRequester? = null) {
+internal fun InfoRow(
+    label: String,
+    value: String,
+    focusRequester: FocusRequester? = null,
+    copyable: Boolean = false
+) {
     var focused by remember { mutableStateOf(false) }
+    val clipboardManager = LocalClipboardManager.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1180,6 +1190,14 @@ internal fun InfoRow(label: String, value: String, focusRequester: FocusRequeste
             fontSize = 13.sp,
             modifier = Modifier.weight(1f)
         )
+        if (copyable) {
+            TvButton(
+                label = "COPY",
+                onClick = { clipboardManager.setText(AnnotatedString(value)) },
+                style = TvButtonStyle.SECONDARY,
+                compact = true
+            )
+        }
     }
 }
 

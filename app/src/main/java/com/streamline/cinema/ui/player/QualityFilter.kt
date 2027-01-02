@@ -306,19 +306,22 @@ internal fun sourceSizeBytes(option: PlaybackOption): Long {
 }
 
 /**
- * Drops sources heavier than the configured file-size cap. Sources without a
- * stated size are kept because there is nothing to compare, and when every
- * source is above the cap the full list comes back, so a title never becomes
- * unplayable.
+ * Drops addon sources heavier than the configured file-size cap. Callers pass
+ * Stremio addon VOD sources only, so catalog, direct URL and live sources are
+ * never capped. Sources without a stated size are kept because there is
+ * nothing to compare. When every source is above the cap, [fallbackWhenEmpty]
+ * decides whether the full list comes back: true only when no other playable
+ * source exists, so a title never becomes unplayable.
  */
 internal fun excludeOversizedSources(
     options: List<PlaybackOption>,
-    limit: SourceSizeLimit
+    limit: SourceSizeLimit,
+    fallbackWhenEmpty: Boolean = true
 ): List<PlaybackOption> {
     if (limit.maxBytes == 0L) return options
     val kept = options.filter { option ->
         val bytes = sourceSizeBytes(option)
         bytes <= 0L || !limit.excludes(bytes)
     }
-    return kept.ifEmpty { options }
+    return if (kept.isEmpty() && fallbackWhenEmpty) options else kept
 }

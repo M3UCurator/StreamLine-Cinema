@@ -120,11 +120,12 @@ private const val BADGE_SAMPLE =
     "https://raw.githubusercontent.com/farizmohd70/FR-Badges/main/badges.json"
 
 internal enum class SettingsSection(val label: String, val subtitle: String) {
-    PLAYBACK("Playback", "Engine, quality, buffering, audio and subtitles"),
+    PLAYBACK("Playback", "Engine, quality, memory, buffering and audio"),
     LIBRARY("Library", "TMDB access, playlists, search and sync"),
-    APPEARANCE("Appearance", "Artwork, library order, language and interface"),
+    APPEARANCE("Appearance", "Artwork, library order, language, subtitles and interface"),
     PARENTAL("Profiles & Parental", "PIN, Kids Mode and the 18+ gate"),
-    NETWORK("Network & Addons", "DNS, connectivity and Stremio addons"),
+    ADDONS("Addons", "Stremio addons, catalog sources and streams"),
+    NETWORK("Network", "DNS and connectivity"),
     ADVANCED("Advanced", "Rarely used options, fixes, maintenance and backups"),
     ABOUT("About", "Build and application details")
 }
@@ -531,9 +532,11 @@ fun SettingsScreen(
                         if (profile.isKids) "KIDS ON" to MaterialTheme.colorScheme.primary
                         else "KIDS OFF" to MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    SettingsSection.NETWORK -> listOf(
-                        settings.dnsMode.label.uppercase() to MaterialTheme.colorScheme.primary,
+                    SettingsSection.ADDONS -> listOf(
                         "${settings.addons.count { it.enabled }} ADDONS" to MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    SettingsSection.NETWORK -> listOf(
+                        settings.dnsMode.label.uppercase() to MaterialTheme.colorScheme.primary
                     )
                     SettingsSection.ADVANCED -> listOf("EXTRA OPTIONS" to MaterialTheme.colorScheme.onSurfaceVariant)
                     SettingsSection.ABOUT -> listOf("v${BuildConfig.VERSION_NAME}" to MaterialTheme.colorScheme.primary)
@@ -614,10 +617,32 @@ fun SettingsScreen(
                             }
                         )
                         }
+
+                        SettingsGroup(
+                            "Player signature",
+                            hint = settings.playerUserAgent.label
+                        ) {
+                        SettingsSelectRow(
+                            title = "HTTP User-Agent",
+                            description = settings.userAgentString.ifBlank { "Stock ExoPlayer signature" },
+                            selected = settings.playerUserAgent,
+                            options = PlayerUaPreset.entries,
+                            optionLabel = { it.label },
+                            onSelect = { preset ->
+                                vm.saveSettings { it.copy(playerUserAgent = preset) }
+                            }
+                        )
+                        }
                         SettingsGroup(
                             "Stream quality",
-                            hint = if (settings.qualityLimit == QualityLimit.OFF) "NO LIMIT"
-                            else "UP TO ${settings.qualityLimit.label}"
+                            hint = buildList {
+                                if (settings.qualityLimit != QualityLimit.OFF) {
+                                    add("UP TO ${settings.qualityLimit.label}")
+                                }
+                                if (settings.sourceSizeLimit != SourceSizeLimit.OFF) {
+                                    add("FILES ≤ ${settings.sourceSizeLimit.label}")
+                                }
+                            }.joinToString(" · ").ifEmpty { "NO LIMIT" }
                         ) {
                         SettingsSelectRow(
                             title = "Quality exclusion",
@@ -637,10 +662,12 @@ fun SettingsScreen(
                         SettingsSelectRow(
                             title = "File size cap",
                             description = if (settings.sourceSizeLimit == SourceSizeLimit.OFF) {
-                                "Every retrieved source plays, however large"
+                                "Stremio addon VOD sources play at any size, like catalog, " +
+                                    "direct and live sources"
                             } else {
-                                "Skips discovered sources above ${settings.sourceSizeLimit.label}; " +
-                                    "sources without a stated size still play"
+                                "Skips Stremio addon VOD sources above ${settings.sourceSizeLimit.label}; " +
+                                    "sources with no stated size still play. " +
+                                    "Catalog, direct and live sources play at any size"
                             },
                             selected = settings.sourceSizeLimit,
                             options = SourceSizeLimit.entries,
@@ -648,6 +675,24 @@ fun SettingsScreen(
                             onSelect = { limit ->
                                 vm.saveSettings { it.copy(sourceSizeLimit = limit) }
                             }
+                        )
+                        }
+                        SettingsGroup("Low-RAM mode") {
+                        SettingsSelectRow(
+                            title = "Low-RAM mode",
+                            selected = settings.lowRamOverride,
+                            options = listOf(null, true, false),
+                            optionLabel = { value ->
+                                when (value) {
+                                    null -> "AUTO"
+                                    true -> "FORCE ON"
+                                    false -> "FORCE OFF"
+                                }
+                            },
+                            onSelect = { value ->
+                                vm.saveSettings { s -> s.copy(lowRamOverride = value) }
+                            },
+                            description = "Detected: ${if (lowRamDevice) "low-RAM" else "standard"} device"
                         )
                         }
                         SettingsGroup(
@@ -756,51 +801,6 @@ fun SettingsScreen(
                             description = "Downmixes multichannel audio for TV speakers and soundbars"
                         )
                         }
-                        SettingsGroup(
-                            "Subtitles",
-                            hint = when (settings.subtitleScale) {
-                                0.85f -> "SMALL"
-                                1.2f -> "LARGE"
-                                else -> "STANDARD"
-                            }
-                        ) {
-                            SettingsSelectRow(
-                                title = "Caption size",
-                                selected = settings.subtitleScale,
-                                options = listOf(0.85f, 1f, 1.2f),
-                                optionLabel = {
-                                    when (it) {
-                                        0.85f -> "SMALL"
-                                        1.2f -> "LARGE"
-                                        else -> "STANDARD"
-                                    }
-                                },
-                                onSelect = { scale ->
-                                    vm.saveSettings { it.copy(subtitleScale = scale) }
-                                }
-                            )
-                            SettingsSelectRow(
-                                title = "Caption backdrop",
-                                selected = settings.subtitleBackdrop,
-                                options = listOf(0, 1, 2),
-                                optionLabel = {
-                                    when (it) {
-                                        0 -> "NONE"
-                                        1 -> "DIM"
-                                        else -> "BLACK"
-                                    }
-                                },
-                                onSelect = { backdrop ->
-                                    vm.saveSettings { it.copy(subtitleBackdrop = backdrop) }
-                                }
-                            )
-                        }
-
-
-                        SettingsInfoRow(
-                            title = "Ranking scope",
-                            value = "Library, TMDB lists and search; the catalog's own stream always stays first"
-                        )
 
                     }
                     SettingsSection.APPEARANCE -> {
@@ -906,6 +906,45 @@ fun SettingsScreen(
                                 checked = settings.uiSounds,
                                 onChange = { vm.saveSettings { s -> s.copy(uiSounds = it) } },
                                 description = "Ticks on focus and confirm; follows the TV sound-effects volume"
+                            )
+                        }
+                        SettingsGroup(
+                            "Subtitles",
+                            hint = when (settings.subtitleScale) {
+                                0.85f -> "SMALL"
+                                1.2f -> "LARGE"
+                                else -> "STANDARD"
+                            }
+                        ) {
+                            SettingsSelectRow(
+                                title = "Caption size",
+                                selected = settings.subtitleScale,
+                                options = listOf(0.85f, 1f, 1.2f),
+                                optionLabel = {
+                                    when (it) {
+                                        0.85f -> "SMALL"
+                                        1.2f -> "LARGE"
+                                        else -> "STANDARD"
+                                    }
+                                },
+                                onSelect = { scale ->
+                                    vm.saveSettings { it.copy(subtitleScale = scale) }
+                                }
+                            )
+                            SettingsSelectRow(
+                                title = "Caption backdrop",
+                                selected = settings.subtitleBackdrop,
+                                options = listOf(0, 1, 2),
+                                optionLabel = {
+                                    when (it) {
+                                        0 -> "NONE"
+                                        1 -> "DIM"
+                                        else -> "BLACK"
+                                    }
+                                },
+                                onSelect = { backdrop ->
+                                    vm.saveSettings { it.copy(subtitleBackdrop = backdrop) }
+                                }
                             )
                         }
                         SettingsGroup(
@@ -1288,7 +1327,7 @@ fun SettingsScreen(
 
                         SettingsGroup("Refresh schedules", hint = "PER SOURCE TYPE") {
                         Text(
-                            "Schedules run per source type at launch and every 10 minutes while open.",
+                            "Schedules run at launch and every 10 minutes while open.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             maxLines = 1,
@@ -1316,18 +1355,6 @@ fun SettingsScreen(
                             error = syncState.errors[SyncTarget.IPTV],
                             onSelect = { vm.setSyncCadence(SyncTarget.IPTV, it) },
                             onSyncNow = { vm.syncNow(SyncTarget.IPTV) }
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        SyncCadenceRow(
-                            title = "Stremio addons",
-                            summary = "${settings.addons.count { it.enabled }} enabled addon(s) · " +
-                                "manifests and published catalogs",
-                            cadence = settings.addonsSync,
-                            running = SyncTarget.ADDONS in syncState.running,
-                            lastRun = syncState.lastRun[SyncTarget.ADDONS] ?: 0L,
-                            error = syncState.errors[SyncTarget.ADDONS],
-                            onSelect = { vm.setSyncCadence(SyncTarget.ADDONS, it) },
-                            onSyncNow = { vm.syncNow(SyncTarget.ADDONS) }
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
@@ -1755,7 +1782,8 @@ fun SettingsScreen(
                             lineHeight = 15.sp
                         )
                         }
-
+                        }
+                        SettingsSection.ADDONS -> {
                         SettingsGroup(
                             "Registered addons",
                             hint = "${settings.addons.count { it.enabled }} ACTIVE"
@@ -1946,6 +1974,170 @@ fun SettingsScreen(
                         )
                         }
 
+                        SettingsGroup(
+                            "Source badges",
+                            hint = if (badgeCatalog.isEmpty) "OPTIONAL"
+                            else "${badgeCatalog.badges.size} BADGES"
+                        ) {
+                        Text(
+                            "Badges are the wide pill images pinned to each source card (WEB-DL, HDR, " +
+                                "Atmos…). Point the app at a JSON document listing a pattern and image " +
+                                "per badge; patterns are matched against the stream name and description.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FieldLabel("Badge document URL")
+                        TvTextField(
+                            value = badgeDraft,
+                            onValueChange = {
+                                badgeDraft = it
+                                badgeError = null
+                            },
+                            placeholder = BADGE_SAMPLE,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TvButton(
+                                label = if (badgeState.busy) "LOADING…" else "LOAD BADGES",
+                                glyph = "◈",
+                                style = TvButtonStyle.PRIMARY,
+                                enabled = !badgeState.busy,
+                                onClick = { badgeError = vm.saveBadgeSource(badgeDraft) }
+                            )
+                            TvButton(
+                                label = "EXAMPLE",
+                                style = TvButtonStyle.GHOST,
+                                compact = true,
+                                enabled = !badgeState.busy,
+                                onClick = {
+                                    badgeDraft = BADGE_SAMPLE
+                                    badgeError = vm.saveBadgeSource(BADGE_SAMPLE)
+                                }
+                            )
+                            if (badgeCatalog.badges.isNotEmpty()) {
+                                TvButton(
+                                    label = "REFRESH",
+                                    icon = AppIcon.REFRESH,
+                                    style = TvButtonStyle.SECONDARY,
+                                    compact = true,
+                                    enabled = !badgeState.busy,
+                                    onClick = { vm.refreshBadges() }
+                                )
+                            }
+                            if (badgeDraft.isNotBlank() || badgeCatalog.badges.isNotEmpty()) {
+                                TvButton(
+                                    label = "CLEAR",
+                                    icon = AppIcon.CLOSE,
+                                    style = TvButtonStyle.DANGER,
+                                    compact = true,
+                                    enabled = !badgeState.busy,
+                                    onClick = {
+                                        badgeDraft = ""
+                                        badgeError = vm.saveBadgeSource("")
+                                    }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        val badgeMessage = badgeError ?: badgeState.message
+                        if (badgeMessage != null) {
+                            Text(
+                                badgeMessage,
+                                color = if (badgeError != null || badgeState.failed) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.tertiary,
+                                fontSize = 11.sp
+                            )
+                        } else if (badgeDraft.isNotBlank()) {
+                            Text(
+                                "Press LOAD BADGES to fetch the document and preview its images.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp
+                            )
+                        } else {
+                            Text(
+                                "No badge source set. Source cards fall back to plain text.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp
+                            )
+                        }
+                        if (badgeCatalog.badges.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            badgeCatalog.sections().take(3).forEach { (group, entries) ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        group.name.uppercase(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 9.sp,
+                                        letterSpacing = 1.2.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.width(110.dp)
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        entries.take(8).forEach { badge ->
+                                            AsyncImage(
+                                                model = badge.imageUrl,
+                                                contentDescription = badge.name,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.height(22.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                            }
+                            Text(
+                                "Matched live against stream text; up to " +
+                                    "${StreamBadgeCatalog.BADGES_PER_CARD} badges per card.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp
+                            )
+                        }
+                        }
+
+                        SettingsGroup("Refresh schedule", hint = "PER SOURCE TYPE") {
+                        Text(
+                            "Schedules run at launch and every 10 minutes while open.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        SyncCadenceRow(
+                            title = "Stremio addons",
+                            summary = "${settings.addons.count { it.enabled }} enabled addon(s) · " +
+                                "manifests and published catalogs",
+                            cadence = settings.addonsSync,
+                            running = SyncTarget.ADDONS in syncState.running,
+                            lastRun = syncState.lastRun[SyncTarget.ADDONS] ?: 0L,
+                            error = syncState.errors[SyncTarget.ADDONS],
+                            onSelect = { vm.setSyncCadence(SyncTarget.ADDONS, it) },
+                            onSyncNow = { vm.syncNow(SyncTarget.ADDONS) }
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "The timestamp is stored per type and survives restarts; an addon that " +
+                                "fails keeps the titles it already cached.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            lineHeight = 15.sp
+                        )
+                        }
+
                     }
                     SettingsSection.ADVANCED -> {
                         // The same resolver the player builds from, so these
@@ -1986,22 +2178,6 @@ fun SettingsScreen(
                             "Playback details",
                             hint = if (settings.lowRamOverride == null) "AUTO" else "MANUAL"
                         ) {
-                        SettingsSelectRow(
-                            title = "Low-RAM mode",
-                            selected = settings.lowRamOverride,
-                            options = listOf(null, true, false),
-                            optionLabel = { value ->
-                                when (value) {
-                                    null -> "AUTO"
-                                    true -> "FORCE ON"
-                                    false -> "FORCE OFF"
-                                }
-                            },
-                            onSelect = { value ->
-                                vm.saveSettings { s -> s.copy(lowRamOverride = value) }
-                            },
-                            description = "Detected: ${if (lowRamDevice) "low-RAM" else "standard"} device"
-                        )
                         SettingsInfoRow(
                             title = "MP4 / MKV load control",
                             value = describeBuffer(progressiveProfile)
@@ -2245,21 +2421,6 @@ fun SettingsScreen(
                             }
                         }
                         SettingsGroup(
-                            "Player signature",
-                            hint = settings.playerUserAgent.label
-                        ) {
-                        SettingsSelectRow(
-                            title = "HTTP User-Agent",
-                            description = settings.userAgentString.ifBlank { "Stock ExoPlayer signature" },
-                            selected = settings.playerUserAgent,
-                            options = PlayerUaPreset.entries,
-                            optionLabel = { it.label },
-                            onSelect = { preset ->
-                                vm.saveSettings { it.copy(playerUserAgent = preset) }
-                            }
-                        )
-                        }
-                        SettingsGroup(
                             "Channel health",
                             hint = if (deadChannels.isEmpty()) "ALL RESPONDING" else "${deadChannels.size} DEAD"
                         ) {
@@ -2311,139 +2472,6 @@ fun SettingsScreen(
                                     onClick = { vm.forgetDeadChannels(deadChannels) }
                                 )
                             }
-                        }
-                        SettingsGroup(
-                            "Source badges",
-                            hint = if (badgeCatalog.isEmpty) "OPTIONAL"
-                            else "${badgeCatalog.badges.size} BADGES"
-                        ) {
-                        Text(
-                            "Badges are the wide pill images pinned to each source card (WEB-DL, HDR, " +
-                                "Atmos…). Point the app at a JSON document listing a pattern and image " +
-                                "per badge; patterns are matched against the stream name and description.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        FieldLabel("Badge document URL")
-                        TvTextField(
-                            value = badgeDraft,
-                            onValueChange = {
-                                badgeDraft = it
-                                badgeError = null
-                            },
-                            placeholder = BADGE_SAMPLE,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TvButton(
-                                label = if (badgeState.busy) "LOADING…" else "LOAD BADGES",
-                                glyph = "◈",
-                                style = TvButtonStyle.PRIMARY,
-                                enabled = !badgeState.busy,
-                                onClick = { badgeError = vm.saveBadgeSource(badgeDraft) }
-                            )
-                            TvButton(
-                                label = "EXAMPLE",
-                                style = TvButtonStyle.GHOST,
-                                compact = true,
-                                enabled = !badgeState.busy,
-                                onClick = {
-                                    badgeDraft = BADGE_SAMPLE
-                                    badgeError = vm.saveBadgeSource(BADGE_SAMPLE)
-                                }
-                            )
-                            if (badgeCatalog.badges.isNotEmpty()) {
-                                TvButton(
-                                    label = "REFRESH",
-                                    icon = AppIcon.REFRESH,
-                                    style = TvButtonStyle.SECONDARY,
-                                    compact = true,
-                                    enabled = !badgeState.busy,
-                                    onClick = { vm.refreshBadges() }
-                                )
-                            }
-                            if (badgeDraft.isNotBlank() || badgeCatalog.badges.isNotEmpty()) {
-                                TvButton(
-                                    label = "CLEAR",
-                                    icon = AppIcon.CLOSE,
-                                    style = TvButtonStyle.DANGER,
-                                    compact = true,
-                                    enabled = !badgeState.busy,
-                                    onClick = {
-                                        badgeDraft = ""
-                                        badgeError = vm.saveBadgeSource("")
-                                    }
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        val badgeMessage = badgeError ?: badgeState.message
-                        if (badgeMessage != null) {
-                            Text(
-                                badgeMessage,
-                                color = if (badgeError != null || badgeState.failed) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.tertiary,
-                                fontSize = 11.sp
-                            )
-                        } else if (badgeDraft.isNotBlank()) {
-                            Text(
-                                "Press LOAD BADGES to fetch the document and preview its images.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 10.sp
-                            )
-                        } else {
-                            Text(
-                                "No badge source set. Source cards fall back to plain text.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 10.sp
-                            )
-                        }
-                        if (badgeCatalog.badges.isNotEmpty()) {
-                            Spacer(Modifier.height(12.dp))
-                            badgeCatalog.sections().take(3).forEach { (group, entries) ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                        group.name.uppercase(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 9.sp,
-                                        letterSpacing = 1.2.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.width(110.dp)
-                                    )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        entries.take(8).forEach { badge ->
-                                            AsyncImage(
-                                                model = badge.imageUrl,
-                                                contentDescription = badge.name,
-                                                contentScale = ContentScale.Fit,
-                                                modifier = Modifier.height(22.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.height(4.dp))
-                            }
-                            Text(
-                                "Matched live against stream text; up to " +
-                                    "${StreamBadgeCatalog.BADGES_PER_CARD} badges per card.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 10.sp
-                            )
-                        }
                         }
                         SettingsGroup("Full backup & restore", hint = "ALL APP DATA") {
                         Text(
@@ -2589,8 +2617,12 @@ fun SettingsScreen(
                         )
                         }
                         SettingsGroup(
-                            "Diagnostics",
-                            hint = "${players.size} PLAYERS DETECTED"
+                            "External players",
+                            hint = when {
+                                players.isEmpty() -> "NONE DETECTED"
+                                else -> "${players.count { it.packageName !in settings.disabledExternalPlayers }} " +
+                                    "OF ${players.size} ENABLED"
+                            }
                         ) {
                         FieldLabel("External player hand-off")
                         Text(
@@ -2600,15 +2632,58 @@ fun SettingsScreen(
                                     "OPEN WITH inside the player."
                             } else {
                                 "OPEN WITH inside the player lists the system chooser first, then " +
-                                    players.joinToString { it.label } +
-                                    ". The app player pauses and resumes where it left off when you " +
-                                    "come back. Streams carrying headers are relayed on-device so " +
-                                    "players that ignore the header list still play them."
+                                    "the enabled players below. The app player pauses and resumes where " +
+                                    "it left off when you come back. Streams carrying headers are relayed " +
+                                    "on-device so players that ignore the header list still play them."
                             },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
+                        if (players.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "Turn a player off to hide it from OPEN WITH. The system chooser " +
+                                    "and the URL copy stay available.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp,
+                                lineHeight = 15.sp
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            players.forEach { player ->
+                                val enabled = player.packageName !in settings.disabledExternalPlayers
+                                SettingsToggleRow(
+                                    label = player.label.ifBlank { player.packageName },
+                                    checked = enabled,
+                                    onChange = { on ->
+                                        vm.saveSettings { s ->
+                                            s.copy(
+                                                disabledExternalPlayers = if (on) {
+                                                    s.disabledExternalPlayers - player.packageName
+                                                } else {
+                                                    (s.disabledExternalPlayers + player.packageName).distinct()
+                                                }
+                                            )
+                                        }
+                                    },
+                                    description = if (enabled) {
+                                        "Shown in OPEN WITH · ${player.packageName}"
+                                    } else {
+                                        "Hidden from OPEN WITH · ${player.packageName}"
+                                    }
+                                )
+                            }
+                            if (players.all { it.packageName in settings.disabledExternalPlayers }) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    "All players are hidden. OPEN WITH shows the system chooser " +
+                                        "and the URL copy.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(14.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             TvButton(

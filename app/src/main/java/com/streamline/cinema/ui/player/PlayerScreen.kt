@@ -558,20 +558,28 @@ fun PlayerScreen(
     // ordering only shuffles addon sources, never the catalog stream.
     val preferredSourceLanguage =
         if (settings.preferLanguageSources) settings.contentLanguage else ""
-    val offeredOptions: List<PlaybackOption> = remember(
-        addonOptions, baseOptions, preferredSourceLanguage
-    ) {
-        baseOptions + rankSources(addonOptions, preferredSourceLanguage)
+    // A base source that survives the quality limit is another playable source,
+    // so the size-cap fallback stays off when one exists.
+    val playableBaseOptions: List<PlaybackOption> = remember(baseOptions, settings.qualityLimit) {
+        excludeHighQualitySources(baseOptions, settings.qualityLimit)
     }
-    val options: List<PlaybackOption> = remember(
-        offeredOptions, settings.qualityLimit, settings.sourceSizeLimit
+    val addonSources: List<PlaybackOption> = remember(
+        addonOptions, preferredSourceLanguage, settings.sourceSizeLimit, playableBaseOptions
     ) {
+        // The size cap covers addon VOD sources only; baseOptions skip it.
         excludeOversizedSources(
-            excludeHighQualitySources(offeredOptions, settings.qualityLimit),
-            settings.sourceSizeLimit
+            rankSources(addonOptions, preferredSourceLanguage),
+            settings.sourceSizeLimit,
+            fallbackWhenEmpty = playableBaseOptions.isEmpty()
         )
     }
-    val sourcesHiddenByLimits = offeredOptions.size - options.size
+    val offeredOptions: List<PlaybackOption> = remember(baseOptions, addonSources) {
+        baseOptions + addonSources
+    }
+    val options: List<PlaybackOption> = remember(offeredOptions, settings.qualityLimit) {
+        excludeHighQualitySources(offeredOptions, settings.qualityLimit)
+    }
+    val sourcesHiddenByLimits = baseOptions.size + addonOptions.size - options.size
 
     var optionIndex by remember { mutableIntStateOf(0) }
     var reloadToken by remember { mutableIntStateOf(0) }
@@ -4070,6 +4078,7 @@ fun PlayerScreen(
     fun openOpenWith() {
         val target = current ?: return
         openWithPlayers = repository?.installedExternalPlayers().orEmpty()
+            .filterNot { it.packageName in settings.disabledExternalPlayers }
         openWithTarget = target
         openWithError = null
         resumeAfterOpenWith = playerOrNull?.playWhenReady == true
@@ -4123,7 +4132,11 @@ fun PlayerScreen(
         handoffQueue = queue ?: buildList {
             add(packageName)
             openWithPlayers.forEach { info ->
-                if (info.packageName != packageName) add(info.packageName)
+                if (info.packageName != packageName &&
+                    info.packageName !in settings.disabledExternalPlayers
+                ) {
+                    add(info.packageName)
+                }
             }
             if (packageName != null) add(null)
         }

@@ -159,9 +159,11 @@ enum class StreamQualityPreset(
 
 /**
  * Ceiling for a source's stated file size. Low-end boxes stall on remux-sized
- * streams, so the cap skips anything heavier than the selected tier. Sources
- * without a size tag still play, and the full list comes back when every source
- * is above the cap, so a title never becomes unplayable.
+ * streams, so the cap skips anything heavier than the selected tier. Only VOD
+ * sources from Stremio addons are capped; catalog, direct URL and live sources
+ * skip it. Sources without a size tag still play. When every addon source is
+ * above the cap, the full addon list comes back only when no other source can
+ * play, so a title never becomes unplayable.
  */
 enum class SourceSizeLimit(val label: String, val maxBytes: Long) {
     OFF("NO LIMIT", 0L),
@@ -502,6 +504,8 @@ data class AppSettings(
      * the built-in player; live tuning never uses this.
      */
     val externalVodPlayer: String = "",
+    /** Packages hidden from the OPEN WITH hand-off list and its retry chain. */
+    val disabledExternalPlayers: List<String> = emptyList(),
     /** Fast-start buffers for HLS/DASH; it does not enable LL-HLS/LL-DASH part loading. */
     val lowLatency: Boolean = true,
     val abrEnabled: Boolean = true,
@@ -626,6 +630,11 @@ data class AppSettings(
             .filter { it.length >= 2 }
             .distinct()
             .take(8)
+        val cleanDisabledPlayers = disabledExternalPlayers
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(32)
         val cleanLanguage = ContentLanguage.from(contentLanguage).code
         return copy(
             // 18+ without a PIN would bypass the parental gate; upgrades that
@@ -639,6 +648,7 @@ data class AppSettings(
                 it.startsWith("http://") || it.startsWith("https://")
             }.orEmpty(),
             externalVodPlayer = externalVodPlayer.trim(),
+            disabledExternalPlayers = cleanDisabledPlayers,
             contentLanguage = cleanLanguage,
             contentCountry = ContentCountry.from(contentCountry).code,
             // Filtering by an unset language would erase every shelf.
@@ -657,6 +667,7 @@ data class AppSettings(
         put("streamQualityPreset", streamQualityPreset.name)
         put("sourceSizeLimit", sourceSizeLimit.name)
         put("externalVodPlayer", externalVodPlayer)
+        put("disabledExternalPlayers", JSONArray(disabledExternalPlayers))
         put("lowLatency", lowLatency)
         put("abrEnabled", abrEnabled)
         put("bandwidthCap", bandwidthCap.name)
@@ -708,6 +719,9 @@ data class AppSettings(
             val recentSearches = o.optJSONArray("recentSearches")?.let { arr ->
                 (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
             }.orEmpty()
+            val disabledExternalPlayers = o.optJSONArray("disabledExternalPlayers")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+            }.orEmpty()
             return AppSettings(
                 tmdbApiKey = o.optString("tmdbApiKey"),
                 proxyBaseUrl = o.optString("proxyBaseUrl"),
@@ -719,6 +733,7 @@ data class AppSettings(
                 streamQualityPreset = StreamQualityPreset.from(o.stringOrNull("streamQualityPreset")),
                 sourceSizeLimit = SourceSizeLimit.from(o.stringOrNull("sourceSizeLimit")),
                 externalVodPlayer = o.optString("externalVodPlayer"),
+                disabledExternalPlayers = disabledExternalPlayers,
                 lowLatency = o.optBoolean("lowLatency", true),
                 abrEnabled = o.optBoolean("abrEnabled", true),
                 bandwidthCap = BandwidthCap.from(o.stringOrNull("bandwidthCap")),

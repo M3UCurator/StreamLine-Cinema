@@ -1,3 +1,15 @@
+# StreamLine Cinema v12.236
+
+## New in 12.236 — Settings cleanup and addon-only file size cap
+
+- **The file size cap skips only Stremio addon VOD sources.** Catalog sources, direct URLs and live sources now ignore the File size cap under Stream quality, even when their label carries a size token. A cap falls back to the full addon list only when every addon source is above it and no other source can play, such as a catalog stream that passes the quality limit.
+- **Settings text now names the scope.** The File size cap row says it applies to Stremio addon VOD sources only. The Stream quality group hint also shows the active file size cap.
+- **Addons and Network are now separate sections.** The Addons section holds registered addons, the addon form, Source badges and the Stremio addon refresh schedule. The Network section holds DNS and connectivity. An old saved Network choice opens the Network section.
+- **Groups moved to the right sections.** Player signature now sits in Playback after Playback engine. Low-RAM mode now sits in Playback below Stream quality. Subtitles (Caption size and Caption backdrop) moved from Playback to Appearance, below Interface. Source badges moved from Advanced to Addons, below Register an addon.
+- **Refresh schedules are split.** Library keeps the Imported lists and IPTV playlists schedules. The Stremio addons schedule now sits in Addons.
+- **External players toggles.** The Advanced group called Diagnostics is now External players. Each detected player has an on/off switch. A player that is off is hidden from OPEN WITH, its hand-off retry chain and the External players hint count. The system chooser and the URL copy stay available. The VOD default player still opens its chosen app.
+- **Removed a misplaced info row.** The static Ranking scope note at the bottom of Playback is gone. Ranking rules did not change.
+
 # StreamLine Cinema v12.235
 
 ## New in 12.235 — Title fallback for dead addon TMDB ids

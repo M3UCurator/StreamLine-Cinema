@@ -124,6 +124,15 @@ class QualityFilterTest {
     }
 
     @Test
+    fun sizeCapDropsOversizedAddonsWhenAnotherSourceExists() {
+        val sources = listOf(sized("Remux 4K", "62.0 GB"), sized("1080p REMUX", "30.0 GB"))
+        assertEquals(
+            emptyList<PlaybackOption>(),
+            excludeOversizedSources(sources, SourceSizeLimit.GB4, fallbackWhenEmpty = false)
+        )
+    }
+
+    @Test
     fun sizeBoundariesAreExclusive() {
         assertEquals(false, SourceSizeLimit.GB2.excludes(2_000_000_000L))
         assertEquals(true, SourceSizeLimit.GB2.excludes(2_000_000_001L))

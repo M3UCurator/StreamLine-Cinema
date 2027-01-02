@@ -17,6 +17,44 @@ import java.util.Locale
 
 class TmdbException(message: String) : IOException(message)
 
+private val TITLE_YEAR = Regex("""\(\s*(?:19|20)\d{2}\s*\)""")
+private val TITLE_PUNCTUATION = Regex("""[^\p{L}\p{N}]+""")
+private val TITLE_SPACES = Regex("""\s+""")
+
+/** Query text for a title-only lookup, without a parenthesized year. */
+internal fun tmdbTitleQuery(title: String): String =
+    TITLE_SPACES.replace(TITLE_YEAR.replace(title, " ").trim(), " ")
+
+/** Comparison key: case, punctuation and a bracketed year do not count. */
+internal fun tmdbTitleKey(title: String): String =
+    TITLE_PUNCTUATION.replace(tmdbTitleQuery(title).lowercase(Locale.ROOT), " ").trim()
+
+/**
+ * Picks the TMDB candidate that matches an addon card by exact title and year.
+ * With a known year the candidate must be within one year; a wrong title or a
+ * different year returns null, so a card never borrows another title's id.
+ */
+internal fun bestTmdbTitleMatch(
+    title: String,
+    year: String?,
+    type: MediaType,
+    candidates: List<CatalogItem>
+): CatalogItem? {
+    val key = tmdbTitleKey(title)
+    if (key.isEmpty()) return null
+    val matches = candidates.filter { it.type == type && tmdbTitleKey(it.title) == key }
+    if (matches.isEmpty()) return null
+    val wantedYear = year?.take(4)?.toIntOrNull() ?: return matches.first()
+    return matches
+        .mapNotNull { candidate ->
+            val candidateYear = candidate.yearLabel.toIntOrNull() ?: return@mapNotNull null
+            val gap = kotlin.math.abs(candidateYear - wantedYear)
+            if (gap <= 1) gap to candidate else null
+        }
+        .minByOrNull { it.first }
+        ?.second
+}
+
 /**
  * Session-scoped record of titles whose TMDB detail endpoint answered 404/410.
  * The list filter is local and makes no requests: a gone title is marked when
@@ -97,6 +135,27 @@ class TmdbClient(private val settingsStore: SettingsStore) {
         return availableOnly((firstPage + extra.filterNotNull().flatMap {
             parseResults(it.optJSONArray("results"), filter, "TMDB Search")
         }).distinctBy { it.key }.sortedByDescending { it.releaseDate.orEmpty() })
+    }
+
+    /**
+     * One-page title + year search for an addon card whose own id gave no TMDB
+     * record. Only an exact title match is accepted, so the card gets a verified
+     * id without a wide search fan-out.
+     */
+    suspend fun searchByTitleAndYear(title: String, year: String?, type: MediaType): CatalogItem? {
+        val query = tmdbTitleQuery(title)
+        if (query.length < 2) return null
+        val path = if (type == MediaType.MOVIE) "search/movie" else "search/tv"
+        val json = requestJson(
+            path,
+            mapOf(
+                "query" to query,
+                "include_adult" to settings.includeAdult.toString(),
+                "page" to "1"
+            )
+        )
+        val candidates = parseResults(json.optJSONArray("results"), type, "TMDB Search")
+        return bestTmdbTitleMatch(title, year, type, candidates)
     }
 
     suspend fun trending(): List<CatalogItem> {

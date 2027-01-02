@@ -1,3 +1,11 @@
+# StreamLine Cinema v12.234
+
+## New in 12.234 — Title fallback for Playroom addon cards
+
+- **Addon cards find their TMDB record by title and year.** When an addon card id gives no TMDB record, the app now searches TMDB by the card title and year. A title must match the card title exactly, and the year must be within one year. Cards with a known numeric TMDB id keep that id.
+- **Bare cards fill and streams verify the id.** A found match fills the card poster and metadata. The match TMDB id also lets stream search verify the IMDb id.
+- **Lookups are cached per session.** A match or a clean miss is asked only once, so a Playroom refresh does not repeat the search.
+
 # StreamLine Cinema v12.233
 
 ## New in 12.233 — Playroom genre filters and addon metadata

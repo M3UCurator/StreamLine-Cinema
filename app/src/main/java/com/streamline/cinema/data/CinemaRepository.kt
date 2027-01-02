@@ -133,6 +133,12 @@ class CinemaRepository(
     /** TMDB details fetched to fill bare addon catalog cards, keyed by media type and TMDB id. */
     private val addonMetadataCache = ConcurrentHashMap<String, CatalogItem>()
 
+    /** Title + year matches for addon ids that did not resolve, keyed by type, title and year. */
+    private val addonTitleMatchCache = ConcurrentHashMap<String, CatalogItem>()
+
+    /** Title + year lookups that found no match this session. */
+    private val addonTitleMatchMisses: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+
     init {
         startEnrichmentQueue()
     }
@@ -878,13 +884,19 @@ class CinemaRepository(
                     addonCatalogSkip[pageKey] = skip + channels.size
                     for (channel in channels) {
                         val resolved = resolveAddonRecord(channel.id, type)
-                        val item = channel.toCatalogItem(
+                        var item = channel.toCatalogItem(
                             label,
                             type,
                             tmdbId = resolved?.tmdbId,
                             imdbId = if (channel.id.startsWith("tt", ignoreCase = true)) channel.id else null
                         )
-                        collected += fillAddonMetadata(item, resolved)
+                        // Only an addon with no resolved record and no numeric id gets the
+                        // title fallback. The fallback id is verified; the addon id is not.
+                        val match = if (resolved == null && item.tmdbId <= 0) lookupAddonTitle(item) else null
+                        if (match != null) {
+                            item = item.copy(tmdbId = match.tmdbId, imdbId = "")
+                        }
+                        collected += fillAddonMetadata(item, resolved ?: match)
                     }
                 }
             }
@@ -899,6 +911,32 @@ class CinemaRepository(
         val resolved = runCatching { tmdb.findByImdb(id, type) }.getOrNull() ?: return null
         addonRecordCache[cacheKey] = resolved
         return resolved
+    }
+
+    /**
+     * Fallback for an addon card whose own id gave no TMDB record: match the
+     * addon title and year against one TMDB search page. Matches and clean
+     * misses are cached for the session so a Playroom refresh asks once.
+     */
+    private suspend fun lookupAddonTitle(item: CatalogItem): CatalogItem? {
+        if (!settingsStore.settings.value.hasTmdbAccess) return null
+        val year = item.yearLabel.takeIf { it.length == 4 }
+        val cacheKey = "${item.type.name}|${tmdbTitleKey(item.title)}|${year.orEmpty()}"
+        addonTitleMatchCache[cacheKey]?.let { return it }
+        if (cacheKey in addonTitleMatchMisses) return null
+        val match = try {
+            tmdb.searchByTitleAndYear(item.title, year, item.type)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            return null
+        }
+        if (match == null) {
+            addonTitleMatchMisses.add(cacheKey)
+            return null
+        }
+        addonTitleMatchCache[cacheKey] = match
+        return match
     }
 
     /**

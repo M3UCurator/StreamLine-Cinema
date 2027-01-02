@@ -256,6 +256,9 @@ class TmdbClient(private val settingsStore: SettingsStore) {
     suspend fun details(tmdbId: Int, type: MediaType): CatalogItem =
         if (type == MediaType.MOVIE) movieDetail(tmdbId) else tvDetail(tmdbId)
 
+    /** True when a detail request answered 404/410 for this id this session. */
+    fun isUnavailable(type: MediaType, tmdbId: Int): Boolean = unavailable.isUnavailable(type, tmdbId)
+
     /**
      * Translates an IMDb id into the one TMDB record it belongs to. Imports and
      * scraped ids can carry a neighbouring card's `tt…`, so an id the app did not

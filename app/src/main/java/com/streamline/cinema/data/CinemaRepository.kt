@@ -943,18 +943,33 @@ class CinemaRepository(
      * Fills a bare addon catalog card from TMDB. The IMDb lookup record is used
      * first because it costs no extra request; a numeric TMDB id, or a lookup
      * that still leaves poster or metadata empty, asks for the full detail.
+     * When the addon's own numeric id is gone (404/410), the card is matched by
+     * title and year instead, so it gets a working id and metadata. The gone id
+     * is remembered by TMDB, so a later load skips its detail request.
      */
     private suspend fun fillAddonMetadata(item: CatalogItem, resolved: CatalogItem?): CatalogItem {
         if (!item.needsAddonMetadata()) return item
         if (item.tmdbId <= 0 || !settingsStore.settings.value.hasTmdbAccess) return item
-        var filled = resolved?.let { item.fillAddonMetadataFrom(it) } ?: item
+        val filled = resolved?.let { item.fillAddonMetadataFrom(it) } ?: item
         if (!filled.needsAddonMetadata()) return filled
         val cacheKey = "${item.type.name}|${item.tmdbId}"
-        val detail = addonMetadataCache[cacheKey] ?: runCatching {
-            tmdb.details(item.tmdbId, item.type)
-        }.getOrNull()?.also { addonMetadataCache[cacheKey] = it } ?: return filled
-        filled = filled.fillAddonMetadataFrom(detail)
-        return filled
+        var detail = addonMetadataCache[cacheKey]
+        // Only the addon's own numeric id can be gone; a resolved record is a
+        // TMDB id and never falls back again.
+        val gone = resolved == null && tmdb.isUnavailable(item.type, item.tmdbId)
+        if (detail == null && !gone) {
+            detail = try {
+                tmdb.details(item.tmdbId, item.type).also { addonMetadataCache[cacheKey] = it }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        if (detail != null) return filled.fillAddonMetadataFrom(detail)
+        if (resolved != null) return filled
+        val match = lookupAddonTitle(item) ?: return filled
+        return fillAddonMetadata(item.copy(tmdbId = match.tmdbId, imdbId = ""), match)
     }
 
     suspend fun liveCatalogs(refreshIptv: Boolean = false): LiveCatalogLoad {

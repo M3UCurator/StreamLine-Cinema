@@ -1,3 +1,10 @@
+# StreamLine Cinema v12.235
+
+## New in 12.235 — Title fallback for dead addon TMDB ids
+
+- **Dead addon numeric ids fall back to title and year.** When a numeric addon TMDB id returns 404 or 410, the card is matched by its title and year instead. The match uses the same exact-title, year-within-one rule and session cache.
+- **The card gets a working id and metadata.** The found match fills the card and gives stream search a verified TMDB id. The dead id is remembered for the session, so a later load skips its failing request.
+
 # StreamLine Cinema v12.234
 
 ## New in 12.234 — Title fallback for Playroom addon cards

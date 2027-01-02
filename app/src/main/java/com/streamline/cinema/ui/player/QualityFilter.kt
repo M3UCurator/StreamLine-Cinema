@@ -1,12 +1,14 @@
 package com.streamline.cinema.ui.player
 
 import androidx.media3.common.C
+import androidx.media3.common.TrackGroup
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import com.streamline.cinema.data.PlaybackOption
 import com.streamline.cinema.data.QualityLimit
 import com.streamline.cinema.data.SourceSizeLimit
 import com.streamline.cinema.data.StreamQualityPreset
+import java.util.Locale
 
 /** Distinct supported video heights in a stream, lowest first. */
 internal fun videoTrackHeights(tracks: Tracks?): List<Int> {
@@ -21,6 +23,66 @@ internal fun videoTrackHeights(tracks: Tracks?): List<Int> {
             }
         }
     return heights.toList()
+}
+
+/** One supported video rendition, with the group and index needed to pin it. */
+internal data class VideoTrackOption(
+    val id: String,
+    val label: String,
+    val height: Int,
+    val bitrate: Int,
+    val fps: Float,
+    val group: TrackGroup,
+    val trackIndex: Int,
+    val selected: Boolean
+)
+
+/** Bitrate text for a track row; 0 means the stream gave none. */
+internal fun formatTrackBitrate(bitrate: Int): String = when {
+    bitrate <= 0 -> "Unknown bitrate"
+    bitrate >= 1_000_000 -> String.format(Locale.US, "%.2f Mbps", bitrate / 1_000_000.0)
+    else -> String.format(Locale.US, "%.0f kbps", bitrate / 1_000.0)
+}
+
+/** Resolution, bitrate and frame-rate text for one video track row. */
+internal fun videoTrackLabel(width: Int, height: Int, bitrate: Int, fps: Float): String {
+    val size = when {
+        width > 0 && height > 0 -> "${width}×${height}"
+        height > 0 -> "${height}p"
+        else -> "Video"
+    }
+    val fpsPart = if (fps > 0f) String.format(Locale.US, " · %.0ffps", fps) else ""
+    return "$size · ${formatTrackBitrate(bitrate)}$fpsPart"
+}
+
+/** Supported video tracks of a stream, lowest resolution first. */
+internal fun videoTrackOptions(tracks: Tracks?): List<VideoTrackOption> {
+    val options = mutableListOf<VideoTrackOption>()
+    tracks?.groups.orEmpty()
+        .filter { it.type == C.TRACK_TYPE_VIDEO }
+        .forEachIndexed { groupIndex, group ->
+            for (index in 0 until group.length) {
+                if (!group.isTrackSupported(index)) continue
+                val format = group.getTrackFormat(index)
+                options += VideoTrackOption(
+                    id = "${groupIndex}_$index",
+                    label = videoTrackLabel(
+                        format.width, format.height, format.bitrate, format.frameRate
+                    ),
+                    height = format.height,
+                    bitrate = format.bitrate,
+                    fps = format.frameRate,
+                    group = group.mediaTrackGroup,
+                    trackIndex = index,
+                    selected = group.isTrackSelected(index)
+                )
+            }
+        }
+    return options.sortedWith(
+        compareBy<VideoTrackOption> { it.height }
+            .thenBy { it.bitrate }
+            .thenBy { it.id }
+    )
 }
 
 /** Presets the stream can show, in cycle order, without exceeding [qualityLimit]. */

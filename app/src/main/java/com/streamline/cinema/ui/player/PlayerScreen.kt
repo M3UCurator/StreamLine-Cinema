@@ -150,6 +150,8 @@ import com.streamline.cinema.data.NativeStreamProxy
 import com.streamline.cinema.data.PlaybackEngine
 import com.streamline.cinema.data.PlaybackLocks
 import com.streamline.cinema.data.PlaybackOption
+import com.streamline.cinema.data.PipedHeaderClients
+import com.streamline.cinema.data.parsePipedMediaUrl
 import com.streamline.cinema.data.PlaybackPlan
 import com.streamline.cinema.data.PlayerUaPreset
 import com.streamline.cinema.data.RelayService
@@ -781,6 +783,8 @@ fun PlayerScreen(
                 .map { it.key to it.value }
         }
     }
+    val videoTracks = remember(tracks) { videoTrackOptions(tracks) }
+    val activeVideoTrack = videoTracks.firstOrNull { it.selected }
     // The OSD Quality pill choice is a user setting: it survives source changes,
     // live zaps and app restarts instead of resetting to AUTO on every URL.
     val savedQualityPreset = settings.streamQualityPreset
@@ -870,6 +874,7 @@ fun PlayerScreen(
     // list is unrelated.
     var audioPick by remember(playbackUrl, itemKey) { mutableStateOf<SavedTrackPick?>(null) }
     var textPick by remember(playbackUrl, itemKey) { mutableStateOf<SavedTrackPick?>(null) }
+    var videoPick by remember(playbackUrl, itemKey) { mutableStateOf<String?>(null) }
     // Subtitle timing sync: positive values show subtitles later. The holder is
     // read when Media3 parses cues and survives player rebuilds. The offset is
     // saved per title/file and restored when that media opens again.
@@ -982,6 +987,12 @@ fun PlayerScreen(
 
     val nativeRequired = current != null
     val playbackHeaders = remember(current) { current?.headers.orEmpty() }
+    // Pipe headers are applied through a derived client instead of the default
+    // request properties, so they reach redirects and segments without being
+    // sent twice.
+    val pipeHeaders = remember(playbackUrl) {
+        parsePipedMediaUrl(playbackUrl.orEmpty()).headers
+    }
     val playbackDrm = remember(current) { current?.drm }
     // Short links and token endpoints have no extension; the repository fills
     // this in when it can, and the load path discovers it otherwise.
@@ -1118,7 +1129,8 @@ fun PlayerScreen(
         profile.rebuildKey,
         playbackDrm,
         nativeFallback,
-        nativeQualityPreset
+        nativeQualityPreset,
+        pipeHeaders
     ) {
         if (nativeRequired) {
             buildPlayer(
@@ -1131,7 +1143,8 @@ fun PlayerScreen(
                 subtitleLanguage = preferredSubtitleLanguages.firstOrNull(),
                 subtitleTiming = subtitleTiming,
                 eqState = eqState,
-                gainState = gainState
+                gainState = gainState,
+                pipeHeaders = pipeHeaders
             )
         } else {
             null
@@ -2289,6 +2302,7 @@ fun PlayerScreen(
                 if (newItem) {
                     explicit.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                     explicit.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    explicit.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                     // The preferred language is applied once per item: a zap
                     // parses fresh groups, so keying this to the instance
                     // played the new channel's default track.
@@ -2302,6 +2316,14 @@ fun PlayerScreen(
                     extractAudioTracks(target).firstOrNull { it.label == pick.label }?.let { option ->
                         explicit.setOverrideForType(
                             TrackSelectionOverride(option.trackGroup.mediaTrackGroup, option.trackIndex)
+                        )
+                        hasExplicit = true
+                    }
+                }
+                videoPick?.let { pick ->
+                    videoTrackOptions(tracksSnapshot).firstOrNull { it.label == pick }?.let { option ->
+                        explicit.setOverrideForType(
+                            TrackSelectionOverride(option.group, option.trackIndex)
                         )
                         hasExplicit = true
                     }
@@ -3601,7 +3623,20 @@ fun PlayerScreen(
     // ladder under the configured quality limit instead; a change rebuilds the
     // engine with the new cap. The top-bar Quality pill cycles these presets
     // on every engine.
+    // A pinned video track shows its own tier; otherwise the saved preset or
+    // the source tag does.
+    val pinnedTier = if (videoPick != null) {
+        activeVideoTrack?.let { track ->
+            when {
+                track.height >= 1080 -> StreamQualityPreset.FHD
+                track.height >= 720 -> StreamQualityPreset.HD
+                track.height > 0 -> StreamQualityPreset.SD
+                else -> null
+            }
+        }
+    } else null
     val qualityLabel = when {
+        pinnedTier != null -> pinnedTier.badge
         qualityPreset != StreamQualityPreset.AUTO -> qualityPreset.badge
         isLive -> "AUTO"
         else -> currentQuality
@@ -3615,10 +3650,37 @@ fun PlayerScreen(
     // The stream quality limit row shows whenever presets are supported, so a
     // VOD title with several sources can still select a limit and keep it on
     // the pill's preset cycle. Source quality stays as its own row below.
+    // A pinned video track would ignore the size and bitrate ceiling, so a
+    // preset press drops the pin and lets the ceiling pick again.
+    fun clearVideoTrackPin() {
+        if (videoPick == null) return
+        videoPick = null
+        val exo = playerOrNull as? ExoPlayer ?: return
+        val params = exo.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .build()
+        if (params != exo.trackSelectionParameters) exo.trackSelectionParameters = params
+    }
     fun selectQualityPreset(preset: StreamQualityPreset) {
+        clearVideoTrackPin()
         settingsStore?.update { it.copy(streamQualityPreset = preset) }
     }
-    val qualityBadge = compactQualityBadge(qualityLabel, videoPixelSize)
+    // The pill shows the tier plus a detail: the active height on adaptive
+    // playback, or the active bitrate when a preset or a pinned track fixes it.
+    val qualityBadge = remember(
+        qualityLabel, videoPixelSize, activeVideoTrack, qualityPreset, videoPick
+    ) {
+        val base = compactQualityBadge(qualityLabel, videoPixelSize)
+        val track = activeVideoTrack
+        val detail = when {
+            track == null -> null
+            videoPick != null || qualityPreset != StreamQualityPreset.AUTO ->
+                formatTrackBitrate(track.bitrate).takeIf { track.bitrate > 0 }
+            track.height > 0 -> "${track.height}p"
+            else -> null
+        }
+        if (detail != null) "$base $detail" else base
+    }
     LaunchedEffect(qualityBadge) { osd.qualityBadge = qualityBadge }
 
     val searchedCount = searchSteps.count { it.phase != StreamSearchPhase.SEARCHING }
@@ -4987,6 +5049,10 @@ fun PlayerScreen(
                 onZoneFocused = { osdZone = it },
                 onDismiss = ::hideOsd,
                 onBack = { leavePlayer() },
+                onQualityOptions = {
+                    panel = OsdPanel.QUALITY
+                    interaction++
+                },
                 onQuality = {
                     val exo = playerOrNull as? ExoPlayer
                     when (
@@ -5786,6 +5852,51 @@ fun PlayerScreen(
                             fontSize = 12.sp
                         )
                     }
+                    val exo = playerOrNull as? ExoPlayer
+                    if (exo != null && videoTracks.size > 1) {
+                        SectionRow("Video track")
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Chip(
+                                label = "Auto (adaptive)" + if (videoPick == null) "  ·  ON" else "",
+                                selected = videoPick == null,
+                                onClick = {
+                                    videoPick = null
+                                    val params = exo.trackSelectionParameters.buildUpon()
+                                        .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                                        .build()
+                                    if (params != exo.trackSelectionParameters) {
+                                        exo.trackSelectionParameters = params
+                                    }
+                                    interaction++
+                                }
+                            )
+                            videoTracks.forEach { option ->
+                                val active = videoPick == option.label && option.selected
+                                Chip(
+                                    label = option.label + if (active) "  ·  ON" else "",
+                                    selected = active,
+                                    onClick = {
+                                        val params = exo.trackSelectionParameters.buildUpon()
+                                            .setOverrideForType(
+                                                TrackSelectionOverride(option.group, option.trackIndex)
+                                            )
+                                            .build()
+                                        if (params != exo.trackSelectionParameters) {
+                                            exo.trackSelectionParameters = params
+                                        }
+                                        videoPick = option.label
+                                        interaction++
+                                    }
+                                )
+                            }
+                        }
+                        Text(
+                            "Pins one video track. Auto returns to adaptive selection. " +
+                                "A quality preset press clears the pinned track.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
                 OsdPanel.TRANSPORT -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -6508,7 +6619,8 @@ private fun buildPlayer(
     subtitleLanguage: String? = null,
     subtitleTiming: SubtitleTiming,
     eqState: EqState,
-    gainState: GainState
+    gainState: GainState,
+    pipeHeaders: Map<String, String> = emptyMap()
 ): BuiltPlayer {
     // Native engines take their caches, request headers and quality ceiling as
     // constructor arguments, which is why the profile fields and the preset sit
@@ -6742,7 +6854,8 @@ private fun buildExoPlayer(
     subtitleLanguage: String? = null,
     subtitleTiming: SubtitleTiming,
     eqState: EqState,
-    gainState: GainState
+    gainState: GainState,
+    pipeHeaders: Map<String, String> = emptyMap()
 ): BuiltPlayer {
     CinemaRenderersFactory.logFfmpegAvailability()
     Log.i(
@@ -6751,17 +6864,20 @@ private fun buildExoPlayer(
     )
 
     fun dataSource(client: okhttp3.OkHttpClient): OkHttpDataSource.Factory {
-        // The UA must travel as a default request property only: Media3 appends
-        // the factory-level UA with addHeader() after the request properties, so
-        // setUserAgent() would send two UA values and win over an addon's pipe
-        // UA. Addon streams also often need the emitting page's Referer; the
-        // CDN answers 403 otherwise. Merging case-insensitively keeps one UA
-        // header when the addon spells it `user-agent`.
-        val factory = OkHttpDataSource.Factory(client)
-        // Browser defaults sit under the configured UA and the addon's own
-        // headers, so a provider that binds to its app's agent keeps it while
-        // a CDN that sniffs for a browser (Trace) sees the full profile.
-        factory.setDefaultRequestProperties(requestProperties(profile.userAgent, profile.headers))
+        // Pipe headers ride on a derived client keyed by their own map, so they
+        // are sent on the manifest, redirects and every segment/chunk without
+        // being duplicated by the default request properties below.
+        val derivedClient = PipedHeaderClients.clientFor(client, pipeHeaders)
+        val factory = OkHttpDataSource.Factory(derivedClient)
+        // The remaining headers (UA, addon headers and browser defaults) stay
+        // dynamic through the default request properties, which liveHeaders can
+        // update without rebuilding the player.
+        val remainingHeaders = profile.headers.filter { (name, _) ->
+            pipeHeaders.keys.none { it.equals(name, ignoreCase = true) }
+        }
+        factory.setDefaultRequestProperties(
+            requestProperties(profile.userAgent, remainingHeaders)
+        )
         return factory
     }
 
@@ -6776,7 +6892,10 @@ private fun buildExoPlayer(
     // source instead of forcing a rebuild.
     val liveHeaders = LiveRequestHeaders().apply {
         install { userAgent, headers ->
-            val properties = requestProperties(userAgent, headers)
+            val remainingHeaders = headers.filter { (name, _) ->
+                pipeHeaders.keys.none { it.equals(name, ignoreCase = true) }
+            }
+            val properties = requestProperties(userAgent, remainingHeaders)
             progressiveSource.setDefaultRequestProperties(properties)
             adaptiveSource.setDefaultRequestProperties(properties)
         }

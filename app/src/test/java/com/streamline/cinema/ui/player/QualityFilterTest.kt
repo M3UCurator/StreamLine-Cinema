@@ -142,6 +142,17 @@ class QualityFilterTest {
     }
 
     @Test
+    fun videoTrackLabelShowsSizeBitrateAndFps() {
+        assertEquals(
+            "1920×1080 · 3.50 Mbps · 24fps",
+            videoTrackLabel(1920, 1080, 3_500_000, 24f)
+        )
+        assertEquals("1280×720 · 750 kbps", videoTrackLabel(1280, 720, 750_000, 0f))
+        assertEquals("480p · 1.00 Mbps", videoTrackLabel(0, 480, 1_000_000, 0f))
+        assertEquals("Video · Unknown bitrate", videoTrackLabel(0, 0, 0, 0f))
+    }
+
+    @Test
     fun qualityPresetsCycleInOrderAndExposeTheirCaps() {
         assertEquals(StreamQualityPreset.FHD, StreamQualityPreset.AUTO.next())
         assertEquals(StreamQualityPreset.HD, StreamQualityPreset.FHD.next())

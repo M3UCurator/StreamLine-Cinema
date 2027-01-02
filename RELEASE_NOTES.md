@@ -1,3 +1,13 @@
+# StreamLine Cinema v12.237
+
+## New in 12.237 — Pipe headers reach every request and quality pill shows track detail
+
+- **Pipe headers now travel on every request.** A derived OkHttp client adds pipe headers through a network interceptor, so the initial request, redirects, segments and chunks all carry them. The shared clients are not mutated. The cache holds at most 16 derived clients.
+- **Pipe headers no longer duplicate.** The default request properties keep the other headers, so a pipe header is sent once.
+- **Quality pill shows detail.** The top-bar pill now shows the tier plus the active height or bitrate, for example `AUTO 1080p` or `FHD 3.42 Mbps`.
+- **Hold OK opens video track picker.** Holding OK on the pill opens the Stream quality panel with an Auto option and one row per supported video track. The panel shows size, bitrate and frame rate.
+- **Pinned tracks clear on preset press.** A pinned video track is cleared when a quality preset is chosen, so the preset ceiling applies again.
+
 # StreamLine Cinema v12.236
 
 ## New in 12.236 — Settings cleanup and addon-only file size cap

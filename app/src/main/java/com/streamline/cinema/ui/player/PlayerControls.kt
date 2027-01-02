@@ -165,6 +165,7 @@ internal fun PlayerOsd(
     onZoneFocused: (OsdZone) -> Unit,
     onDismiss: () -> Unit,
     onBack: () -> Unit,
+    onQualityOptions: () -> Unit,
     onQuality: () -> Unit,
     onToggleSubtitles: () -> Unit,
     onSubtitlesOptions: () -> Unit,
@@ -213,6 +214,7 @@ internal fun PlayerOsd(
             moreFocus = moreFocus,
             onZoneFocused = onZoneFocused,
             onBack = onBack,
+            onQualityOptions = onQualityOptions,
             onQuality = onQuality,
             onToggleSubtitles = onToggleSubtitles,
             onSubtitlesOptions = onSubtitlesOptions,
@@ -298,6 +300,7 @@ private fun OsdTopBar(
     moreFocus: FocusRequester,
     onZoneFocused: (OsdZone) -> Unit,
     onBack: () -> Unit,
+    onQualityOptions: () -> Unit,
     onQuality: () -> Unit,
     onToggleSubtitles: () -> Unit,
     onSubtitlesOptions: () -> Unit,
@@ -338,12 +341,15 @@ private fun OsdTopBar(
         Spacer(Modifier.width(16.dp))
         if (qualityShown) {
             if (qualityClickable) {
+                // OK cycles the quality tier; hold OK opens the full quality
+                // panel with the individual video track picker.
                 OsdQualityChip(
                     text = qualityBadge,
                     focusRequester = qualityFocus,
                     leftTarget = backFocus,
                     rightTarget = aspectFocus,
                     onZoneFocused = onZoneFocused,
+                    onLongClick = onQualityOptions,
                     onClick = onQuality
                 )
             } else {
@@ -477,6 +483,7 @@ private fun OsdTopButton(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OsdQualityChip(
     text: String,
@@ -484,6 +491,7 @@ private fun OsdQualityChip(
     leftTarget: FocusRequester,
     rightTarget: FocusRequester,
     onZoneFocused: (OsdZone) -> Unit,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -507,12 +515,23 @@ private fun OsdQualityChip(
             }
             .semantics {
                 role = Role.Button
-                contentDescription = "Quality · $text"
+                contentDescription = "Quality · $text · hold OK for video tracks"
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick,
+                        onLongClick = onLongClick
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick
+                    )
+                }
             )
             .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
